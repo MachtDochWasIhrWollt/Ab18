@@ -5,12 +5,14 @@
    "n" = neues Spiel (der Knopf leuchtet) · "b" = verbessert (Knopf dezent hervorgehoben; der erste Text steht auch im Register „Spiele“)
    "f" = Kleinigkeit (Knopf bleibt ruhig; ohne Text steht da „Kleine Fehler behoben“)
    Fehlt eine Fassung hier, zeigt die Seite von selbst „Kleine Fehler behoben“. Übersetzungen: quelle\sprachen\neuigkeiten.js\texte.json */
-window.SPIELE_NEUES_STAND = '106 (25.12.2026)';
+window.SPIELE_NEUES_STAND = '107 (26.12.2026)';
 window.SPIELE_NEUES = [
-  [106, "2026-12-25", [['neon-city', 'n', 'Eine ganze Stadt mit Umland: Autos klauen, 30 Kapitel Geschichte, angeln, jagen oder einfach frei drehen'],
-    ['', 'b', 'Neu: die Ecke ab 18. Alle Spiele aus der Spiele-Ecke in einer App, dazu die Spiele nur für Erwachsene'], ["", "b", "Spielstände sichern und auf einem neuen Handy weiterspielen (Einstellungen → Spielstände)"],
+
+  [107, "2026-12-26", [['strichliste', 'n', 'Strichmännchen mit Pech: 120 Aufträge mit dem Scharfschützengewehr, 120 Keilereien und eine Wutkammer mit 68 Werkzeugen']]],  [106, "2026-12-25", [["", "b", "Spielstände sichern und auf einem neuen Handy weiterspielen (Einstellungen → Spielstände)"],
     ["kette", "b", "Startet jetzt viel schneller"]]],
-  [105, "2026-12-25", [["imbiss", "b", "Stadt-Rekord mit Medaillen: Schaffst du eine ganze Stadt in 7 Minuten?"],
+
+  [106, "2026-12-25", [['neon-city', 'n', 'Eine ganze Stadt mit Umland: Autos klauen, 30 Kapitel Geschichte, angeln, jagen oder einfach frei drehen'],
+    ['', 'b', 'Neu: die Ecke ab 18. Alle Spiele aus der Spiele-Ecke in einer App, dazu die Spiele nur für Erwachsene']]],  [105, "2026-12-25", [["imbiss", "b", "Stadt-Rekord mit Medaillen: Schaffst du eine ganze Stadt in 7 Minuten?"],
     ["imbiss", "b", "Zwei neue Stufen für die Ausrüstung: Phantastisch und Mythisch – mit Löwe und Wolf"],
     ["imbiss", "b", "Alle Kisten auf einmal öffnen, mit Übersicht, was drin war"],
     ["imbiss", "b", "Du entscheidest selbst, welche Station du als Nächstes baust"],
