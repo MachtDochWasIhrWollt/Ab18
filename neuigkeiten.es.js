@@ -5,21 +5,24 @@
    "n" = neues Spiel (der Knopf leuchtet) · "b" = verbessert (Knopf dezent hervorgehoben; der erste Text steht auch im Register „Spiele“)
    "f" = Kleinigkeit (Knopf bleibt ruhig; ohne Text steht da „Kleine Fehler behoben“)
    Fehlt eine Fassung hier, zeigt die Seite von selbst „Kleine Fehler behoben“. Übersetzungen: quelle\sprachen\neuigkeiten.es.js\texte.json */
-window.SPIELE_NEUES_STAND = '108 (26.12.2026)';
+window.SPIELE_NEUES_STAND = '109 (26.12.2026)';
 window.SPIELE_NEUES = [
 
-  [108, "2026-12-26", [['*', 'b', 'El aviso de «salir de pantalla completa» ya no aparece: los juegos no cambian a pantalla completa']]],  [106, "2026-12-25", [["", "b", "Guarda tus partidas y sigue jugando en un móvil nuevo (Ajustes → Partidas guardadas)"],
-    ["kette", "b", "Ahora arranca mucho más rápido"]]],
+  [109, "2026-12-26", [['strichliste', 'b', 'Ahora completamente en español']]],
 
-  [107, "2026-12-26", [['strichliste', 'n', 'Monigotes con mala suerte: 120 misiones de francotirador, 120 peleas y un cuarto de la furia con 68 herramientas (solo en alemán)']]],  [105, "2026-12-25", [["imbiss", "b", "Récord de ciudad con medallas: ¿logras una ciudad entera en 7 minutos?"],
+  [108, "2026-12-26", [['*', 'b', 'El aviso de «salir de pantalla completa» ya no aparece: los juegos no cambian a pantalla completa']]],
+
+  [107, "2026-12-26", [['strichliste', 'n', 'Monigotes con mala suerte: 120 misiones de francotirador, 120 peleas y una Sala Furia con 68 herramientas']]],
+  [106, "2026-12-25", [['neon-city', 'n', 'Una ciudad entera con sus alrededores: roba coches, 30 capítulos de historia, pesca, caza o desmádrate (en alemán)'],
+    ['', 'b', 'Nuevo: el Rincón +18. Todos los juegos en una app, más los que son solo para adultos'], ["", "b", "Guarda tus partidas y sigue jugando en un móvil nuevo (Ajustes → Partidas guardadas)"],
+    ["kette", "b", "Ahora arranca mucho más rápido"]]],
+  [105, "2026-12-25", [["imbiss", "b", "Récord de ciudad con medallas: ¿logras una ciudad entera en 7 minutos?"],
     ["imbiss", "b", "Dos niveles nuevos de equipo: Fantástico y Mítico, con león y lobo"],
     ["imbiss", "b", "Abre todas las cajas a la vez y mira todo lo que había"],
     ["imbiss", "b", "Tú decides qué estación construyes después"],
     ["imbiss", "b", "En una avalancha, las propinas se quedan ahí y tu mascota las recoge"],
     ["", "b", "Nuevo botón «Novedades» arriba: mira qué hay de nuevo y qué ha cambiado"]]],
-
-  [106, "2026-12-25", [['neon-city', 'n', 'Una ciudad entera con sus alrededores: roba coches, 30 capítulos de historia, pesca, caza o desmádrate (en alemán)'],
-    ['', 'b', 'Nuevo: el Rincón +18. Todos los juegos en una app, más los que son solo para adultos']]],  [104, "2026-12-25", [["ameisen", "b", "414 dibujos nuevos, colores más claros y niveles de fiesta"]]],
+  [104, "2026-12-25", [["ameisen", "b", "414 dibujos nuevos, colores más claros y niveles de fiesta"]]],
   [103, "2026-12-24", [["imbiss", "b", "Nueva canción con ritmo"]]],
   [102, "2026-12-24", [["gewitter", "b", "Vigilar una zona: tus tropas defienden un círculo (botón o tecla W)"]]],
   [101, "2026-12-24", [["imbiss", "n", "Totalmente nuevo en 3D: 42 locales, equipo, mascotas y tres eventos"]]],

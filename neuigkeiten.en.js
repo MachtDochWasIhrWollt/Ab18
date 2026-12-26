@@ -5,21 +5,24 @@
    "n" = neues Spiel (der Knopf leuchtet) · "b" = verbessert (Knopf dezent hervorgehoben; der erste Text steht auch im Register „Spiele“)
    "f" = Kleinigkeit (Knopf bleibt ruhig; ohne Text steht da „Kleine Fehler behoben“)
    Fehlt eine Fassung hier, zeigt die Seite von selbst „Kleine Fehler behoben“. Übersetzungen: quelle\sprachen\neuigkeiten.en.js\texte.json */
-window.SPIELE_NEUES_STAND = '108 (26.12.2026)';
+window.SPIELE_NEUES_STAND = '109 (26.12.2026)';
 window.SPIELE_NEUES = [
 
-  [108, "2026-12-26", [['*', 'b', 'The “exit full screen” message is gone: games no longer switch to full screen']]],  [106, "2026-12-25", [["", "b", "Back up your saved games and carry on on a new phone (Settings → Saved games)"],
-    ["kette", "b", "Now starts much faster"]]],
+  [109, "2026-12-26", [['strichliste', 'b', 'Now completely in English']]],
 
-  [107, "2026-12-26", [['strichliste', 'n', 'Stick figures with bad luck: 120 sniper missions, 120 brawls and a rage room with 68 tools (in German only)']]],  [105, "2026-12-25", [["imbiss", "b", "City record with medals: can you finish a whole city in 7 minutes?"],
+  [108, "2026-12-26", [['*', 'b', 'The “exit full screen” message is gone: games no longer switch to full screen']]],
+
+  [107, "2026-12-26", [['strichliste', 'n', 'Stick figures with bad luck: 120 sniper missions, 120 brawls and a Rage Room with 68 tools']]],
+  [106, "2026-12-25", [['neon-city', 'n', 'A whole city and its countryside: steal cars, 30 story chapters, fish, hunt or simply go wild (in German)'],
+    ['', 'b', 'New: the 18+ Corner. All games in one app, plus the ones for adults only'], ["", "b", "Back up your saved games and carry on on a new phone (Settings → Saved games)"],
+    ["kette", "b", "Now starts much faster"]]],
+  [105, "2026-12-25", [["imbiss", "b", "City record with medals: can you finish a whole city in 7 minutes?"],
     ["imbiss", "b", "Two new gear tiers: Fantastic and Mythic – with a lion and a wolf"],
     ["imbiss", "b", "Open all crates at once and see everything you got"],
     ["imbiss", "b", "You decide which station to build next"],
     ["imbiss", "b", "During a rush, tips stay on the floor and your pet picks them up"],
     ["", "b", "New “News” button at the top: see what’s new and what has changed"]]],
-
-  [106, "2026-12-25", [['neon-city', 'n', 'A whole city and its countryside: steal cars, 30 story chapters, fish, hunt or simply go wild (in German)'],
-    ['', 'b', 'New: the 18+ Corner. All games in one app, plus the ones for adults only']]],  [104, "2026-12-25", [["ameisen", "b", "414 new pictures, clearer colours and holiday levels"]]],
+  [104, "2026-12-25", [["ameisen", "b", "414 new pictures, clearer colours and holiday levels"]]],
   [103, "2026-12-24", [["imbiss", "b", "A new song with groove"]]],
   [102, "2026-12-24", [["gewitter", "b", "Guard an area: your troops hold a circle (button or W key)"]]],
   [101, "2026-12-24", [["imbiss", "n", "All new in 3D: 42 shops, gear, pets and three events"]]],
