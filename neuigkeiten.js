@@ -5,20 +5,21 @@
    "n" = neues Spiel (der Knopf leuchtet) · "b" = verbessert (Knopf dezent hervorgehoben; der erste Text steht auch im Register „Spiele“)
    "f" = Kleinigkeit (Knopf bleibt ruhig; ohne Text steht da „Kleine Fehler behoben“)
    Fehlt eine Fassung hier, zeigt die Seite von selbst „Kleine Fehler behoben“. Übersetzungen: quelle\sprachen\neuigkeiten.js\texte.json */
-window.SPIELE_NEUES_STAND = '107 (26.12.2026)';
+window.SPIELE_NEUES_STAND = '108 (26.12.2026)';
 window.SPIELE_NEUES = [
 
-  [107, "2026-12-26", [['strichliste', 'n', 'Strichmännchen mit Pech: 120 Aufträge mit dem Scharfschützengewehr, 120 Keilereien und eine Wutkammer mit 68 Werkzeugen']]],  [106, "2026-12-25", [["", "b", "Spielstände sichern und auf einem neuen Handy weiterspielen (Einstellungen → Spielstände)"],
+  [108, "2026-12-26", [['*', 'b', 'Die Meldung „Vollbildmodus beenden“ ist weg: Die Spiele schalten nicht mehr auf Vollbild um']]],  [106, "2026-12-25", [["", "b", "Spielstände sichern und auf einem neuen Handy weiterspielen (Einstellungen → Spielstände)"],
     ["kette", "b", "Startet jetzt viel schneller"]]],
 
-  [106, "2026-12-25", [['neon-city', 'n', 'Eine ganze Stadt mit Umland: Autos klauen, 30 Kapitel Geschichte, angeln, jagen oder einfach frei drehen'],
-    ['', 'b', 'Neu: die Ecke ab 18. Alle Spiele aus der Spiele-Ecke in einer App, dazu die Spiele nur für Erwachsene']]],  [105, "2026-12-25", [["imbiss", "b", "Stadt-Rekord mit Medaillen: Schaffst du eine ganze Stadt in 7 Minuten?"],
+  [107, "2026-12-26", [['strichliste', 'n', 'Strichmännchen mit Pech: 120 Aufträge mit dem Scharfschützengewehr, 120 Keilereien und eine Wutkammer mit 68 Werkzeugen']]],  [105, "2026-12-25", [["imbiss", "b", "Stadt-Rekord mit Medaillen: Schaffst du eine ganze Stadt in 7 Minuten?"],
     ["imbiss", "b", "Zwei neue Stufen für die Ausrüstung: Phantastisch und Mythisch – mit Löwe und Wolf"],
     ["imbiss", "b", "Alle Kisten auf einmal öffnen, mit Übersicht, was drin war"],
     ["imbiss", "b", "Du entscheidest selbst, welche Station du als Nächstes baust"],
     ["imbiss", "b", "Beim Ansturm bleibt das Trinkgeld liegen, dein Haustier sammelt es ein"],
     ["", "b", "Neuer Knopf „Neues“ oben: hier siehst du, was neu ist und was sich geändert hat"]]],
-  [104, "2026-12-25", [["ameisen", "b", "414 neue Bilder, klarere Farben und Fest-Level"]]],
+
+  [106, "2026-12-25", [['neon-city', 'n', 'Eine ganze Stadt mit Umland: Autos klauen, 30 Kapitel Geschichte, angeln, jagen oder einfach frei drehen'],
+    ['', 'b', 'Neu: die Ecke ab 18. Alle Spiele aus der Spiele-Ecke in einer App, dazu die Spiele nur für Erwachsene']]],  [104, "2026-12-25", [["ameisen", "b", "414 neue Bilder, klarere Farben und Fest-Level"]]],
   [103, "2026-12-24", [["imbiss", "b", "Neues Lied mit Schwung"]]],
   [102, "2026-12-24", [["gewitter", "b", "Bereich bewachen: Deine Truppe hält einen Kreis (Knopf oder Taste W)"]]],
   [101, "2026-12-24", [["imbiss", "n", "Komplett neu in 3D: 42 Läden, Ausrüstung, Haustiere und drei Events"]]],

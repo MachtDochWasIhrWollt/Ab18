@@ -4,7 +4,7 @@
      „🔄 Neue Version da – jetzt aktualisieren“; erst ein Tipp darauf holt sie. */
 (function () {
   'use strict';
-  var FASSUNG = '107 (26.12.2026)';
+  var FASSUNG = '108 (26.12.2026)';
   var reg = null, gewollt = false, knopf = null;
 
   function zeigeKnopf() {
@@ -158,38 +158,10 @@
      Nur auf Android-Handys und -Tablets; iPhone und iPad können es im Browser nicht (oder nur mit störendem ✕).
      Abschalten: Startseite → ⚙️ Einstellungen (merkt sich das Gerät unter „se-vollbild“). */
   var wurzel = document.documentElement;
-  var VOLL_GEHT = !APFEL && !!wurzel.requestFullscreen && !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  var VOLL_GEHT = false;
   var vollAn = function () { try { return localStorage.getItem('se-vollbild') !== 'aus'; } catch (e) { return true; } };
   var ruheBis = 0;   /* bis dahin zählt das Ende des Vollbilds nicht als „Zurück“ */
   var ruhe = function () { ruheBis = Date.now() + 1500; };
-  if (VOLL_GEHT && document.body && document.body.classList.contains('se-spielseite')) {
-    var insVollbild = function (e) {
-      if (document.fullscreenElement || !vollAn()) return;
-      var t = e.target;
-      if (t && t.closest && t.closest('[data-sb="heim"], .se-heim, .se-update, .se-sprachwahl, a[href], input[type=file], label')) return;
-      if (navigator.userActivation && !navigator.userActivation.isActive) return;
-      try { var p = wurzel.requestFullscreen({ navigationUI: 'hide' }); if (p && p.catch) p.catch(function () {}); } catch (x) {}
-    };
-    document.addEventListener('click', insVollbild, true);
-    /* auf dem Spielfeld selbst gibt es oft keinen Klick (nur Wischen) */
-    document.addEventListener('pointerup', function (e) { if (e.target && e.target.tagName === 'CANVAS') insVollbild(e); }, true);
-    /* Die Foto-Auswahl und ein Seitenwechsel beenden das Vollbild von selbst – das ist kein „Zurück“ */
-    var dateiAuf = HTMLInputElement.prototype.click;
-    HTMLInputElement.prototype.click = function () { if (this.type === 'file') ruhe(); return dateiAuf.call(this); };
-    document.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('input[type=file], label')) ruhe(); }, true);
-    document.addEventListener('visibilitychange', ruhe);
-    window.addEventListener('beforeunload', ruhe);
-    window.addEventListener('pageshow', ruhe);
-    document.addEventListener('fullscreenchange', function () {
-      var an = !!document.fullscreenElement;
-      wurzel.classList.toggle('se-voll', an);
-      [0, 300].forEach(function (ms) { setTimeout(function () { window.dispatchEvent(new Event('resize')); }, ms); });
-      if (an || Date.now() < ruheBis) return;
-      /* Android nimmt die Zurück-Taste im Vollbild selbst und beendet nur das Vollbild → hier das tun, was „Zurück“ sonst tut */
-      setTimeout(function () { if (!document.hidden && Date.now() >= ruheBis && !document.fullscreenElement) history.back(); }, 250);
-    });
-  }
-
   /* Speicher möglichst festhalten (Safari und installierte Apps fragen dabei nicht nach) */
   try { if ((APFEL || ALS_APP) && !/Firefox/.test(ua) && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {}); } catch (e) {}
 
