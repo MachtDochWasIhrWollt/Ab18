@@ -1,5 +1,5 @@
 window.VS=window.VS||{};VS.DATEN=VS.DATEN||{};VS.BILD=VS.BILD||{};
-/* Vollserie – Grundgerüst: gebackene Daten auspacken, kleine Helfer, die alle Teile benutzen. */
+/* Vollserie \u2013 Grundgerüst: gebackene Daten auspacken, kleine Helfer, die alle Teile benutzen. */
 (function () {
   'use strict';
   var VS = window.VS = window.VS || {}; VS.DATEN = VS.DATEN || {}; VS.BILD = VS.BILD || {};
@@ -70,20 +70,29 @@ window.VS=window.VS||{};VS.DATEN=VS.DATEN||{};VS.BILD=VS.BILD||{};
     g.setAttribute('position', new T.BufferAttribute(P, 3)); g.setAttribute('normal', new T.BufferAttribute(N, 3, true)); g.setAttribute('uv', new T.BufferAttribute(U, 2, true)); g.setAttribute('aStoff', new T.BufferAttribute(S, 1)); g.setIndex(new T.BufferAttribute(I, 1)); if (hat) VS.sparAn(g, { v: [0, nk[0]], m: [nk[0], nk[1]], s: [nk[0] + nk[1], nk[2]] }); g.computeBoundingSphere(); return g;
   };
 
+  // Bild nur kurz auspacken: tu(bild) malt oder liest es, danach ist es wieder weg; höchstens drei zugleich.
+  // Nicht als <img> auf eine Malfläche: Das behält der Browser ausgepackt im Vorrat, auch nach dem Verlassen (gemessen 300 MB).
+  var offen = 0, schlange = [];
+  function bitmap(a) {
+    function alt() { return new Promise(function (ok, nein) { var im = new Image(); im.onload = function () { ok(im); }; im.onerror = function () { nein(new Error('Imagen dañada')); }; im.src = a; }); }
+    var m = /^data:([^;,]+);base64,/.exec(a), b, u, i; if (!m || !window.createImageBitmap) return alt(); b = atob(a.slice(m[0].length)); u = new Uint8Array(b.length); for (i = 0; i < u.length; i++) u[i] = b.charCodeAt(i); return createImageBitmap(new Blob([u], { type: m[1] }), { colorSpaceConversion: 'none' }).catch(alt);
+  }
+  function naechstes() { if (offen >= 3 || !schlange.length) return; offen++; var q = schlange.shift(); bitmap(q[0]).then(function (im) { try { return q[1](im); } finally { if (im.close) im.close(); } }).then(q[2], q[3]).then(function () { offen--; naechstes(); }); }
+  VS.auspacken = function (adresse, tu) { return new Promise(function (ok, nein) { schlange.push([adresse, tu, ok, nein]); naechstes(); }); };
+
   // Bild (data-Adresse) als Textur laden; bleibt im Speicher als Bild, damit es nach dem Handy-Schlaf wieder da ist
   VS.textur = function (adresse, opt) {
     var T = window.THREE; opt = opt || {};
-    return new Promise(function (ok, nein) {
-      var im = new Image(); im.onload = function () {
-        var q = im, x; if (opt.halb && VS.FEINNAH === false) { q = document.createElement('canvas'); q.width = im.naturalWidth >> 1; q.height = im.naturalHeight >> 1; x = q.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, q.width, q.height); }   // Handy: ein Viertel Grafikspeicher
-        var t = new T.Texture(q); t.colorSpace = opt.farbe ? T.SRGBColorSpace : T.NoColorSpace; t.anisotropy = opt.an || 4; t.flipY = opt.flip !== false; if (opt.wdh) t.wrapS = t.wrapT = T.RepeatWrapping; if (opt.ohneStufen) { t.generateMipmaps = false; t.minFilter = T.LinearFilter; } t.needsUpdate = true; (VS.neueBilder = VS.neueBilder || []).push(t); ok(t);
-      }; im.onerror = function () { nein(new Error('Imagen dañada')); }; im.src = adresse;
-    });
+    if (opt.halb && VS.FEINNAH === false) return VS.auspacken(adresse, function (im) { var q = document.createElement('canvas'), x; q.width = im.width >> 1; q.height = im.height >> 1; x = q.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, q.width, q.height); return stoff(q); });   // Handy: ein Viertel Grafikspeicher
+    return new Promise(function (ok, nein) { var im = new Image(); im.onload = function () { ok(stoff(im)); }; im.onerror = function () { nein(new Error('Imagen dañada')); }; im.src = adresse; });
+    function stoff(q) {
+        var t = new T.Texture(q); t.colorSpace = opt.farbe ? T.SRGBColorSpace : T.NoColorSpace; t.anisotropy = opt.an || 4; t.flipY = opt.flip !== false; if (opt.wdh) t.wrapS = t.wrapT = T.RepeatWrapping; if (opt.ohneStufen) { t.generateMipmaps = false; t.minFilter = T.LinearFilter; } t.needsUpdate = true; (VS.neueBilder = VS.neueBilder || []).push(t); return t;
+    }
   };
 })();
 ;
-/* Vollserie – Bewegung der Untoten, reine Rechnung ohne Grafik (läuft auch ohne Browser):
-   1) Bewegungen (schlurfen, rennen, kriechen, schunkeln …) werden einmal beim Start in eine Knochen-Tabelle gerechnet.
+/* Vollserie \u2013 Bewegung der Untoten, reine Rechnung ohne Grafik (läuft auch ohne Browser):
+   1) Bewegungen (schlurfen, rennen, kriechen, schunkeln \u2026) werden einmal beim Start in eine Knochen-Tabelle gerechnet.
    2) Gliederpuppen: Wer getroffen wird, fliegt mit echter Physik, Glieder schlackern, Abgerissenes fehlt.
    Achsen der Figur: x = vorn, y = oben, z = rechts. Regel: Arme hängen oder schleifen, nie hoch gestreckt. */
 (function () {
@@ -94,7 +103,7 @@ window.VS=window.VS||{};VS.DATEN=VS.DATEN||{};VS.BILD=VS.BILD||{};
   VS.TEIL = { kopf: 0, armL: 1, uarmL: 2, armR: 3, uarmR: 4, beinL: 5, wadeL: 6, beinR: 7, wadeR: 8, brust: 9, becken: 10 };
   var ALLES = VS.TEILE_ALLE = 2047, D = Math.PI / 180, TAU = Math.PI * 2, S = Math.sin, C = Math.cos;
 
-  // ── Quaternionen als [x,y,z,w] ──
+  // \u2500\u2500 Quaternionen als [x,y,z,w] \u2500\u2500
   function qm(a, b) { return [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]]; }
   function qi(q) { return [-q[0], -q[1], -q[2], q[3]]; }
   function qv(q, v) { var x = q[0], y = q[1], z = q[2], w = q[3], tx = 2 * (y * v[2] - z * v[1]), ty = 2 * (z * v[0] - x * v[2]), tz = 2 * (x * v[1] - y * v[0]); return [v[0] + w * tx + y * tz - z * ty, v[1] + w * ty + z * tx - x * tz, v[2] + w * tz + x * ty - y * tx]; }
@@ -114,7 +123,7 @@ window.VS=window.VS||{};VS.DATEN=VS.DATEN||{};VS.BILD=VS.BILD||{};
   function plus(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; } function minus(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; } function mal(a, k) { return [a[0] * k, a[1] * k, a[2] * k]; }
   VS.Q = { qm: qm, qi: qi, qv: qv, qx: qx, qy: qy, qz: qz, qe: qe, qn: qn, qs: qs, basis: basis };
 
-  // ── Eine Haltung aufbauen ──
+  // \u2500\u2500 Eine Haltung aufbauen \u2500\u2500
   function Pose(sk) { this.sk = sk; this.l1 = Math.hypot.apply(null, sk.c[I.wadeL]); this.l2 = Math.hypot.apply(null, sk.c[I.fussL]); this.L = []; this.G = []; this.gl = []; this.off = [0, 0, 0]; for (var i = 0; i < 21; i++) { this.L.push([0, 0, 0, 1]); this.gl.push(null); } }
   Pose.prototype = {
     wurzel: function (x, y, z, rz, rx, ry) { this.off = [x, y, z]; this.L[0] = qe(rz, rx, ry); return this; },
@@ -149,7 +158,7 @@ window.VS=window.VS||{};VS.DATEN=VS.DATEN||{};VS.BILD=VS.BILD||{};
     p.bein(s, x + (o.vor || 0), y + (o.y || 0), o.breit || 0, ne + (o.nick || 0), o.yaw || 6);
   }
 
-  // ── Alle Bewegungen: [Name, Bilder, Dauer s, Weg je Runde m, Haltung(p, u)] ──
+  // \u2500\u2500 Alle Bewegungen: [Name, Bilder, Dauer s, Weg je Runde m, Haltung(p, u)] \u2500\u2500
   var B = [
     ['schlurf1', 44, 1.7, .66, function (p, u) {                       // zieht das rechte Bein nach
       var a = TAU * u, sw = C(a - TAU * .33); p.wurzel(0, -.05 - .022 * C(2 * a) - .022 * Math.max(0, S(a - 2.2)), -.035 * sw, -4, 4 + 4 * sw, 5 * S(a)); p.l('bauch', -6, -3 - 3 * sw, -4 * S(a)); p.l('brust', -8, -3 - 2 * sw, -5 * S(a)); p.l('hals', -12, 5); p.l('kopf', 4 + 3 * S(2 * a), 13 + 4 * S(a + .5), 5 * S(a - .6));
@@ -201,7 +210,7 @@ window.VS=window.VS||{};VS.DATEN=VS.DATEN||{};VS.BILD=VS.BILD||{};
   ];
   var FKT = {}; B.forEach(function (b) { FKT[b[0]] = b[4]; });
   function haltung(sk, n, u) { var p = new Pose(sk); FKT[n](p, u); return p; }
-  function aufstehen(sk, u) {                                          // bäuchlings → auf alle viere → ein Knie → krumm stehen
+  function aufstehen(sk, u) {                                          // bäuchlings \u2192 auf alle viere \u2192 ein Knie \u2192 krumm stehen
     var H = sk.c[0][1], v = new Pose(sk), k = new Pose(sk), a = haltung(sk, 'kriech', 0), z = haltung(sk, 'schlurf3', 0);
     v.wurzel(-.05, -.42 * H - .02, 0, -72, 0, 4); v.l('bauch', -6); v.l('brust', -4); v.l('hals', 10); v.l('kopf', 26, 8); v.l('schenkelL', 72, 6); v.l('wadeL', -88); v.l('fussL', -40); v.l('schenkelR', 66, -6); v.l('wadeR', -84); v.l('fussR', -40); v.arm(-1, 12, 10, 12); v.arm(1, 8, 10, 14);
     k.wurzel(.02, -.44 * H, 0, -34, 0, -6); k.l('bauch', -14); k.l('brust', -14); k.l('hals', -6); k.l('kopf', 10, -10); k.l('schenkelR', 26, -4); k.l('wadeR', -88); k.l('fussR', -30); k.bein(-1, .26, 0, .05, 0, 10); k.arm(-1, 24, 8, 26); k.arm(1, 10, 10, 10);
@@ -216,7 +225,7 @@ window.VS=window.VS||{};VS.DATEN=VS.DATEN||{};VS.BILD=VS.BILD||{};
     return K;
   };
 
-  // ── Gliederpuppen ──
+  // \u2500\u2500 Gliederpuppen \u2500\u2500
   // Punkte: 0/1 Hüfte L/R, 2/3 Schulter L/R, 4 Kopfgelenk, 5 Scheitel, 6/7 Ellbogen/Hand L, 8/9 R, 10/11 Knie/Knöchel L, 12/13 R
   var PN = 14, GEL = [I.schenkelL, I.schenkelR, I.oberarmL, I.oberarmR, I.kopf, -1, I.unterarmL, I.handL, I.unterarmR, I.handR, I.wadeL, I.fussL, I.wadeR, I.fussR], RAD = [.10, .10, .09, .09, .07, .09, .05, .035, .05, .035, .06, .05, .06, .05];
   var MASSE = [1, 1, 1, 1, 1, 1, 1.25, 1.5, 1.25, 1.5, 1.15, 1.35, 1.15, 1.35], NUR = [-1, -1, -1, -1, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8];   // NUR = welches Körperteil muss dran sein
@@ -272,7 +281,7 @@ PP.schub = function (i, vx, vy, vz) { var b = i * PN * 3, A = this.a, dt = this.
   function stab(P, a, b, l, st, ma, mb, nurMin) { var x = P[b] - P[a], y = P[b + 1] - P[a + 1], z = P[b + 2] - P[a + 2], d = Math.sqrt(x * x + y * y + z * z) || 1e-6; if (nurMin && d >= l) return; var f = (d - l) / d * st / (ma + mb); P[a] += x * f * ma; P[a + 1] += y * f * ma; P[a + 2] += z * f * ma; P[b] -= x * f * mb; P[b + 1] -= y * f * mb; P[b + 2] -= z * f * mb; }
 
   function uv(a, b) { var r = 1 + a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; if (r < 1e-5) return Math.abs(a[0]) > Math.abs(a[2]) ? qn([-a[1], a[0], 0, 0]) : qn([0, -a[2], a[1], 0]); var c = kreuz(a, b); return qn([c[0], c[1], c[2], r]); }
-  // Punkte → Knochen (bezogen auf die Körpermitte; der Bezugspunkt steht in .ort)
+  // Punkte \u2192 Knochen (bezogen auf die Körpermitte; der Bezugspunkt steht in .ort)
   PP.ort = function (i, aus) { var P = this.p, b = i * PN * 3; aus[0] = (P[b] + P[b + 3]) / 2; aus[1] = (P[b + 1] + P[b + 4]) / 2; aus[2] = (P[b + 2] + P[b + 5]) / 2; return aus; };
   PP.mitte = function (i, aus) { var P = this.p, b = i * PN * 3; aus[0] = (P[b] + P[b + 3] + P[b + 6] + P[b + 9]) / 4; aus[1] = (P[b + 1] + P[b + 4] + P[b + 7] + P[b + 10]) / 4; aus[2] = (P[b + 2] + P[b + 5] + P[b + 8] + P[b + 11]) / 4; return aus; };
   var UNTEN = [0, -1, 0];
@@ -289,18 +298,18 @@ PP.schub = function (i, vx, vy, vz) { var b = i * PN * 3, A = this.a, dt = this.
   };
   // Zeile in den Raum einer stehenden Figur umrechnen (zum weichen Aufstehen)
   PP.umraum = function (n, x, z, blick, y0) { var O = this.ort(n, []), gr = this.gr[n], q0 = qy(-blick), d = qv(q0, [(O[0] - x) / gr, (O[1] - (y0 || 0)) / gr, (O[2] - z) / gr]), o = n * 168, X = this.daten; for (var k = 0; k < 21; k++) { var i = o + k * 8, q = qm(q0, [X[i], X[i + 1], X[i + 2], X[i + 3]]), t = plus(qv(q0, [X[i + 4], X[i + 5], X[i + 6]]), d); X[i] = q[0]; X[i + 1] = q[1]; X[i + 2] = q[2]; X[i + 3] = q[3]; X[i + 4] = t[0]; X[i + 5] = t[1]; X[i + 6] = t[2]; } this.frisch = true; };
-  PP.blick = function (n) { var P = this.p, b = n * PN * 3, x = (P[b + 6] + P[b + 9] - P[b] - P[b + 3]), z = (P[b + 8] + P[b + 11] - P[b + 2] - P[b + 5]); return Math.atan2(-z, x); };   // Richtung Füße → Kopf
+  PP.blick = function (n) { var P = this.p, b = n * PN * 3, x = (P[b + 6] + P[b + 9] - P[b] - P[b + 3]), z = (P[b + 8] + P[b + 11] - P[b + 2] - P[b + 5]); return Math.atan2(-z, x); };   // Richtung Füße \u2192 Kopf
   VS.PUPPE_PUNKTE = PN;
   VS.Pose = Pose; VS.poseSchritt = schritt; VS.poseMischen = mischen;                 // eigene Haltungen (Endgegner)
 })();
 ;
-/* Vollserie – Licht, Himmel, Dunst und das fertige Bild (Leuchten, Farbstimmung, Druckwellen-Flimmern).
-   Die vielen Birnen, Feuer und Blitze stecken in EINER Lichtkarte über dem Gelände. Jeder Stoff liest sie – das kostet fast nichts. */
+/* Vollserie \u2013 Licht, Himmel, Dunst und das fertige Bild (Leuchten, Farbstimmung, Druckwellen-Flimmern).
+   Die vielen Birnen, Feuer und Blitze stecken in EINER Lichtkarte über dem Gelände. Jeder Stoff liest sie \u2013 das kostet fast nichts. */
 (function () {
   'use strict';
   var VS = window.VS, T;
 
-  // ── gemeinsame Werte aller Stoffe einer Szene ──
+  // \u2500\u2500 gemeinsame Werte aller Stoffe einer Szene \u2500\u2500
   VS.Welt = function (belag) {
     T = window.THREE; var leer = new T.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); leer.needsUpdate = true;
     this.u = { vwLicht: { value: leer }, vwFeld: { value: new T.Vector4(-50, -50, .01, .01) }, vwKraft: { value: 0 }, vwKnick: { value: 0 }, vwNah: { value: 0 }, vwZeit: { value: 0 }, vwNass: { value: 0 }, vwNebel: { value: new T.Vector4(.6, .68, .75, .010) }, vwNebelS: { value: new T.Vector4(1, .8, .6, .5) }, vwSonne: { value: new T.Vector3(.5, .4, .3) }, vwNebelH: { value: new T.Vector2(0, .06) }, vwNebelP: { value: 1.35 }, vwBodenN: { value: new T.Vector4(0, 1, 0, 0) }, vwBodenF: { value: new T.Vector3(0, 0, 0) }, vwFern: { value: new T.Vector4(0, 0, 0, 0) }, vwWeg: { value: new T.Vector4(0, 0, 0, 0) }, vwSpot: { value: new T.Vector4(0, 0, 1, 1) } };
@@ -311,7 +320,7 @@ PP.schub = function (i, vx, vy, vz) { var b = i * PN * 3, A = this.a, dt = this.
   var KF = ['varying vec3 vwOrt; uniform sampler2D vwLicht; uniform vec4 vwFeld, vwNebel, vwNebelS; uniform vec3 vwSonne; uniform vec2 vwNebelH; uniform float vwKraft, vwKnick, vwNah, vwZeit, vwNass, vwNebelP; uniform vec4 vwBodenN, vwFern, vwSpot; uniform vec3 vwBodenF;',
     // vwKnick: Nah am Feuer gewöhnt sich das Auge ans Licht, sonst wäre alles nur noch weiß
     'vec3 vwLese(vec2 p){ vec3 l = texture2D(vwLicht, (p - vwFeld.xy) * vwFeld.zw).rgb; return l / (1. + dot(l, vec3(.35, .5, .15)) * vwKnick); }',
-    // nur was selbst leuchtet (Feuer, Blaulicht, Blitz), ohne angestrahlte Flächen (Flutlicht) – für Spiegelungen und durchscheinende Planen
+    // nur was selbst leuchtet (Feuer, Blaulicht, Blitz), ohne angestrahlte Flächen (Flutlicht) \u2013 für Spiegelungen und durchscheinende Planen
     'vec3 vwGlut(vec2 p){ vec4 l = texture2D(vwLicht, (p - vwFeld.xy) * vwFeld.zw); return l.rgb * (1. - clamp(l.a / (dot(l.rgb, vec3(.35, .5, .15)) + 1e-4), 0., 1.)); }',
     'float vwSchwaden(vec2 p){ float t = vwZeit * vwBodenN.z; float a = sin(p.x * .19 + t * .55 + 1.9 * sin(p.y * .13 - t * .31)) * sin(p.y * .23 - t * .42 + 1.6 * sin(p.x * .11 + t * .24)), b = sin(p.x * .53 - t * .8 + 1.3 * sin(p.y * .41 + t * .6)) * sin(p.y * .61 + t * .7 + sin(p.x * .37)); return clamp(.58 + .46 * a + .26 * b, .04, 1.6); }',
     'vec4 vwDunstW(vec3 ort){ vec3 r = ort - cameraPosition; float d = length(r); r /= max(d, .001); float h = max(0., (ort.y + cameraPosition.y) * .5 - vwNebelH.x); float f = 1. - exp(-pow(d * vwNebel.w, vwNebelP) * exp(-h * vwNebelH.y)); vec3 nf = mix(vwNebel.rgb, vwFern.rgb, vwFern.w * smoothstep(70., 330., d)); vec4 o = vec4(mix(nf, vwNebelS.rgb, pow(max(dot(r, vwSonne), 0.), 6.) * vwNebelS.w), clamp(f, 0., 1.));',
@@ -338,7 +347,7 @@ PP.schub = function (i, vx, vy, vz) { var b = i * PN * 3, A = this.a, dt = this.
   };
   VS.DUNST_KOPF = KF;
 
-  // ── Lichtkarte: weiche Lichtkreise werden jedes Bild neu hineingemalt (Birnen, Feuer, Blitze) ──
+  // \u2500\u2500 Lichtkarte: weiche Lichtkreise werden jedes Bild neu hineingemalt (Birnen, Feuer, Blitze) \u2500\u2500
   VS.Lichtkarte = function (rnd, welt, x0, z0, b, t, max) {
     T = window.THREE; this.r = rnd; this.max = max || 220; this.n = 0; this.welt = welt; this.ziel = new T.WebGLRenderTarget(160, Math.round(160 * t / b), { type: T.HalfFloatType, depthBuffer: false, magFilter: T.LinearFilter, minFilter: T.LinearFilter });
     welt.u.vwLicht.value = this.ziel.texture; welt.u.vwFeld.value.set(x0, z0, 1 / b, 1 / t); this.d = new Float32Array(this.max * 8); var g = new T.InstancedBufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
@@ -352,7 +361,7 @@ PP.schub = function (i, vx, vy, vz) { var b = i * PN * 3, A = this.a, dt = this.
     malen: function () { this.g.instanceCount = this.n; this.buf.clearUpdateRanges(); this.buf.addUpdateRange(0, this.n * 8); this.buf.needsUpdate = true; var r = this.r, alt = r.getRenderTarget(), ac = r.autoClear, cc = r.getClearColor(new T.Color()), ca = r.getClearAlpha(); r.setRenderTarget(this.ziel); r.setClearColor(0, 0); r.autoClear = true; r.render(this.s, this.k); r.setRenderTarget(alt); r.autoClear = ac; r.setClearColor(cc, ca); }
   };
 
-  // ── Himmel: einmal in ein Rundumbild gerechnet, daraus auch das Umgebungslicht ──
+  // \u2500\u2500 Himmel: einmal in ein Rundumbild gerechnet, daraus auch das Umgebungslicht \u2500\u2500
   var RAUSCH = 'float hs(vec3 p){ p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); } float ns(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f); return mix(mix(mix(hs(i), hs(i + vec3(1,0,0)), f.x), mix(hs(i + vec3(0,1,0)), hs(i + vec3(1,1,0)), f.x), f.y), mix(mix(hs(i + vec3(0,0,1)), hs(i + vec3(1,0,1)), f.x), mix(hs(i + vec3(0,1,1)), hs(i + vec3(1,1,1)), f.x), f.y), f.z); } float fb(vec3 p){ float s = 0., a = .5; for (int i = 0; i < 6; i++) { s += a * ns(p); p = p * 2.03 + 7.1; a *= .5; } return s; }';
   VS.RAUSCH = RAUSCH;
   VS.himmel = function (rnd, o) {
@@ -374,7 +383,7 @@ PP.schub = function (i, vx, vy, vz) { var b = i * PN * 3, A = this.a, dt = this.
     var k = new T.Mesh(new T.SphereGeometry(10, 32, 16), m); k.frustumCulled = false; k.renderOrder = -10; return k;
   };
 
-  // ── Fertiges Bild: Szene in ein helligkeitstreues Zwischenbild, Leuchten, Farbstimmung ──
+  // \u2500\u2500 Fertiges Bild: Szene in ein helligkeitstreues Zwischenbild, Leuchten, Farbstimmung \u2500\u2500
   VS.Bild = function (rnd, opt) {
     T = window.THREE; opt = opt || {}; this.r = rnd; this.proben = opt.proben === undefined ? 4 : opt.proben; this.stufen = opt.stufen || 5; this.s = new T.Scene(); this.k = new T.Camera(); this.q = new T.Mesh(new T.PlaneGeometry(2, 2)); this.q.frustumCulled = false; this.s.add(this.q); this.b = 0; this.h = 0;
     var V = 'varying vec2 q; void main(){ q = uv; gl_Position = vec4(position.xy, 0., 1.); }', M = function (u, f) { return new T.ShaderMaterial({ uniforms: u, vertexShader: V, fragmentShader: f, depthTest: false, depthWrite: false }); };
@@ -384,7 +393,7 @@ PP.schub = function (i, vx, vy, vz) { var b = i * PN * 3, A = this.a, dt = this.
       ['varying vec2 q; uniform sampler2D t, bl; uniform float leucht, hell, vig, korn, zeit, satt, kontr, sv, rot, schwarz, wb; uniform vec3 tief, hoch; uniform vec4 w1, w2; uniform vec4 uGl[14]; uniform int uGn; uniform sampler2D tRau;',
         // Blut auf der Linse: unregelmäßiger Fleck, kleine Spritzer drumherum, eine Laufspur nach unten
 'float lz(float n){ return fract(sin(n * 12.9898) * 43758.5453); }',
-// Höhe eines Spritzers: gezackter Kern in Flugrichtung gestreckt, Tröpfchen drumherum, bis zu drei Nasen, die herunterlaufen. e = Alter 0…1
+// Höhe eines Spritzers: gezackter Kern in Flugrichtung gestreckt, Tröpfchen drumherum, bis zu drei Nasen, die herunterlaufen. e = Alter 0\u20261
 'float lh(vec2 d, float s, float e){ float w = lz(s) * 6.2832, c = cos(w), n = sin(w); vec2 u = vec2(d.x * c + d.y * n, -d.x * n + d.y * c); u.x /= 1. + .8 * lz(s + 1.); float r = length(u), a = atan(u.y, u.x); vec4 t = textureLod(tRau, vec2(cos(a), sin(a)) * .15 + s * vec2(.173, .311), 0.), f = textureLod(tRau, u * .22 + s * vec2(.41, .27), 0.); vec2 v = u + (textureLod(tRau, u * .055 + s * vec2(.23, .61), 0.).rg - .5) * .62; float rv = length(v), h = mix(.50, .27 + .22 * t.r + .85 * pow(t.g, 3.6), smoothstep(.10, .46, r)) + .10 * (f.b - .5) - mix(rv, r, .35);',
 '  for (int i = 0; i < 7; i++) { float k = s * 7. + float(i) * 3.1, b = lz(k) * 6.2832, l = .75 + 1.25 * lz(k + 1.), g = .035 + .13 * pow(lz(k + 2.), 3.); vec2 m = vec2(cos(b) * l * (cos(b) > 0. ? 1.15 : .8), sin(b) * l * .75), o = u - m; o.x *= .72; h = max(h, (g - length(o)) * 1.4); }',
 '  for (int i = 0; i < 3; i++) { float k = s * 5. + float(i) * 1.7, x0 = (lz(k + 4.) - .5) * .75, l = e * (1.0 + 4.2 * lz(k + 5.)) * (i == 0 ? 1. : .55), g = .055 + .055 * lz(k + 6.); if (lz(k + 7.) < .25) continue; float x = d.x - x0 - .05 * sin(d.y * 2.1 + k); if (d.y < .1 && d.y > -l) h = max(h, g * (.55 + .45 * smoothstep(0., -l, d.y)) - abs(x)); vec2 o = vec2(x, (d.y + l) * .72); if (l > .3) h = max(h, g * 1.55 - length(o)); } return h; }',
@@ -423,7 +432,7 @@ PP.schub = function (i, vx, vy, vz) { var b = i * PN * 3, A = this.a, dt = this.
   };
 })();
 ;
-/* Vollserie – Untote zeichnen: vier Genauigkeitsstufen, alles in wenigen Aufrufen. Eine abgerissene Gliedmaße ist derselbe Untote, bei dem nur dieses Teil sichtbar ist. */
+/* Vollserie \u2013 Untote zeichnen: vier Genauigkeitsstufen, alles in wenigen Aufrufen. Eine abgerissene Gliedmaße ist derselbe Untote, bei dem nur dieses Teil sichtbar ist. */
 (function () {
   'use strict';
   var VS = window.VS, T, K = null;
@@ -497,7 +506,7 @@ PP.schub = function (i, vx, vy, vz) { var b = i * PN * 3, A = this.a, dt = this.
     m.customProgramCacheKey = function () { return 'vs-untot4' + (fern ? 1 : 0) + (tiefe ? 1 : 0); }; return m;
   }
 
-  // ── Zeichner ──
+  // \u2500\u2500 Zeichner \u2500\u2500
   var PLATZ = [28, 90, 340, 900], N = 20;
   VS.Horde = function (szene, welt, opt) {
     opt = opt || {}; var H = this; this.spar = !!opt.einfach; this.pn = (opt.puppen || 512) + 2; this.fein = opt.fein || 1; this.gr = new T.Group(); szene.add(this.gr); this.pd = new Float32Array(this.pn * 168);
@@ -521,25 +530,26 @@ PP.schub = function (i, vx, vy, vz) { var b = i * PN * 3, A = this.a, dt = this.
   HP.weg = function () { this.gr.parent && this.gr.parent.remove(this.gr); this.M.forEach(function (l) { l.forEach(function (m) { m.m.geometry.dispose(); }); }); this.tp.dispose(); };
 })();
 ;
-/* Vollserie – Wirkung: Explosion, Feuer, Rauch, Erde, Blut (gerechnete Bilderbögen), Funken und Tropfen, bleibende Flecken am Boden, Blitzlicht, Beben.
+/* Vollserie \u2013 Wirkung: Explosion, Feuer, Rauch, Erde, Blut (gerechnete Bilderbögen), Funken und Tropfen, bleibende Flecken am Boden, Blitzlicht, Beben.
    Alles hängt an einer Spiel-Uhr: Läuft sie langsamer, läuft jede Wolke und jeder Tropfen in sauberer Zeitlupe mit. */
 (function () {
   'use strict';
   var VS = window.VS, T, W = null, NAMEN = ['wumms', 'brand', 'rauch', 'start', 'feuer', 'dreck', 'blut'], NR = {}; NAMEN.forEach(function (n, i) { NR[n] = i; });
   // Blut: so kräftig, dass man es nachts, vor Feuer und von weitem als Rot erkennt
   var BLUT = VS.BLUTF = { tropf: [.30, .0074, .0026], nebel: [.30, .0080, .0030], fetzen: [.28, .018, .010], dunst: [.120, .0050, .0024] };
-  function laden(k) { return new Promise(function (ok, nein) { var im = new Image(); im.onload = function () { ok(im); }; im.onerror = function () { nein(new Error('Imagen dañada: ' + k)); }; im.src = VS.BILD[k]; }); }
+  // Bildpunkte holen, auf Wunsch verkleinert: { b, h, d }
+  function laden(k, teiler) { return VS.auspacken(VS.BILD[k], function (im) { var b = im.width / teiler, h = im.height / teiler; return { b: b, h: h, d: punkte(im, b, h) }; }); }
   function punkte(im, b, h) { var c = document.createElement('canvas'); c.width = b; c.height = h; var x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, b, h); var d = x.getImageData(0, 0, b, h).data; c.width = c.height = 1; return d; }
 
   // teiler 1 = PC, 2 = Handy (viertel Speicher)
   VS.wirkungLaden = function (teiler) {
     T = window.THREE; if (W) return Promise.resolve(W); teiler = teiler || 1; W = { tex: [], n: NAMEN.map(function (n) { return VS.BOGEN[n]; }) };
-    return Promise.all(NAMEN.map(function (n) { return Promise.all([laden('fx_' + n), laden('fa_' + n)]); })).then(function (L) {
+    return Promise.all(NAMEN.map(function (n) { return Promise.all([laden('fx_' + n, teiler), laden('fa_' + n, teiler)]); })).then(function (L) {
       L.forEach(function (p, i) {
-        var g = p[0].width / teiler, a = punkte(p[0], g, g), b = punkte(p[1], g, g), o = new Uint8Array(g * g * 4); for (var k = 0; k < o.length; k += 4) { var d = b[k]; o[k] = Math.min(a[k], d + 2); o[k + 1] = Math.min(a[k + 1], d + 2); o[k + 2] = a[k + 2] < 5 ? 0 : a[k + 2]; o[k + 3] = d < 3 ? 0 : d; }
+        var g = p[0].b, a = p[0].d, b = p[1].d, o = new Uint8Array(g * g * 4); for (var k = 0; k < o.length; k += 4) { var d = b[k]; o[k] = Math.min(a[k], d + 2); o[k + 1] = Math.min(a[k + 1], d + 2); o[k + 2] = a[k + 2] < 5 ? 0 : a[k + 2]; o[k + 3] = d < 3 ? 0 : d; }
         var t = new T.DataTexture(o, g, g, T.RGBAFormat, T.UnsignedByteType); t.generateMipmaps = true; t.minFilter = T.LinearMipmapLinearFilter; t.magFilter = T.LinearFilter; t.needsUpdate = true; W.tex.push(t);
-      }); return laden('fx_weg');
-    }).then(function (im) { var b = im.width, h = im.height / 2, d = punkte(im, b, im.height), o = new Uint8Array(b * h * 2); for (var i = 0; i < b * h; i++) { o[i * 2] = d[i * 4]; o[i * 2 + 1] = d[(i + b * h) * 4]; } W.weg = new T.DataTexture(o, b, h, T.RGFormat, T.UnsignedByteType); W.weg.minFilter = W.weg.magFilter = T.LinearFilter; W.weg.needsUpdate = true; W.rausch = rauschbild(); return W; });
+      }); return laden('fx_weg', 1);
+    }).then(function (im) { var b = im.b, h = im.h / 2, d = im.d, o = new Uint8Array(b * h * 2); for (var i = 0; i < b * h; i++) { o[i * 2] = d[i * 4]; o[i * 2 + 1] = d[(i + b * h) * 4]; } W.weg = new T.DataTexture(o, b, h, T.RGFormat, T.UnsignedByteType); W.weg.minFilter = W.weg.magFilter = T.LinearFilter; W.weg.needsUpdate = true; W.rausch = rauschbild(); return W; });
   };
   VS.rauschbild = function () { return W ? W.rausch : (rauschbild.t || (rauschbild.t = rauschbild())); };
   // kachelbares Rauschen: R grob, G mittel, B fein, A Körner
@@ -552,7 +562,7 @@ PP.schub = function (i, vx, vy, vz) { var b = i * PN * 3, A = this.a, dt = this.
   function ecken(n) { var g = new T.InstancedBufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]); var f = new Float32Array(n * 16), b = new T.InstancedInterleavedBuffer(f, 16, 1); b.setUsage(T.DynamicDrawUsage); ['iA', 'iB', 'iC', 'iD'].forEach(function (k, i) { g.setAttribute(k, new T.InterleavedBufferAttribute(b, 4, i * 4)); }); g.instanceCount = 0; return { g: g, f: f, b: b }; }
   function vormal(m) { m.transparent = true; m.depthWrite = false; m.side = T.DoubleSide; m.blending = T.CustomBlending; m.blendSrc = T.OneFactor; m.blendDst = T.OneMinusSrcAlphaFactor; m.blendSrcAlpha = T.OneFactor; m.blendDstAlpha = T.OneMinusSrcAlphaFactor; return m; }
 
-  // ── Wolken: alle Bilderbögen sortiert in einem Aufruf ──
+  // \u2500\u2500 Wolken: alle Bilderbögen sortiert in einem Aufruf \u2500\u2500
   // A Ort, Breite m | B Bild, Art, Drehung, Deckung | C Farbe, Glut | D Achse, Weise (0 steht am Boden, 1 frei gedreht, 2 entlang der Achse, 3 sitzt auf einer Wand, Achse = Richtung, in die sie schaut)
   var WV = ['attribute vec4 iA, iB, iC, iD; uniform vec4 uAnk[7]; uniform vec3 uSonne; uniform sampler2D vwLicht; uniform vec4 vwFeld; uniform float vwKraft; varying vec2 vQ; varying vec4 vB, vC; varying vec3 vL, vLampe, vwOrt; varying float vBoden, vGr;',
     'void main(){ int art = int(iB.y + .5); vec4 an = uAnk[art]; vec3 zu = normalize(cameraPosition - iA.xyz), re = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), ho = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]), r, h; float vor = .10;',
@@ -568,7 +578,7 @@ PP.schub = function (i, vx, vy, vz) { var b = i * PN * 3, A = this.a, dt = this.
       '  float dn = distance(vwOrt, cameraPosition); vec3 la = dn < 60. ? mix(vLampe, texture2D(vwLicht, (vwOrt.xz - vwFeld.xy) * vwFeld.zw).rgb * vwKraft, .65) : vLampe, am = uHimmelF * (c.g * .60 + A * .28) + uBodenF * A * .16, lp = la / (1. + dot(la, vec3(.12))) * exp(-max(0., vwOrt.y - .8) * .19) * max(0., A * 1.12 - c.g * .5) * .52; vec3 LI = uSonneF * li + am + lp; if (a == 6) { float lw = dot(LI, vec3(.35, .5, .15)) / max(A, .02); LI = vec3(A * (.07 + .82 * lw / (lw + .55)) * mix(1.02, .62, smoothstep(.20, .95, Ak)) * (.42 + 1.05 * ru)); } else if (dn < 38. && a != 4) { vec2 bq = (vQ - an.xy) * vGr * .15 + vB.z * 1.9 + vec2(0., -f * .0035); float b1 = abs(textureLod(tRau, bq, 0.).r * 2. - 1.), b2 = abs(textureLod(tRau, bq * 2.1 + .37, 0.).g * 2. - 1.), b3 = textureLod(tRau, bq * 3.7 - .21, 0.).b, bu = smoothstep(.02, .60, b1 * .58 + b2 * .30 + b3 * .12); LI *= mix(1., mix(.46, 1.36, bu), smoothstep(38., 12., dn) * smoothstep(1., 6., vGr) * .9); } vec3 k = vC.rgb * dun * LI, fe = vec3(0.); float he = glo * (3. + 30. * glo) * vC.w; float gg = max(0., c.b - .20 * A) / (1. - .20 * A), e = gg * gg * (.35 + .65 * gg) * an.z * vC.w * 1.25 * uGl; if (a < 2) e *= mix(1., .06 + 1.9 * pow(smoothstep(.70, .22, noi), 1.8), smoothstep(.5, 6., f)); he += e * 1.7 + e * e * .60; if (a < 2 && f > 4. && he > .01) { vec2 fp = (vQ - an.xy) / (.10 + .44 * pow(f / 64., .45)); float f1 = textureLod(tRau, fp * 1.2 + vB.z * 3.1 + vec2(0., -f * .004), 0.).g, f2 = textureLod(tRau, fp * 3.1 - vB.z * 2.3 + vec2(0., -f * .009), 0.).b; float fz = clamp((f1 * .62 + f2 * .38 - .5) * 2.5 + .51, 0., 1.); he *= mix(1., .11 + 1.68 * fz * fz, smoothstep(4., 19., f)); } float tag = smoothstep(.09, .21, dot(uHimmelF, vec3(.34))); he *= mix(smoothstep(-.1, 1.7, he), smoothstep(.2, 4.2, he), tag); float hz = he / (he + 4.5); fe = mix(mix(mix(vec3(.33, .062, .010), vec3(.42, .150, .045), tag), vec3(1., .29, .040), smoothstep(.0, .55, hz)), vec3(1., .60, .20), smoothstep(.50, .95, hz)); k += fe * he / (1. + he * uKn);',
       '  float bw = .85; if (a == 2 && vwOrt.y < 5.) { float hs = smoothstep(.05, .24, (cameraPosition.y - vwOrt.y) / max(dn, 1.)); br = hs * clamp((textureLod(tRau, (vQ - an.xy) * vGr * .075 + vB.z * 1.7, 0.).r - .5) * 1.7 + .5, 0., 1.) * min(1.7, vGr * .13); bw += .85 * hs; } float d = rand * vB.w * mix(1., smoothstep(0., .09, vQ.y - br / max(vGr, .1)), max(vBoden, a == 6 ? 1. : 0.)) * mix(smoothstep(0., bw, vwOrt.y - br), 1., max(vBoden, a == 6 ? 1. : 0.)); float dc = distance(vwOrt, cameraPosition); d *= mix(a == 6 ? smoothstep(1., 4., dc) : smoothstep(1.2, 5.2, dc), smoothstep(.7, 3.4, dc), clamp(he * .4, 0., 1.)); vec4 n = vwDunstW(vwOrt); k = mix(k, n.rgb * A, n.a); gl_FragColor = vec4(k * d, A * d); }'].join('\n');
   }
-  // ── Teilchen: Flugbahn rechnet die Grafikkarte, gelandete bleiben liegen ──
+  // \u2500\u2500 Teilchen: Flugbahn rechnet die Grafikkarte, gelandete bleiben liegen \u2500\u2500
   // A Ort, Startzeit | B Tempo, Leben | C Größe, Bremse, Landezeit, Art+Saat | D Farbe, Schlankheit
   var ART = { funke: 0, erde: 1, blut: 2, splitter: 3, glut: 4, tropfen: 5, konfetti: 6, staub: 7, fleisch: 8, blitz: 9 }; VS.TART = ART;
   var TV = ['attribute vec4 iA, iB, iC, iD; uniform float uUhr, uBlende, uPx; uniform sampler2D vwLicht; uniform vec4 vwFeld; uniform float vwKraft; varying vec2 q; varying vec4 vD; varying vec3 vwOrt, vLampe, vR, vH; varying float vA, vAlt, vS; flat varying int vArt;',
@@ -648,7 +658,7 @@ PP.schub = function (i, vx, vy, vz) { var b = i * PN * 3, A = this.a, dt = this.
   P.leer = function () { var S = this; this.wolken.forEach(function (c) { S.frei.push(c); }); this.wolken.length = this.lichter.length = this.beben.length = this.quellen.length = this.spaet.length = 0; for (var i = 0; i < this.maxT; i++) this.T.f[i * 16 + 3] = -1e6; this.neu = this.maxT; if (this.boden) this.boden.leer(); };
   P.weg = function () { this.szene.remove(this.nw); this.szene.remove(this.nt); this.W.g.dispose(); this.T.g.dispose(); this.mw.dispose(); this.mt.dispose(); };
 
-  // ── fertige Ereignisse ──
+  // \u2500\u2500 fertige Ereignisse \u2500\u2500
   var ERDE = [.115, .085, .058], RAUCH = [.30, .285, .27], RUSS = [.055, .05, .048];
   P.strahl = function (art, x, y, z, n, v0, v1, el0, el1, leben, g0, g1, br0, br1, f, ex, dx, dz) {
     var w = this.w; n = Math.round(n * this.guete); for (var i = 0; i < n; i++) { var a = w() * 6.283, el = w.von(el0, el1), v = w.von(v0, v1), c = Math.cos(el) * v, h = .75 + w() * .5; this.teil(art, x + w.von(-.3, .3), y + w() * .3, z + w.von(-.3, .3), Math.cos(a) * c + (dx || 0), Math.sin(el) * v, Math.sin(a) * c + (dz || 0), leben * w.von(.7, 1.3), g0 + (g1 - g0) * Math.pow(w(), 2.2), w.von(br0, br1), f[0] * h, f[1] * h, f[2] * h, ex); }
@@ -729,7 +739,7 @@ if (g > .4) for (i = 0; i < 2; i++) this.rauchBallen(x + nx * 1.5 + w.von(-1, 1)
   };
   P.scherben = function (x, y, z, art, n, v) { var f = { holz: [.32, .22, .12], glas: [.55, .62, .66], blech: [.42, .43, .45], eis: [.62, .78, .88], knochen: [.6, .55, .42], stoff: [.5, .1, .1] }[art] || [.4, .4, .4]; var gl = art === 'glas', e = art === 'eis'; this.strahl(3, x, y, z, (n || 20) * (gl ? 1.8 : 1), 2, v || 9, .1, 1.5, 10, gl ? .010 : e ? .03 : .05, gl ? .060 : e ? .15 : .26, .1, .5, f, gl || e ? .75 : .22); };
 
-  // ── Bodenbild: R Blut, G Ruß/Krater, B nass, A Altöl ── bleibt liegen, bis der Auftrag vorbei ist
+  // \u2500\u2500 Bodenbild: R Blut, G Ruß/Krater, B nass, A Altöl \u2500\u2500 bleibt liegen, bis der Auftrag vorbei ist
   VS.Bodenbild = function (rnd, x0, z0, b, t, px) {
     T = window.THREE; this.r = rnd; this.feld = new T.Vector4(x0, z0, 1 / b, 1 / t); this.ziel = new T.WebGLRenderTarget(px, Math.round(px * t / b), { depthBuffer: false, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter, anisotropy: 4 }); this.max = 220; this.q = ecken(this.max); this.liste = []; this.log = []; this.u = { uBG: { value: 1 }, uBD: { value: 1 }, uBL: { value: new T.Vector3(1.3, 1.2, 1.3) }, tBoden: { value: this.ziel.texture }, uBF: { value: this.feld }, tRau: { value: VS.rauschbild() } };
     var m = new T.ShaderMaterial({ uniforms: { feld: { value: this.feld }, tRau: { value: VS.rauschbild() } }, depthTest: false, depthWrite: false, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcColorFactor, blendSrcAlpha: T.OneFactor, blendDstAlpha: T.OneMinusSrcAlphaFactor,
@@ -777,7 +787,7 @@ if (g > .4) for (i = 0; i < 2; i++) this.rauchBallen(x + nx * 1.5 + w.von(-1, 1)
   };
 })();
 ;
-/* Vollserie – Raketenschweif: ein durchgehendes Rauchband je Rakete (wird mit dem Alter breiter, zerfasert und verweht) und der Feuerstrahl am Heck.
+/* Vollserie \u2013 Raketenschweif: ein durchgehendes Rauchband je Rakete (wird mit dem Alter breiter, zerfasert und verweht) und der Feuerstrahl am Heck.
    Für die Feuerstellung (Rakete beschleunigt aus dem Rohr) und fürs Zielgebiet (Rakete kommt mit festem Tempo herein). */
 (function () {
   'use strict';
@@ -812,7 +822,7 @@ if (g > .4) for (i = 0; i < 2; i++) this.rauchBallen(x + nx * 1.5 + w.von(-1, 1)
   P.weg = function () { this.szene.remove(this.netz, this.feuer); this.g.dispose(); this.fg.dispose(); this.m.dispose(); this.fm.dispose(); };
 })();
 ;
-/* Vollserie – Rechenkern: Horde, Treffer, Zerreißen, Glätte, Feuer, Raketen. Reine Rechnung ohne Grafik und Ton (läuft auch ohne Browser zum Durchprüfen).
+/* Vollserie \u2013 Rechenkern: Horde, Treffer, Zerreißen, Glätte, Feuer, Raketen. Reine Rechnung ohne Grafik und Ton (läuft auch ohne Browser zum Durchprüfen).
    Was passiert, wird als Meldung in .meldungen gelegt; Bild und Ton lesen sie jedes Bild aus. */
 (function () {
   'use strict';
@@ -829,7 +839,7 @@ if (g > .4) for (i = 0; i < 2; i++) this.rauchBallen(x + nx * 1.5 + w.von(-1, 1)
   var NZ = VS.Q;
   function felder(l, n) { var o = {}; l.forEach(function (k) { o[k] = new Float32Array(n); }); return o; }
 
-  // ── Munition: Grundwerte (der Ausbau multipliziert sie) ──
+  // \u2500\u2500 Munition: Grundwerte (der Ausbau multipliziert sie) \u2500\u2500
   VS.MUNI = {
     splitter: { name: 'Metralla', farbe: '#d9a13a', r1: 3.3, r2: 6.2, r3: 9.4, r4: 13.5 },
     oel: { name: 'Aceite', farbe: '#6b6455', r: 6.8 },
@@ -842,7 +852,7 @@ if (g > .4) for (i = 0; i < 2; i++) this.rauchBallen(x + nx * 1.5 + w.von(-1, 1)
     vakuum: { name: 'Vacío', farbe: '#5f82c4', r: 13, dauer: 1.5, r1: 3.6, r2: 5.8, r3: 8, r4: 12 }
   };
 
-  /* o: {saat, max, fragmente, brocken, puppen, tabelle, feld:{x0,z0,b,t}, werte} – tabelle = VS.bewegungenRechnen(...) */
+  /* o: {saat, max, fragmente, brocken, puppen, tabelle, feld:{x0,z0,b,t}, werte} \u2013 tabelle = VS.bewegungenRechnen(...) */
   VS.Kern = function (o) {
     this.max = o.max || 700; this.fmax = o.fragmente || 640; this.bmax = o.brocken || 520; this.w = VS.wuerfel(o.saat || 1); this.tab = o.tabelle; this.feld = o.feld || { x0: -55, z0: -40, b: 110, t: 80 }; this.werte = o.werte || {};
     this.u = felder(FELDER, this.max); this.f = felder(FF, this.fmax); this.br = felder(BF, this.bmax); this.n = 0; this.fn = 0; this.bn = 0; this.fz = 0; this.bz = 0; this.zeit = 0; this.klippen = Object.keys(this.tab.clip); var K = {}; this.klippen.forEach(function (k, i) { K[k] = i; }); this.K = K;
@@ -859,18 +869,18 @@ P.grund = function () { return 0; };                                     // Höh
   // Hindernis ins Raster legen (an = 1) oder wegnehmen (0). Kreis oder gedrehter Kasten
   P.sperre = function (x, z, b, t, w, an) { var r = Math.hypot(b, t || b) / 2 + 1, c = C(w || 0), s = S(w || 0), rund = !t; t = t || b; for (var i = -Math.ceil(r); i <= r; i++) for (var j = -Math.ceil(r); j <= r; j++) { var X = x + i, Q = z + j, dx = Math.floor(X) + .5 - x, dz = Math.floor(Q) + .5 - z, u = dx * c - dz * s, v = dx * s + dz * c; if (rund ? u * u + v * v < (b / 2 + .35) * (b / 2 + .35) : Math.abs(u) < b / 2 + .35 && Math.abs(v) < t / 2 + .35) { var k = this.zelle(X, Q); if (k >= 0) this.sperr[k] = an === 0 ? 0 : 1; } } };
 
-  // ── Wege: Entfernung zum Ziel über das ganze Gelände, um alle Hindernisse herum ──
+  // \u2500\u2500 Wege: Entfernung zum Ziel über das ganze Gelände, um alle Hindernisse herum \u2500\u2500
   P.weg = function (x, z, platz) {
     var n = this.gb * this.gt, w = this.wege[platz]; if (!w) w = this.wege[platz] = { d: new Float32Array(n), x: 0, z: 0 }; w.x = x; w.z = z; var d = w.d, b = this.gb, t = this.gt, s = this.sperr, i, j, k, c = this.zelle(VS.klemm(x, this.feld.x0 + .5, this.feld.x0 + b - .5), VS.klemm(z, this.feld.z0 + .5, this.feld.z0 + t - .5)); d.fill(1e6); d[c] = 0;
     function zelle(i, j) { var c = j * b + i, h = Math.min(i ? d[c - 1] : 1e6, i < b - 1 ? d[c + 1] : 1e6), v = Math.min(j ? d[c - b] : 1e6, j < t - 1 ? d[c + b] : 1e6), a = Math.min(h, v), g = Math.max(h, v), u = g - a >= 1 ? a + 1 : (a + g + Math.sqrt(2 - (g - a) * (g - a))) / 2; if (s[c]) u += 14; if (u < d[c]) d[c] = u; }
     for (k = 0; k < 2; k++) { for (j = 0; j < t; j++) for (i = 0; i < b; i++) zelle(i, j); for (j = 0; j < t; j++) for (i = b - 1; i >= 0; i--) zelle(i, j); for (j = t - 1; j >= 0; j--) for (i = b - 1; i >= 0; i--) zelle(i, j); for (j = t - 1; j >= 0; j--) for (i = 0; i < b; i++) zelle(i, j); } return platz;
   };
-  P.richtung = function (platz, x, z, aus) {                            // → [rx, rz, Entfernung]
+  P.richtung = function (platz, x, z, aus) {                            // \u2192 [rx, rz, Entfernung]
     var w = this.wege[platz], dx = w.x - x, dz = w.z - z, l = H2(dx, dz) || .001, c = this.zelle(x, z), e = c < 0 ? l : w.d[c]; aus[2] = e; if (c < 0 || e < l * 1.12 + 1.4) { aus[0] = dx / l; aus[1] = dz / l; return aus; }
     var d = w.d, b = this.gb, i = c % b, j = (c / b) | 0, m = 1e6, mi = 0, mj = 0; for (var a = -1; a < 2; a++) for (var q = -1; q < 2; q++) { if (!a && !q) continue; var u = i + a, v = j + q; if (u < 0 || v < 0 || u >= b || v >= this.gt) continue; var h = d[v * b + u] + (a && q ? .41 : 0); if (h < m) { m = h; mi = a; mj = q; } } l = H2(mi, mj) || 1; aus[0] = mi / l; aus[1] = mj / l; return aus;
   };
 
-  // ── Untoten hinstellen. o: {typ, x, z, b, art, verh, clip, tempo, gr, f1.., grp} ──
+  // \u2500\u2500 Untoten hinstellen. o: {typ, x, z, b, art, verh, clip, tempo, gr, f1.., grp} \u2500\u2500
   var SCHLURF = ['schlurf1', 'schlurf2', 'schlurf3'], STEH = ['steh1', 'steh2'];
   P.dazu = function (o) {
     var i, u = this.u, w = this.w, art = o.art || 0; if (this.freiePl && this.freiePl.length > 24) i = this.freiePl.shift(); else { if (this.n >= this.max) return -1; i = this.n++; } u.x[i] = o.x; u.y[i] = this.grund(o.x, o.z); u.z[i] = o.z; u.b[i] = o.b === undefined ? w() * TAU : o.b; u.zu[i] = Z.lebt; u.t[i] = w() * 3; u.typ[i] = o.typ; u.leben[i] = 1; u.maske[i] = o.maske === undefined ? art === A.kopflos ? 2046 : 2047 : o.maske; u.gr[i] = o.gr || w.von(.94, 1.07); u.dick[i] = art === A.dick ? .24 : Math.max(0, w.von(-.10, .07)); u.brand[i] = 0; u.feuer[i] = 0; u.blut[i] = o.blut === undefined ? .06 + Math.pow(w(), 1.6) * .56 : o.blut; u.mt[i] = w.von(2, 7); u.frost[i] = 0; u.haut[i] = w.ganz(8); u.f1[i] = o.f1; u.f2[i] = o.f2; u.f3[i] = o.f3; u.f4[i] = o.f4; u.pup[i] = -1; u.ziel[i] = -1; u.verh[i] = o.verh === undefined ? V.bummelt : o.verh; u.vt[i] = 0; u.art[i] = art; u.tempo[i] = o.tempo || w.von(.85, 1.25); u.grp[i] = o.grp || 0; u.rutsch[i] = 0; u.wx[i] = o.x; u.wz[i] = o.z;
@@ -881,7 +891,7 @@ P.grund = function () { return 0; };                                     // Höh
   P.zeileVon = function (i) { var u = this.u, c = this.info(i), g = VS.FRAUEN[u.typ[i]] ? 'w' : 'm'; return c.start[g] + Math.min(c.n - 1, Math.floor((u.ph[i] % 1) * c.n)); };
   VS.FRAUEN = [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1];
 
-  // ── Gliederpuppe ──
+  // \u2500\u2500 Gliederpuppe \u2500\u2500
   P.puppe = function (i, vx, vy, vz) {
     var u = this.u, p = this.puppen, s = p.frei(), alt = this.pv[s], O = []; if (alt >= 0 && alt !== i && u.pup[alt] === s) { p.ort(s, O); u.pup[alt] = -1; u.y[alt] = this.grund(O[0], O[2]); u.x[alt] = O[0]; u.z[alt] = O[2]; u.b[alt] = p.blick(s); if (u.zu[alt] === Z.puppe) u.zu[alt] = Z.tot; u.clip[alt] = this.K[this.w() < .5 ? 'liegB' : 'liegR']; u.ph[alt] = 0; u.ue[alt] = 0; }
     s = p.start(this.tab.daten, this.zeileVon(i), VS.FRAUEN[u.typ[i]], u.maske[i], u.x[i], u.y[i], u.z[i], u.b[i], u.gr[i], vx, vy, vz, this.dt || 1 / 60); this.pv[s] = i; u.pup[i] = s; u.zu[i] = Z.puppe; u.t[i] = this.w.von(.6, 2.6); return s;
@@ -891,7 +901,7 @@ P.grund = function () { return 0; };                                     // Höh
     if (beine) { u.zu[i] = Z.auf; u.clip[i] = this.K.auf; u.ph[i] = 0; } else { u.zu[i] = Z.kriecht; u.clip[i] = this.K.kriech; u.ph[i] = 0; u.t[i] = this.w.von(9, 17); u.tempo[i] = this.w.von(1, 1.5); }
   };
 
-  // ── Zerlegen ──
+  // \u2500\u2500 Zerlegen \u2500\u2500
   P.fragment = function (i, maske, vx, vy, vz, wild) {                  // Teile fliegen als ein Stück davon
     var f = this.f, u = this.u, k = this.fz, w = this.w, haupt = maske & 512 ? 9 : maske & 1024 ? 10 : 0, c = [0, 0, 0], n = 0, q; this.fz = (k + 1) % this.fmax; this.fn = Math.max(this.fn, k + 1); if (haupt === 0) for (q = 0; q < 9; q++) if (maske >> q & 1) { haupt = q; break; }
     var pu = u.pup[i] >= 0 && (u.zu[i] === Z.puppe || u.zu[i] === Z.tot) ? this.puppen : null, b = u.b[i], cb = C(b), sb = S(b), g = u.gr[i], O; if (pu) { O = pu.mitte(u.pup[i], []); c = [O[0], O[1], O[2]]; } else { for (q = 0; q < 11; q++) if (maske >> q & 1) { c[0] += LAGE[q][0]; c[1] += LAGE[q][1]; c[2] += LAGE[q][2]; n++; } var lx = c[0] / n * g, lz = c[2] / n * g; c = [u.x[i] + lx * cb + lz * sb, c[1] / n * g * (u.zu[i] === Z.kriecht ? .2 : 1) + .05 + this.hoch(i), u.z[i] - lx * sb + lz * cb]; }
@@ -913,7 +923,7 @@ P.grund = function () { return 0; };                                     // Höh
   };
   P.spaeter = function (t, was, a, b, c) { (this.termine = this.termine || []).push([this.zeit + t, was, a, b, c]); };
 
-  // ── Sprengung ── o: {r1 zerreißt, r2 Glieder ab, r3 Splitter, r4 wirft um, kraft}
+  // \u2500\u2500 Sprengung \u2500\u2500 o: {r1 zerreißt, r2 Glieder ab, r3 Splitter, r4 wirft um, kraft}
   P.sprengung = function (x, z, o) {
     var u = this.u, w = this.w, i, d, n0 = this.zahl.tot, k = o.kraft || 1, r1 = o.r1, r2 = o.r2, r3 = o.r3, r4 = o.r4, p = this.puppen, vor, hy = this.hy || 0;
     for (i = 0; i < this.n; i++) {
@@ -943,7 +953,7 @@ P.grund = function () { return 0; };                                     // Höh
   };
   P.musik = function (x, z, r, dauer) { var pl = this.weg(x, z, 1), u = this.u, w = this.w; this.lied = { x: x, z: z, bis: this.zeit + dauer }; for (var i = 0; i < this.n; i++) if ((u.zu[i] === Z.lebt || u.zu[i] === Z.kriecht) && u.verh[i] !== V.fest && u.art[i] !== A.kopflos && H2(u.x[i] - x, u.z[i] - z) < r) { u.verh[i] = V.musik; u.ziel[i] = pl; u.vt[i] = dauer + w.von(0, 2); u.t[i] = 0; u.wx[i] = w.von(.9, 3.6); } };
 
-  // ── Rakete kommt an ──
+  // \u2500\u2500 Rakete kommt an \u2500\u2500
   P.einschlag = function (art, x, z, y, nx, nz) {                            // y, nx, nz: an einer Hauswand in dieser Höhe, Wand schaut nach (nx, nz)
 if (y > 0 && art !== 'splitter' && art !== 'brand') { x += nx * 2.4; z += nz * 2.4; y = 0; }
     var m = VS.MUNI[art], w = this.w, g = this.werte[art] || 1, r, i, u = this.u, c, d; this.zahl.rakete++; this.jetzt = 0; this.hy = y || 0; this.melde('einschlag', art, x, z, g, y || 0, nx || 0, nz || 0);
@@ -964,7 +974,7 @@ if (y > 0 && art !== 'splitter' && art !== 'brand') { x += nx * 2.4; z += nz * 2
   P.anzuenden = function (i) { var u = this.u; if (u.feuer[i] > 0 || !u.zu[i] || u.zu[i] === Z.tot || u.art[i] === A.anzug) return; if (u.zu[i] === Z.frost) { u.zu[i] = Z.lebt; u.frost[i] = 0; return; } u.feuer[i] = this.w.von(3.2, 6.2); this.melde('brennt', i, u.feuer[i]); if (u.zu[i] === Z.faehrt) return; if (u.zu[i] === Z.lebt || u.zu[i] === Z.taumelt) { u.zu[i] = Z.brennt; this.klipp(i, 'brenn'); u.t[i] = 0; } };
   P.minenZuenden = function (x, z, r) { for (var i = 0; i < this.minen.length; i++) { var m = this.minen[i]; if (!m.an && H2(m.x - x, m.z - z) < r) { m.an = this.zeit + this.w.von(.08, .3); } } };
 
-  // ── Sachen, die kaputtgehen (Riesenrad, Bierwagen …): Regeln stehen bei den Orten ──
+  // \u2500\u2500 Sachen, die kaputtgehen (Riesenrad, Bierwagen \u2026): Regeln stehen bei den Orten \u2500\u2500
   P.ding = function (d) { d.nr = this.dinge.length; d.zu = d.zu || 0; d.w = d.w || 0; d.y = d.y || 0; d.f = d.f || 0; d.bau = d.bau || d.art; d.rest = VS.BAU && VS.BAU[d.bau] ? Math.pow(2, VS.BAU[d.bau].length) - 1 : 0; d.scha = 0; d.russ = 0; d.glueh = 0; d.ft = this.w() * .5; d.licht = d.licht === undefined ? 1 : d.licht; d.r = d.r || .6; if (d.links === undefined) d.links = d.rechts = -1; this.dinge.push(d); var R0 = VS.DING && VS.DING[d.art]; if (R0 && R0.neu) R0.neu(this, d); if (d.sperr) this.sperre(d.x, d.z, d.sperr[0], d.sperr[1], d.w || 0, 1); return d; };
   P.dingTreffer = function (x, z, o) { for (var i = 0; i < this.dinge.length; i++) { var d = this.dinge[i], R = VS.DING && VS.DING[d.art]; if (!R || d.weg) continue; var a = Math.max(0, H2(d.x - x, d.z - z) - (d.r || 1)); if (this.hy > 0 && d.art !== 'platte' && !d.hoehe) a = H2(a, this.hy); if (a > o.r4) continue; var sch = (a < o.r1 ? 1 : a < o.r2 ? .55 : a < o.r3 ? .22 : 0) * (o.kraft || 1); if (sch > 0 && R.treffer) R.treffer(this, d, sch, x, z, a, o); } };
   P.dingKaputt = function (d) { if (d.kaputt) return false; d.kaputt = true; if (d.sperr) this.sperre(d.x, d.z, d.sperr[0], d.sperr[1], d.w || 0, 0); if (!d.klein) { this.zahl.sachen++; this.melde('kaputt', d.art, d.x, d.z, d.nr); } return true; };
@@ -974,7 +984,7 @@ if (y > 0 && art !== 'splitter' && art !== 'brand') { x += nx * 2.4; z += nz * 2
   // Etwas Schweres rollt oder fällt über die Leute: alle im Streifen platt
   P.walze = function (x, z, dx, dz, breit, vor, v) { var u = this.u, l = H2(dx, dz) || 1, n = 0; dx /= l; dz /= l; for (var i = 0; i < this.n; i++) { var zu = u.zu[i]; if (!zu || zu === Z.faehrt) continue; var a = u.x[i] - x, b = u.z[i] - z, la = a * dx + b * dz, q = Math.abs(-a * dz + b * dx); if (la < -vor || la > vor || q > breit) continue; if (q < breit * .7) { if (zu === Z.tot && this.w() < .9) continue; n++; this.melde('platt', u.x[i], u.z[i], dx * v, dz * v); this.zerreiss(i, u.x[i] - dx * 2, u.z[i] - dz * 2, v * .7, 2.4); } else if (zu !== Z.tot) { this.werfen(i, dx * .7 + (a - la * dx) / breit, dz * .7 + (b - la * dz) / breit, 1, v * .6, 3); if (this.w() < .6) this.sterben(i, 2); } } this.zahl.platt += n; return n; };
 
-  // ── Ein Rechenschritt ──
+  // \u2500\u2500 Ein Rechenschritt \u2500\u2500
   P.schritt = function (dt) {
     if (dt <= 0) return; var n = Math.ceil(dt / .034); for (var i = 0; i < n; i++) this.teil(dt / n);
   };
@@ -1062,7 +1072,7 @@ P.brockenSchritt = function (dt) {
       if (u.pup[i] < 0) continue; var f = 30 * dt * (1 - d / s.r * .5); this.puppen.schub(u.pup[i], (dx - dz * .34) / d * f, (d < 2.4 ? 9.7 : 8.5) * dt, (dz + dx * .34) / d * f); u.zu[i] = Z.puppe; u.t[i] = 2; } var b = this.br; for (i = 0; i < this.bn; i++) { if (!b.zu[i]) continue; dx = s.x - b.x[i]; dz = s.z - b.z[i]; d = H2(dx, dz) || 1; if (d > s.r) continue; b.zu[i] = 1; b.t[i] = 0; f = 34 * dt * (1 - d / s.r * .5); b.vx[i] += dx / d * f; b.vz[i] += dz / d * f; b.vy[i] += (d < 2.4 ? 11 : 10.2) * dt; } }
   };
 
-  // ── Bilanz ──
+  // \u2500\u2500 Bilanz \u2500\u2500
   P.lebende = function () { var n = 0, u = this.u; for (var i = 0; i < this.n; i++) if (u.zu[i] && u.leben[i]) n++; return n; };
   P.dichteste = function (r) { var u = this.u, b = 0, X = 0, Q = 0, q = this.w.ganz(7); for (var i = q; i < this.n; i += 5) { if (!u.zu[i] || !u.leben[i]) continue; var n = 0; for (var j = 0; j < this.n; j++) if (u.zu[j] && u.leben[j]) { var dx = u.x[j] - u.x[i], dz = u.z[j] - u.z[i]; if (dx * dx + dz * dz < r * r) n++; } if (n > b) { b = n; X = u.x[i]; Q = u.z[i]; } } return [X, Q, b]; };
   // Dichteste Gruppe rund um eine Stelle; was nah dran ist, zählt mehr
@@ -1071,7 +1081,7 @@ P.brockenSchritt = function (dt) {
   P.letzter = function (x, z) { var u = this.u, b = 1e9, X = 0, Q = 0, m = 0, i, e; for (i = 0; i < this.n; i++) if (u.zu[i] && u.leben[i]) { e = H2(u.x[i] - x, u.z[i] - z); if (e < b) { b = e; X = u.x[i]; Q = u.z[i]; m = 1; } } return [X, Q, m]; };
   P.imKreis = function (x, z, r) { var u = this.u, n = 0; for (var i = 0; i < this.n; i++) if (u.zu[i] && u.leben[i] && H2(u.x[i] - x, u.z[i] - z) < r) n++; return n; };
 
-  // ── Salve: Rohre der Reihe nach, solange der Finger drauf ist ──
+  // \u2500\u2500 Salve: Rohre der Reihe nach, solange der Finger drauf ist \u2500\u2500
   VS.Salve = function (kern, ladung, o) { o = o || {}; this.k = kern; this.ladung = ladung.slice(); this.i = 0; this.takt = o.takt || .5; this.flug = o.flug || 1.7; this.streu = o.streu === undefined ? 1.15 : o.streu; this.tempo = o.tempo || 26; this.x = o.x || 0; this.z = o.z || 0; this.wart = .12; };
   VS.Salve.prototype = {
     // wand = {x, y, z, nx, nz}: gezielt wird auf eine Hauswand, der Ring wandert an ihr entlang
@@ -1080,12 +1090,12 @@ ziel: function (x, z, dt, wand) { var W = this.wand, q; if (wand) { if (W && W.n
     rest: function () { return this.ladung.length - this.i; }, fertig: function () { return this.i >= this.ladung.length && !this.k.raketen.length; }
   };
 
-  // ── Schnappschuss für die Wiederholung in Zeitlupe ──
+  // \u2500\u2500 Schnappschuss für die Wiederholung in Zeitlupe \u2500\u2500
   P.merken = function () { var s = { zeit: this.zeit, gt0: this.gt0, wz: this.wz, jetzt: this.jetzt, ausgang: this.ausgang, lied: this.lied, box: this.box, nebel: this.nebel.map(function (r) { return Object.assign({}, r); }), n: this.n, fn: this.fn, bn: this.bn, fz: this.fz, bz: this.bz, u: {}, f: {}, br: {}, wu: this.w.stand(), pv: this.pv.slice(), p: {}, zahl: Object.assign({}, this.zahl), raketen: this.raketen.map(function (r) { return Object.assign({}, r); }), minen: this.minen.map(function (r) { return Object.assign({}, r); }), saegen: this.saegen.map(function (r) { return Object.assign({}, r); }), sog: this.sog.slice(), kugeln: this.kugeln.map(function (r) { return Object.assign({}, r); }), termine: (this.termine || []).slice(), suppe: this.suppe.slice(), glut: this.glut.slice(), sperr: this.sperr.slice(), dinge: this.dinge.map(function (d) { return d.merken ? d.merken() : Object.assign({}, d); }), wege: this.wege.map(function (w) { return w && { d: w.d.slice(), x: w.x, z: w.z }; }) }, k, p = this.puppen; for (k in this.u) s.u[k] = this.u[k].slice(0, this.n); for (k in this.f) s.f[k] = this.f[k].slice(0, this.fn); for (k in this.br) s.br[k] = this.br[k].slice(0, this.bn); ['zust', 'p', 'a', 'w', 'maske', 'gr', 'ruhe', 'alter', 'reib', 'daten'].forEach(function (n) { s.p[n] = p[n].slice(); }); s.p.zeit = p.zeit; s.p.dt = p.dt; return s; };
   P.zurueck = function (s) { var k, p = this.puppen, i; for (k in s.u) this.u[k].set(s.u[k]); for (k in s.f) { this.f[k].set(s.f[k]); } for (i = s.fn; i < this.fmax; i++) this.f.zu[i] = 0; for (k in s.br) this.br[k].set(s.br[k]); for (i = s.bn; i < this.bmax; i++) this.br.zu[i] = 0; ['zeit', 'n', 'fn', 'bn', 'fz', 'bz', 'gt0', 'wz', 'jetzt', 'ausgang', 'lied', 'box'].forEach(function (n) { this[n] = s[n]; }, this); this.nebel = s.nebel.map(function (r) { return Object.assign({}, r); }); this.w.setz(s.wu); this.pv.set(s.pv); ['zust', 'p', 'a', 'w', 'maske', 'gr', 'ruhe', 'alter', 'reib', 'daten'].forEach(function (n) { p[n].set(s.p[n]); }); p.zeit = s.p.zeit; p.dt = s.p.dt; p.frisch = true; this.zahl = Object.assign({}, s.zahl); this.raketen = s.raketen.map(function (r) { return Object.assign({}, r); }); this.minen = s.minen.map(function (r) { return Object.assign({}, r); }); this.saegen = s.saegen.map(function (r) { return Object.assign({}, r); }); this.sog = s.sog.slice(); this.kugeln = s.kugeln.map(function (r) { return Object.assign({}, r); }); this.termine = s.termine.slice(); this.suppe.set(s.suppe); this.glut.set(s.glut); this.sperr.set(s.sperr); this.dinge = s.dinge.map(function (d) { return Object.assign({}, d); }); this.wege = s.wege.map(function (w) { return w && { d: w.d.slice(), x: w.x, z: w.z }; }); this.meldungen.length = 0; };
 })();
 ;
-/* Vollserie – Was alles kaputtgeht: Autos, Tanklaster, Bus, Krankenwagen, Container, Flutlicht, Strommast, Zelte, Fässer, Gasflaschen, das Rostgerippe vom Riesenrad.
+/* Vollserie \u2013 Was alles kaputtgeht: Autos, Tanklaster, Bus, Krankenwagen, Container, Flutlicht, Strommast, Zelte, Fässer, Gasflaschen, das Rostgerippe vom Riesenrad.
    Jeder Bau besteht aus echten Einzelteilen (blender/zone_teile.py). Ein Treffer löst genau die Teile, die in der Nähe hängen.
    Nur Rechnung, keine Grafik. Alles steckt in flachen Werten am Ding, damit die Zeitlupen-Wiederholung exakt dasselbe zeigt. */
 (function () {
@@ -1108,7 +1118,7 @@ ziel: function (x, z, dt, wand) { var W = this.wand, q; if (wand) { if (W && W.n
   function teilVon(d, i) { return VS.BROCKEN[VS.BNR[VS.BAU[d.bau][i][0]]]; }
   function bit(d, muster) { var m = 0; VS.BAU[d.bau].forEach(function (e, i) { if (muster.test(e[0])) m |= 1 << i; }); return m; }
 
-  // ── Ein Stück aus dem Bau lösen: es fliegt genau aus seiner Lage heraus los ──
+  // \u2500\u2500 Ein Stück aus dem Bau lösen: es fliegt genau aus seiner Lage heraus los \u2500\u2500
   KP.loesen = function (d, i, vx, vy, vz, wild) {
     if (!(d.rest >> i & 1)) return -1; d.rest &= ~(1 << i); var e = VS.BAU[d.bau][i], p = ort(d, e[1]), nr = VS.BNR[e[0]], w = this.w, k = this.brocken(nr, p[0], p[1], p[2], vx, vy, vz, 1, VS.BROCKEN[nr].r, 1), b = this.br, q = Q.qm(Q.qy(d.w), e[2]); wild = wild === undefined ? 5 : wild;
     b.qx[k] = q[0]; b.qy[k] = q[1]; b.qz[k] = q[2]; b.qw[k] = q[3]; b.ox[k] = w.von(-wild, wild); b.oy[k] = w.von(-wild, wild); b.oz[k] = w.von(-wild, wild); b.f[k] = d.f; b.ru[k] = d.russ; return k;
@@ -1134,13 +1144,13 @@ ziel: function (x, z, dt, wand) { var W = this.wand, q; if (wand) { if (W && W.n
   // Volles Fahrzeug, voller Container wird zerrissen: Fetzen fliegen heraus
   function fetzen(k, d, n, dx, dz, v) { var w = k.w; n = Math.min(n, 10); for (var i = 0; i < n; i++) { var a = k.neuer(d.x + w.von(-1, 1), d.z + w.von(-1, 1), {}); if (a < 0) return; k.u.y[a] = .6; k.zerreiss(a, d.x - dx * 2 + w.von(-1, 1), d.z - dz * 2 + w.von(-1, 1), v || 10, 7); } }
 
-  // ── Feuer am Bau: fängt es unter ihm an zu glühen, brennt er nieder ──
+  // \u2500\u2500 Feuer am Bau: fängt es unter ihm an zu glühen, brennt er nieder \u2500\u2500
   function glutUm(k, d) { var g = 0, r = d.r + .3; for (var i = 0; i < 9; i++) { var a = i * .785, c = k.zelle(d.x + (i ? C(a) * r : 0), d.z + (i ? S(a) * r : 0)); if (c >= 0 && k.glut[c] > 1) g++; } return g; }
   function glimmen(k, d, dt, o) {
     d.ft -= dt; if (d.ft > 0 || d.unten) return; d.ft = .5; if (d.bt) { var t = k.zeit - d.bt; d.russ = Math.min(1, t / 5); if (d.licht && t > .8) { d.licht = 0; k.melde('birnen', d.x, 2.6, d.z, 5, d.nr); } var c0 = k.zelle(d.x + k.w.von(-1, 1) * d.r, d.z + k.w.von(-1, 1) * d.r); if (c0 >= 0) k.glut[c0] = Math.max(k.glut[c0], 2.5); if (t > (o.fest || 5)) sturz(d.nr)(k); return; }
     var g = glutUm(k, d); if (g) d.glueh += .16 * g + .1; else d.glueh = Math.max(0, d.glueh - .1); if (d.glueh > 1.1) { d.bt = k.zeit; k.melde('hausbrand', d.x, d.z, d.r, o.hoch || 2.4, (o.fest || 5) + 4); }
   }
-  // ── Allgemeiner Bau. o: {traeger, halt (so viele braucht es), splitter, hoch, birnen, fest (Brenndauer)} ──
+  // \u2500\u2500 Allgemeiner Bau. o: {traeger, halt (so viele braucht es), splitter, hoch, birnen, fest (Brenndauer)} \u2500\u2500
   var HOLZ = ['b_brett', 'b_span', 'b_platte', 'b_span'];
   VS.dingBau = function (o) {
     return {
@@ -1157,8 +1167,8 @@ ziel: function (x, z, dt, wand) { var W = this.wand, q; if (wand) { if (W && W.n
   var MIT = { kiste: [['b_brett', 4], ['b_span', 4]], muell: [['b_plane', 1]], tisch: [['b_span', 3]], bank: [['b_span', 2]], bett: [['b_rohr', 1], ['b_plane', 1]], koffer: [['b_plane', 2]], sandsack: [['b_brocken', 2]], tafel: [['b_blech', 1]], beton: [['b_brocken', 5]], infusion: [], rolli: [['b_rohr', 1]] };
   D.kram = { neu: function (k, d) { d.klein = 1; }, treffer: function (k, d, s, x, z, a, e) { if (s < .12 || !d.rest) return; var g = teilVon(d, 0).gew; if (g > 2.5 && s < .5) return; flieg(k, d, 0, x, z, (6 + 9 * s) * Math.max(.6, e.kraft), (4 + 4.5 * s) * Math.max(.6, e.kraft)); (MIT[d.bau] || []).forEach(function (q) { if (s > .4) k.truemmer([q[0]], d.x, .8, d.z, q[1], 9, 6, 1, undefined, d.f || (d.bau === 'muell' ? 0x24282c : 0)); }); if (d.bau === 'feuertonne') { k.feuer(d.x, d.z, 1.9, 6); d.licht = 0; } k.dingKaputt(d); d.weg = 1; }, schritt: function (k, d, dt) { d.ft -= dt; if (d.ft > 0) return; d.ft = .7; var c = k.zelle(d.x, d.z); if (c >= 0 && k.glut[c] > 1) d.russ = Math.min(1, d.russ + .14); } };
 
-  // ═══ Fahrzeuge ═══
-  /* haupt: das Teil, das als Wrack abhebt · hoch: wie hoch · dreh: Überschlag · r1…r4: Sprengung · feuer: Brandfläche · gaeste: so viele sitzen drin · alarm */
+  // \u2550\u2550\u2550 Fahrzeuge \u2550\u2550\u2550
+  /* haupt: das Teil, das als Wrack abhebt · hoch: wie hoch · dreh: Überschlag · r1\u2026r4: Sprengung · feuer: Brandfläche · gaeste: so viele sitzen drin · alarm */
   var AUTO = VS.AUTO = {
     a1: { haupt: /rumpf/, hoch: 8.2, dreh: 4.6, r: [3.0, 5.2, 7.6, 11], feuer: 3.2, alarm: 1, blech: 5, zuend: [1.8, 5] }, a2: { haupt: /rumpf/, hoch: 7.8, dreh: 4.2, r: [3.1, 5.4, 7.9, 11.5], feuer: 3.4, alarm: 1, blech: 5, zuend: [1.8, 5] },
     krankenwagen: { haupt: /rumpf|koffer/, hoch: 6.6, dreh: 2.3, r: [3.4, 5.8, 8.4, 12], feuer: 3.8, alarm: 0, blech: 8, zuend: [2, 5] }, bus: { haupt: /rumpf|dach/, hoch: 5.2, dreh: .9, r: [4.6, 7.4, 10.5, 15], feuer: 5.4, alarm: 0, blech: 12, zuend: [2.6, 6] }
@@ -1189,7 +1199,7 @@ ziel: function (x, z, dt, wand) { var W = this.wand, q; if (wand) { if (W && W.n
     }
   };
 
-  // ═══ Tanklaster: Stichflamme, dann der große Feuerball ═══
+  // \u2550\u2550\u2550 Tanklaster: Stichflamme, dann der große Feuerball \u2550\u2550\u2550
   D.tank = {
     neu: function (k, d) { d.t = 0; d.ex = 0; d.fl = 0; d.licht = d.an || 0; },
     treffer: function (k, d, s, x, z) { if (s < .12) return; var g = 0, L = VS.BAU[d.bau]; if (d.zu >= 2) return; d.scha += s; if (d.scha < .3) return; if (d.zu === 1) { d.ex = Math.min(d.ex, .25); return; } d.zu = 1; d.t = 0; d.ex = s >= 1 ? .32 : k.w.von(1.3, 2.5); d.lx = x; d.lz = z; k.melde('tankleck', d.x, d.z, d.ex); },
@@ -1202,7 +1212,7 @@ ziel: function (x, z, dt, wand) { var W = this.wand, q; if (wand) { if (W && W.n
     }
   };
 
-  // ═══ Container: Türen auf, und was drin war, kommt raus ═══
+  // \u2550\u2550\u2550 Container: Türen auf, und was drin war, kommt raus \u2550\u2550\u2550
   D.container = {
     neu: function (k, d) { d.inhalt = d.inhalt === undefined ? 12 : d.inhalt; d.at = 0; d.ruck = 0; d.licht = 0; d.pt = k.w.von(2, 6); },
     treffer: function (k, d, s, x, z) {
@@ -1214,7 +1224,7 @@ ziel: function (x, z, dt, wand) { var W = this.wand, q; if (wand) { if (W && W.n
     zeige: function (d, aus) { var r = d.ruck * d.ruck; VS.zeigeBau({ bau: d.bau, rest: d.rest, x: d.x, y: d.y + .28 * r, z: d.z, w: d.w + S(d.ruck * 9) * .03 * r, f: d.f, russ: d.russ, licht: d.licht }, aus); }
   };
 
-  // ═══ Masten: kippen vom Einschlag weg und erschlagen, was darunter steht ═══
+  // \u2550\u2550\u2550 Masten: kippen vom Einschlag weg und erschlagen, was darunter steht \u2550\u2550\u2550
   function mastLage(d) { return Q.qm([C(d.fw + PI / 2) * S(d.kipp / 2), 0, -S(d.fw + PI / 2) * S(d.kipp / 2), C(d.kipp / 2)], Q.qy(d.w)); }
   function mastPunkt(d, p) { var q = mastLage(d), v = Q.qv(q, [p[0], p[1] - d.angel, p[2]]); return [d.x + v[0], Math.max(.05, d.y + d.angel + v[1]), d.z + v[2]]; }
   VS.mastPunkt = mastPunkt;
@@ -1234,13 +1244,13 @@ ziel: function (x, z, dt, wand) { var W = this.wand, q; if (wand) { if (W && W.n
   }
   D.licht = mast({ hoch: 7.6, angel: 1.2, licht: 1, fuss: 1 }); D.strom = mast({ hoch: 9.7, angel: .12, strom: 1 });
 
-  // ═══ Fass mit Sprit: kurz Luft holen, dann knallt es ═══
+  // \u2550\u2550\u2550 Fass mit Sprit: kurz Luft holen, dann knallt es \u2550\u2550\u2550
   D.fass = {
     neu: function (k, d) { d.ex = 0; d.klein = 1; }, treffer: function (k, d, s) { if (d.zu || s < .14) return; d.zu = 1; d.ex = s >= .8 ? k.w.von(.04, .2) : k.w.von(.15, .9); },
     schritt: function (k, d, dt) { if (d.zu === 0) { d.ft -= dt; if (d.ft <= 0) { d.ft = .4; var c = k.zelle(d.x, d.z); if (c >= 0 && k.glut[c] > 1) { d.glueh += .5; if (d.glueh > 1.2) { d.zu = 1; d.ex = .2; } } } return; } if (d.zu !== 1) return; d.ex -= dt; if (d.ex > 0) return; var w = k.w, n0 = k.zahl.tot; d.zu = 2; var q = k.loesen(d, 0, w.von(-4, 4), w.von(8, 14), w.von(-4, 4), 9); if (q >= 0) { k.br.ru[q] = 1; k.melde('flammteil', q, 3.5, .5); } d.weg = 1; if (d.sperr) k.sperre(d.x, d.z, d.sperr[0], d.sperr[1], d.w, 0); k.melde('fassknall', d.x, d.z); k.sprengung(d.x, d.z, { r1: 2.5, r2: 4.5, r3: 6.6, r4: 10, kraft: .95 }); k.feuer(d.x, d.z, 3, 8); k.melde('bilanz', k.zahl.tot - n0, d.x, d.z, 'fass'); }
   };
 
-  // ── Gasflasche: wird zur Rakete und knallt am Ende ──
+  // \u2500\u2500 Gasflasche: wird zur Rakete und knallt am Ende \u2500\u2500
   D.gas = {
     neu: function (k, d) { d.v = 0; d.t = 0; d.fw = 0; },
     treffer: function (k, d, s, x, z) { if (d.zu || s < .15) { if (d.zu === 1 && s > .5) d.ende = Math.min(d.ende, d.t + .12); return; } var w = k.w; d.zu = 1; d.rest = 0; d.t = 0; d.v = 3; d.fw = Math.atan2(-(d.z - z), d.x - x) + w.von(-.9, .9); d.ende = s >= 1 && w() < .4 ? .25 : w.von(.9, 2.3); if (d.sperr) k.sperre(d.x, d.z, d.sperr[0], d.sperr[1], d.w, 0); k.melde('gas', d.x, d.z, d.ende); },
@@ -1253,7 +1263,7 @@ ziel: function (x, z, dt, wand) { var W = this.wand, q; if (wand) { if (W && W.n
     zeige: function (d, aus) { if (d.zu === 0) VS.zeigeBau(d, aus); else if (d.zu === 1) { var q = Q.qm(Q.qy(d.fw), Q.qx(d.t * 13)); aus(VS.BNR[d.bau], d.x, d.y, d.z, q[0], q[1], q[2], q[3], 1, d.f, .3, 0); } }
   };
 
-  // ── Lazarettzelt: ein Feld nach dem anderen sackt zusammen ──
+  // \u2500\u2500 Lazarettzelt: ein Feld nach dem anderen sackt zusammen \u2500\u2500
   D.zelt = {
     neu: function (k, d) { d.t = 0; d.sa = 0; },
     treffer: function (k, d, s, x, z) { if (d.zu || s < .12) return; d.zu = 1; d.t = 0; d.licht = 0; d.sa = s; var w = k.w, L = VS.BAU[d.bau], nr = d.nr; k.melde('zelt', d.x, d.z); k.melde('birnen', d.x, 3, d.z, 3, d.nr); L.forEach(function (e, i) { if (e[0] !== 'fz_dach') { if (s > .4) flieg(k, d, i, x, z, 7, 4); else k.loesen(d, i, w.von(-.5, .5), 0, w.von(-.5, .5), .6); } }); if (s >= 1) { k.truemmer(['b_plane'], x, 2.5, z, 7, 9, 8, 1.5, undefined, d.f); } [d.links, d.rechts].forEach(function (n) { if (n >= 0 && w() < .5) k.spaeter(w.von(.35, .8), 'ruf', function (K) { D.zelt.treffer(K, K.dinge[n], .2, K.dinge[nr].x, K.dinge[nr].z); }); }); },
@@ -1261,7 +1271,7 @@ ziel: function (x, z, dt, wand) { var W = this.wand, q; if (wand) { if (W && W.n
     zeige: function (d, aus) { var L = VS.BAU[d.bau], i, t = d.zu ? Math.min(1, d.t / .9) : 0, e, p, q; for (i = 0; i < L.length; i++) { if (!(d.rest >> i & 1)) continue; e = L[i]; p = ort(d, e[1]); q = Q.qm(Q.qy(d.w), e[2]); if (t && e[0] === 'fz_dach') { var k = 1 - .86 * t * t * (1.15 - .15 * t); aus(VS.BNR[e[0]], p[0], d.y + e[1][1] * k * (1 - .1 * t) - .15 * t + .1, p[2], q[0], q[1], q[2], q[3], k, d.f, d.russ, 0); } else aus(VS.BNR[e[0]], p[0], p[1], p[2], q[0], q[1], q[2], q[3], 1, d.f, d.russ, d.licht); } }
   };
 
-  // ── Dixi-Reihe: Domino ──
+  // \u2500\u2500 Dixi-Reihe: Domino \u2500\u2500
   D.dixi = {
     neu: function (k, d) { d.kipp = 0; d.vk = 0; d.ri = 1; d.gast = d.gast === undefined ? -1 : d.gast; d.licht = 0; },
     treffer: function (k, d, s, x, z, a, e) { if (s < .12 || d.zu > 1 || !d.rest) return; if (s >= .8) { flieg(k, d, 1, x, z, 13, 7); flieg(k, d, 0, x, z, 9, 7.5); D.dixi.raus(k, d); d.weg = 1; k.dingKaputt(d); k.melde('dixi', d.x, d.z); return; } if (d.zu) return; d.zu = 1; var lx = (d.x - x) * C(d.w) - (d.z - z) * S(d.w); d.ri = lx >= 0 ? 1 : -1; d.vk = .4 + 1.6 * s; },
@@ -1270,8 +1280,8 @@ ziel: function (x, z, dt, wand) { var W = this.wand, q; if (wand) { if (W && W.n
     zeige: function (d, aus) { if (!d.rest) return; var c = C(d.w), s = S(d.w), a = d.kipp * d.ri, px = .55 * d.ri, L = VS.BAU[d.bau], qk = Q.qm(Q.qy(d.w), Q.qz(-a)); for (var i = 0; i < L.length; i++) { if (!(d.rest >> i & 1)) continue; var p = L[i][1], X = p[0] - px, Y = p[1], ca = C(-a), sa = S(-a), lx = X * ca - Y * sa + px, ly = X * sa + Y * ca, q = Q.qm(qk, L[i][2]); aus(VS.BNR[L[i][0]], d.x + lx * c + p[2] * s, ly, d.z - lx * s + p[2] * c, q[0], q[1], q[2], q[3], 1, d.f, d.russ, d.licht); } }
   };
 
-  // ── Das Rostgerippe vom Riesenrad: ächzt, bricht aus der Halterung, rollt durch die Horde, kippt um ──
-  // Teile: 0 Sockel, 1 Achse, 2–5 Stützen. leute: unveränderliche Liste (Gondel*2+Platz → Nummer des Untoten oder −1)
+  // \u2500\u2500 Das Rostgerippe vom Riesenrad: ächzt, bricht aus der Halterung, rollt durch die Horde, kippt um \u2500\u2500
+  // Teile: 0 Sockel, 1 Achse, 2\u20135 Stützen. leute: unveränderliche Liste (Gondel*2+Platz \u2192 Nummer des Untoten oder \u22121)
   function radMitte(d) { var s = S(d.kipp) * d.seit * VS.RAD.r; return [d.cx + S(d.w) * s, d.zu < 2 ? d.cy : d.cy * C(d.kipp) + .25 * S(d.kipp), d.cz + C(d.w) * s]; }
   function haken(d, i, M) { var a = d.a + i * TAU / VS.RAD.n, x = VS.RAD.r * C(a), y = VS.RAD.r * S(a), k = d.kipp * d.seit, yy = y * C(k), zz = y * S(k); return [M[0] + x * C(d.w) + zz * S(d.w), M[1] + yy, M[2] - x * S(d.w) + zz * C(d.w), a]; }
   // Oberster Punkt des Kranzes
@@ -1324,26 +1334,24 @@ ziel: function (x, z, dt, wand) { var W = this.wand, q; if (wand) { if (W && W.n
   VS.zeigeBau = function (d, aus) { var L = VS.BAU[d.bau], i, dw = d.w0 === undefined ? d.w : d.w0, c = C(dw), s = S(dw), qy = Q.qy(dw); for (i = 0; i < L.length; i++) { if (!(d.rest >> i & 1)) continue; var e = L[i], p = e[1], q = Q.qm(qy, e[2]); aus(VS.BNR[e[0]], d.x + p[0] * c + p[2] * s, d.y + p[1], d.z - p[0] * s + p[2] * c, q[0], q[1], q[2], q[3], 1, d.f, d.russ, d.licht); } };
 })();
 ;
-/* Vollserie – der Boden: Matsch, Gras, Kies, Laub und Asphalt weich gemischt, dazu Pfützen, in denen sich Himmel, Mond und Feuer spiegeln.
+/* Vollserie \u2013 der Boden: Matsch, Gras, Kies, Laub und Asphalt weich gemischt, dazu Pfützen, in denen sich Himmel, Mond und Feuer spiegeln.
    Eine kleine Mischkarte sagt, wo was liegt (Ort malt sie als Rechnung). Blut, Krater und Öl kommen vom Bodenbild (vs-wirkung.js) obendrauf. */
 (function () {
   'use strict';
   var VS = window.VS, T, K = null, ARTEN = ['kies', 'gras', 'matsch', 'wald'];
-  function bild(k) { return new Promise(function (ok, nein) { var im = new Image(); im.onload = function () { ok(im); }; im.onerror = function () { nein(new Error('Imagen dañada: ' + k)); }; im.src = VS.BILD[k]; }); }
-
   // teiler 1 = PC (1024), 2 = Handy (512)
   VS.bodenLaden = function (teiler) {
     if (K) return Promise.resolve(K); T = window.THREE; var g = 1024 / (teiler || 1);
     function stapel(namen, farbe) {
-      return Promise.all(namen.map(bild)).then(function (L) {
-        var o = new Uint8Array(g * g * 4 * L.length), c = document.createElement('canvas'), x; c.width = c.height = g; x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; L.forEach(function (im, i) { x.drawImage(im, 0, 0, g, g); o.set(x.getImageData(0, 0, g, g).data, i * g * g * 4); }); c.width = c.height = 1;
+      var o = new Uint8Array(g * g * 4 * namen.length), c = document.createElement('canvas'), x; c.width = c.height = g; x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high';
+      return Promise.all(namen.map(function (k, i) { return VS.auspacken(VS.BILD[k], function (im) { x.drawImage(im, 0, 0, g, g); o.set(x.getImageData(0, 0, g, g).data, i * g * g * 4); }); })).then(function (L) { c.width = c.height = 1;
         var t = new T.DataArrayTexture(o, g, g, L.length); t.format = T.RGBAFormat; t.type = T.UnsignedByteType; t.wrapS = t.wrapT = T.RepeatWrapping; t.minFilter = T.LinearMipmapLinearFilter; t.magFilter = T.LinearFilter; t.generateMipmaps = true; t.anisotropy = teiler > 1 ? 4 : 8; if (farbe) t.colorSpace = T.SRGBColorSpace; t.needsUpdate = true; return t;
       });
     }
     return Promise.all([stapel(ARTEN.map(function (a) { return 'boden_' + a; }), true), stapel(ARTEN.map(function (a) { return 'boden_' + a + '_n'; }), false)]).then(function (r) { K = { f: r[0], n: r[1] }; return K; });
   };
 
-  // ── kleine Helfer für die Orte: weiche Flecken und Streifen aus einer Rechnung ──
+  // \u2500\u2500 kleine Helfer für die Orte: weiche Flecken und Streifen aus einer Rechnung \u2500\u2500
   VS.rausch2 = function (saat) {
     var w = VS.wuerfel(saat || 5), n = 64, g = new Float32Array(n * n); for (var i = 0; i < g.length; i++) g[i] = w();
     function r(x, z) { var i = Math.floor(x), j = Math.floor(z), a = x - i, b = z - j, m = n - 1; a = a * a * (3 - 2 * a); b = b * b * (3 - 2 * b); var p = (j & m) * n, q = ((j + 1) & m) * n, u = i & m, v = (i + 1) & m; return (g[p + u] * (1 - a) + g[p + v] * a) * (1 - b) + (g[q + u] * (1 - a) + g[q + v] * a) * b; }
@@ -1351,8 +1359,8 @@ ziel: function (x, z, dt, wand) { var W = this.wand, q; if (wand) { if (W && W.n
   };
   VS.strecke = function (x, z, a, b, c, d) { var u = c - a, v = d - b, l = u * u + v * v || 1, t = VS.klemm(((x - a) * u + (z - b) * v) / l, 0, 1); return Math.hypot(x - a - u * t, z - b - v * t); };
 
-  /* o: { x0, z0, b, t (Bereich der Mischkarte), mischen(x, z) → [gras, matsch, asphalt, wald] (Rest = Kies), pfuetze(x, z) → 0…1 (mehr oder weniger Wasser),
-          strassen: [[x, z, Richtung, halbe Breite, Mittellinie 0/1], …höchstens 2], nass 0…1, einfach (Handy) } */
+  /* o: { x0, z0, b, t (Bereich der Mischkarte), mischen(x, z) \u2192 [gras, matsch, asphalt, wald] (Rest = Kies), pfuetze(x, z) \u2192 0\u20261 (mehr oder weniger Wasser),
+          strassen: [[x, z, Richtung, halbe Breite, Mittellinie 0/1], \u2026höchstens 2], nass 0\u20261, einfach (Handy) } */
   VS.Gelaende = function (F, o) {
     T = window.THREE; var n = o.punkte || 288, m = Math.round(n * o.t / o.b), a = new Uint8Array(n * m * 4), p = new Uint8Array(n * m), i, j, S = this;
     for (j = 0; j < m; j++) for (i = 0; i < n; i++) { var x = o.x0 + (i + .5) * o.b / n, z = o.z0 + (j + .5) * o.t / m, w = o.mischen(x, z), k = (j * n + i); for (var q = 0; q < 4; q++) a[k * 4 + q] = VS.klemm(w[q], 0, 1) * 255; p[k] = VS.klemm(o.pfuetze ? o.pfuetze(x, z) : .5, 0, 1) * 255; }
@@ -1383,7 +1391,7 @@ ziel: function (x, z, dt, wand) { var W = this.wand, q; if (wand) { if (W && W.n
     // eine Lage: die Kachel wird stellenweise verschoben und weich überblendet, damit sich nichts sichtbar wiederholt
     'void gLage(float i, vec2 p, vec2 dx, vec2 dy, float k, out vec3 f, out vec3 n){\n#ifdef EINFACH\nf = textureGrad(tGF, vec3(p, i), dx, dy).rgb; n = textureGrad(tGN, vec3(p, i), dx, dy).rgb;\n#else\nfloat z = floor(k), e = fract(k); vec2 a = sin(vec2(3., 7.) * z) * 4.7, b = sin(vec2(3., 7.) * (z + 1.)) * 4.7; vec3 na = textureGrad(tGN, vec3(p + a, i), dx, dy).rgb, nb = textureGrad(tGN, vec3(p + b, i), dx, dy).rgb; float m = smoothstep(.25, .75, e + (nb.z - na.z) * .35); f = mix(textureGrad(tGF, vec3(p + a, i), dx, dy).rgb, textureGrad(tGF, vec3(p + b, i), dx, dy).rgb, m); n = mix(na, nb, m);\n#endif\n}'
   ].join('\n');
-  // gN: Normale im Raum (x, y oben, z) · gR Rauheit · gW Wasser 0…1
+  // gN: Normale im Raum (x, y oben, z) · gR Rauheit · gW Wasser 0\u20261
   var FARBE = [
     GRLOCH + '{ vec2 p = vwOrt.xz, mq = (p - uMF.xy) * uMF.zw; vec4 mw = texture2D(tMisch, mq); float wa = texture2D(tWasser, mq).r; vec4 gr = texture2D(tRau, p * .021), mi = texture2D(tRau, p * .11 + .37), fe = texture2D(tRau, p * .47); vec2 t = p / 2.4, dx = dFdx(t), dy = dFdy(t);',
     '  float asp = mw.b;\n#ifdef KURVE\ngQ = gKurve(p); if (uKur.w > 3.5) { float b4 = abs(gQ + 5.95); asp = smoothstep(1.15, 1.55, b4 + (mi.g - .5) * .25) * (1. - smoothstep(12.8, 13.4, b4 + (mi.g - .5) * .5)); } else asp = max(asp, 1. - smoothstep(uKur.z - .30, uKur.z + .42, abs(gQ)));\n#endif\n vec4 g = vec4(max(0., 1. - mw.r - mw.g - mw.b - mw.a), mw.r, mw.g, mw.a);\n#ifdef KURVE\nif (uKur.w > 2.5 && uKur.w < 3.5) { float ru = 1. - smoothstep(.20, .50, abs(abs(gQ) - 1.05) + (mi.g - .5) * .36); g = mix(g, vec4(.12, 0., .88, 0.), ru); wa += .27 * ru; }\n#endif\n vec3 f, n, F = vec3(0.), N = vec3(0.); float H = 0., su = 0., mx = texture2D(tRau, p * .037 + .13).r * 9. + float(int(gr.a * 2.)) * 0.;',
@@ -1411,14 +1419,14 @@ ziel: function (x, z, dt, wand) { var W = this.wand, q; if (wand) { if (W && W.n
     '  float br = mix(.55, .10, gW); for (int i = 0; i < LAMPEN; i++) { if (uLf[i].w <= 0.) continue; vec3 L = uLa[i].xyz - vwOrt; float tt = dot(L, rr); if (tt <= 0.) continue; vec3 o = L - rr * tt; vec3 qu = normalize(vec3(-di.y, 0., di.x)); float h = dot(o, qu), v = length(o - qu * h), w = uLa[i].w + tt * br * .30; su += uLf[i].rgb * exp(-(h * h) / (w * w) - v * v / (w * w * 26.)) * (uLa[i].w / w); }',
     '  reflectedLight.indirectSpecular += su * fr * naz; } }'].join('\n');})();
 ;
-/* Vollserie – zeichnet alles, was herumsteht und kaputtgeht: Autos, Zelte, Masten, Container, Trümmer.
+/* Vollserie \u2013 zeichnet alles, was herumsteht und kaputtgeht: Autos, Zelte, Masten, Container, Trümmer.
    Je Bauteil ein Netz, das beliebig oft gezeigt wird. Was still steht, bleibt im Speicher der Grafikkarte; nur was sich bewegt, wird neu geschrieben.
    Der Stoff malt Lack, Rost, Ruß, Dreck, Blutspritzer, Fenster, Lampen, Blinker und Blaulicht selbst. */
 (function () {
   'use strict';
   var VS = window.VS, T, K = null;
 
-  // ── Stoffe: Farbe, Rauheit, Metall (Reihenfolge wie in blender/zone_teile.py) ──
+  // \u2500\u2500 Stoffe: Farbe, Rauheit, Metall (Reihenfolge wie in blender/zone_teile.py) \u2500\u2500
   var STOFF = [
     [.150, .115, .080, .86, 0], [.3, .3, .3, .30, 0], [.3, .02, .02, .34, 0], [.20, .205, .21, .46, .8], [.014, .014, .015, .62, 0], [.25, .245, .215, .88, 0], [.055, .060, .052, .92, 0], [.10, .055, .035, .7, .3], [.4, .4, .4, .55, 0], [.006, .008, .009, .07, 0],
     [.55, .56, .58, .18, 1], [.34, .34, .32, .14, 0], [.22, .012, .010, .3, 0], [.16, .11, .045, .5, .5], [.44, .43, .40, .62, 0], [.05, .05, .04, .5, 0], [.05, .075, .04, .7, 0], [.09, .05, .035, .7, 0], [.15, .06, .045, .8, 0], [.013, .013, .013, .92, 0],
@@ -1429,7 +1437,7 @@ ziel: function (x, z, dt, wand) { var W = this.wand, q; if (wand) { if (W && W.n
   var ZWEI = [[.30, .018, .012], [.018, .045, .13], [.025, .085, .035], [.42, .115, .008], [.03, .03, .032], [.42, .41, .38], [.45, .27, .012], [.13, .055, .025]], VARI = { bus_rumpf: 1, bus_dach: 1, bus_tuer: 1, tk_tank: 3, tk_halb: 3, tk_haus: 3, bus_glas: 9 };
   var OHNE_SCHATTEN = /glas|b_span|b_brett|infusion|draht|kw_balken|b_blech|b_rohr|b_platte|b_brocken/;
 
-  // ── Schilder: echt, amtlich, verwittert. Ein Blatt für alle ──
+  // \u2500\u2500 Schilder: echt, amtlich, verwittert. Ein Blatt für alle \u2500\u2500
   var BLATT = 1024, FELD = { kh: [0, 0, 1024, 212], kw_koffer: [0, 214, 1024, 178], tafel: [0, 394, 340, 226], bus_dach: [0, 850, 640, 92], tk_haus: [660, 850, 160, 120], tk_tank: [660, 850, 160, 120] };
   function schilder() {
     var c = document.createElement('canvas'), x; c.width = c.height = BLATT; x = c.getContext('2d'); var w = VS.wuerfel(41), DIN = '"Bahnschrift SemiCondensed","Bahnschrift","DIN Alternate","Roboto Condensed","Arial Narrow",sans-serif', i;
@@ -1476,9 +1484,9 @@ for (j = 0; j < N; j++) for (i = 0; i < N; i++) { var rn = Math.min(i, j, N - 1 
 var o = new T.BufferGeometry(); o.setAttribute('position', new T.Float32BufferAttribute(P, 3)); o.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); o.setAttribute('aStoff', new T.Float32BufferAttribute(S, 1)); o.setIndex(I); o.computeVertexNormals(); alt.dispose(); return o;
 }
 VS.bauNetz = function (n) { return K.G[n]; };
-VS.bauNetzNeu = function (n, g) { K.G[n] = g; };                         // selbst gebautes Teil dazulegen (uv −1 = kein Schattenbild)
+VS.bauNetzNeu = function (n, g) { K.G[n] = g; };                         // selbst gebautes Teil dazulegen (uv \u22121 = kein Schattenbild)
 
-  // ── Der Stoff ──
+  // \u2500\u2500 Der Stoff \u2500\u2500
   var KOPF_V = 'attribute float aStoff; attribute vec4 iD; uniform vec4 uS[40]; uniform vec3 uZwei[8];\nflat varying float vStoff; flat varying vec4 vS, vD; flat varying vec3 vL1, vL2; varying vec3 vRuhe, vRuheN; varying vec2 vBack; varying float vHo;\n';
   var ANF_V = ['vStoff = aStoff; int sNr = int(aStoff + .5); vS = uS[sNr]; vD = iD; vRuhe = position; vRuheN = normal; vBack = uv; { int f = int(iD.x + .5); vL1 = pow(vec3(float((f >> 16) & 255), float((f >> 8) & 255), float(f & 255)) / 255., vec3(2.2)); vL2 = uZwei[int(floor(iD.w)) & 7]; }'].join('\n');
   var KOPF_F = ['flat varying float vStoff; flat varying vec4 vS, vD; flat varying vec3 vL1, vL2; varying vec3 vRuhe, vRuheN; varying vec2 vBack; uniform sampler2D tBack, tSchild, tRau, tBoden; uniform vec4 uBF; uniform float uNass, uBlutAn;',
@@ -1513,7 +1521,7 @@ VS.bauNetzNeu = function (n, g) { K.G[n] = g; };                         // selb
     '  if (uBlutAn > 0. && hoch < 2.4) { vec3 nw = normalize((vec4(normalize(vNormal), 0.) * viewMatrix).xyz); vec2 bq = (vwOrt.xz + nw.xz * .45 - uBF.xy) * uBF.zw; float b = texture2D(tBoden, bq).r * (1.05 - hoch * .42); float s = smoothstep(.30, .42, b * .9 + (fk.g - .5) * .55 + (fe.r - .5) * .35); float na = smoothstep(.62, .72, texture2D(tRau, vec2((vwOrt.x + vwOrt.z) * 1.1, hoch * .06)).b) * step(.25, b); s = max(s, na * .8); float lo = smoothstep(.455, .535, fe.b * .40 + fk.r * .34 + gr.g * .26); s *= 1. - .94 * lo * smoothstep(.04, .34, hoch); c = mix(c, vec3(.175, .0040, .0020) * (.38 + .95 * fk.b), s * .95); zR = mix(zR, .26, s); zM *= 1. - s; zB = max(zB, s * .95); }',
     // Der Endgegner trägt sein Blut mit sich: Spritzer und Läufe, je mehr er abbekommt
     '  if (eig && uBlutAn > 0. && vD.x > .01 && vD.x < 1.5) { float bm = vD.x, n = fe.g * .52 + fk.g * .32 + gr.b * .16, s = smoothstep(.70 - .29 * bm, .725 - .29 * bm, n), la = texture2D(tRau, vec2((vp.x + vp.z) * 1.25, vp.y * .05)).b; s = max(s, smoothstep(.66 - .10 * bm, .69 - .10 * bm, la) * smoothstep(.15, .5, bm) * step(abs(rn.y), .75) * smoothstep(.36, .46, fe.r)); s *= 1. - .85 * smoothstep(.50, .56, fk.r * .6 + fe.b * .4) * (1. - bm * .5); c = mix(c, vec3(.150, .0036, .0020) * (.40 + .95 * fk.b), s * .96); zR = mix(zR, .27, s); zM *= 1. - s; zB = max(zB, s * .95); }',
-    // Ruß: angekokelt … völlig ausgebrannt (dann Rost und helle Asche)
+    // Ruß: angekokelt \u2026 völlig ausgebrannt (dann Rost und helle Asche)
     '  float rs = vD.y; if (rs > .01) { float k = smoothstep(1. - rs * 1.25, 1.35 - rs * 1.1, .25 + fe.g * .5 + fk.g * .25 + ritz * .2 - unten * .10); k = max(k, smoothstep(.75, 1., rs)); vec3 ko = vec3(.013, .012, .012) * (.6 + .9 * fk.r); if (lack || id == 3 || id == 10 || id == 21) { float a = smoothstep(.72, 1., rs); vec3 wr = mix(mix(vec3(.105, .044, .021), vec3(.215, .098, .044), fk.g), mix(vec3(.080, .075, .071), vec3(.235, .220, .205), fk.b), smoothstep(.40, .64, gr.g * .5 + fe.b * .5)); ko = mix(ko, wr * (.60 + .75 * fe.b), a * smoothstep(.20, .52, fe.r * .6 + fk.b * .25 + oben * .22) * .95); ko = mix(ko, vec3(.31, .265, .225), a * smoothstep(.38, .85, bk.g * (.55 + fk.a * .9)) * .8); } c = mix(c, ko, k); zR = mix(zR, .95, k); zM *= 1. - k; hell *= 1. - step(.9, rs); }',
     '  zR = mix(zR, max(.10, zR * .45), uNass * (.25 + .75 * smoothstep(.35, .9, oben)) * (id == 9 || id == 23 || id == 32 ? 0. : 1.)); if (id != 9) c *= 1. - .30 * uNass * (.4 + .6 * oben);',
     // Licht: 1 Lampen und Scheinwerfer, 2 Warnblinker, 4 Blaulicht
@@ -1532,7 +1540,7 @@ VS.bauNetzNeu = function (n, g) { K.G[n] = g; };                         // selb
     m.customProgramCacheKey = function () { return 'vs-bau5'; }; m.werte = U; F.welt.an(m); return m;
   }
 
-  // ── Alle Bauteile einer Szene ──
+  // \u2500\u2500 Alle Bauteile einer Szene \u2500\u2500
   VS.Truemmer = function (F) { T = window.THREE; this.F = F; this.szene = F.szene; this.gr = new T.Group(); this.szene.add(this.gr); this.stoff = stoff(F); this.sorten = []; this.merk = []; this.seit = []; this.platz = []; this.bild = 0; this.schatten = F.opt.schatten !== false; this.loecher = 0; this.fest = 0; };
   var P = VS.Truemmer.prototype;
   function Sorte(X, nr) {                                                // ein Bauteil, beliebig oft
@@ -1569,7 +1577,7 @@ VS.bauNetzNeu = function (n, g) { K.G[n] = g; };                         // selb
   function saat(d, i) { return ((i * 37) % 97) / 97 * .98; }
   P.weg = function () { this.szene.remove(this.gr); this.sorten.forEach(function (s) { if (s) { s.mesh.dispose(); s.g.dispose && s.g.dispose(); } }); this.stoff.dispose(); };
 
-  // ── Lichtkegel in der dunstigen Luft (Flutlicht, Scheinwerfer, Suchscheinwerfer) ──
+  // \u2500\u2500 Lichtkegel in der dunstigen Luft (Flutlicht, Scheinwerfer, Suchscheinwerfer) \u2500\u2500
   VS.Kegel = function (F, max) {
     T = window.THREE; var g = new T.InstancedBufferGeometry(), n = 28, v = [], ix = [], i; for (i = 0; i <= n; i++) { var a = i / n * Math.PI * 2; v.push(Math.cos(a), Math.sin(a), 0, Math.cos(a), Math.sin(a), 1); if (i < n) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); } g.setAttribute('position', new T.BufferAttribute(new Float32Array(v), 3)); g.setIndex(ix); this.max = max || 32; this.d = new Float32Array(this.max * 12); this.b = new T.InstancedInterleavedBuffer(this.d, 12, 1); this.b.setUsage(T.DynamicDrawUsage); ['iA', 'iB', 'iC'].forEach(function (k, j) { g.setAttribute(k, new T.InterleavedBufferAttribute(this.b, 4, j * 4)); }, this); this.g = g; this.n = 0;
     // iA Ort, Länge · iB Richtung, Öffnung (Tangens) · iC Farbe, Anfangsbreite
@@ -1584,7 +1592,7 @@ VS.bauNetzNeu = function (n, g) { K.G[n] = g; };                         // selb
     fertig: function () { this.g.instanceCount = this.n; this.m.visible = this.n > 0; this.b.clearUpdateRanges(); this.b.addUpdateRange(0, this.n * 12); this.b.needsUpdate = true; }, weg: function () { this.szene.remove(this.m); this.g.dispose(); this.m.material.dispose(); }
   };
 
-  // ── Seile und Leitungen: hängen durch, fallen mit dem Mast ──
+  // \u2500\u2500 Seile und Leitungen: hängen durch, fallen mit dem Mast \u2500\u2500
   VS.Seile = function (F, max, punkte) {
     T = window.THREE; this.max = max; this.p = punkte || 14; var n = this.max * this.p * 2, ix = [], g = new T.BufferGeometry(), i, j; this.o = new Float32Array(n * 3); for (i = 0; i < max; i++) for (j = 0; j < this.p - 1; j++) { var a = (i * this.p + j) * 2; ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } g.setAttribute('position', new T.BufferAttribute(this.o, 3).setUsage(T.DynamicDrawUsage)); g.setIndex(ix); this.g = g;
     this.m = new T.Mesh(g, F.welt.an(new T.MeshBasicMaterial({ color: 0x07080a, side: T.DoubleSide }), true)); this.m.frustumCulled = false; F.szene.add(this.m); this.szene = F.szene; this.n = 0;
@@ -1596,7 +1604,7 @@ VS.bauNetzNeu = function (n, g) { K.G[n] = g; };                         // selb
   };
 })();
 ;
-/* Vollserie – Werkzeugkasten für alle Orte: stellt Autos, Zelte, Masten, Bäume und Kram auf, kümmert sich um Lampen, Lichtkegel, Leitungen und brennende Tonnen.
+/* Vollserie \u2013 Werkzeugkasten für alle Orte: stellt Autos, Zelte, Masten, Bäume und Kram auf, kümmert sich um Lampen, Lichtkegel, Leitungen und brennende Tonnen.
    Die einzelnen Orte (vs-orte.js) sagen nur noch, was wo steht und wie das Licht ist. */
 (function () {
   'use strict';
@@ -1623,7 +1631,7 @@ VS.bauNetzNeu = function (n, g) { K.G[n] = g; };                         // selb
   // Etwas brennt oder schwelt, solange der Auftrag läuft
   P.brand = function (x, y, z, gr, o) { this.dauer.push(this.F.wirkung.brennt(x, y, z, gr, 1e5, o)); };
 
-  // ── Wald im Hintergrund: Fichten und Büsche als stehende Netze mit ausgestanzten Zweigen ──
+  // \u2500\u2500 Wald im Hintergrund: Fichten und Büsche als stehende Netze mit ausgestanzten Zweigen \u2500\u2500
   /* Fichte neu stecken: Jeder Zweig bekommt eine Mittelrippe und zwei hängende Hälften (wie ein umgedrehtes V), dazu eigene Richtung, Höhe und Länge.
      Liegen alle Zweige flach auf einer Höhe, sieht man von der Seite nur gestapelte Scheiben. reihen: 2 = nah und schön, 1 = sparsam */
   function fichte(g, reihen, jede, breit) {
@@ -1656,17 +1664,17 @@ function laubstoff(bild, gestreut) {
     m.onBeforeCompile = function (s) { wegStoff(s); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aTief; varying float vTief;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvTief = aTief;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vTief;').replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mix(.30, 1.12, vTief * vTief);').replace('#include <alphatest_fragment>', '{ float a0 = diffuseColor.a, fw = clamp(fwidth(a0) * 1.4, .35, 1.); a0 = clamp((a0 - .37) / fw + .5, 0., 1.); ' + (gestreut ? 'if (a0 < fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) * .96 + .02) discard; diffuseColor.a = 1.; }' : 'if (a0 < .03) discard; diffuseColor.a = a0; }')).replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= .05; reflectedLight.indirectSpecular *= .12;'); };
     m.customProgramCacheKey = function () { return 'laub4' + (gestreut ? 1 : 0); }; return m;
   }
-  P.wald = function (L) {                                                // L: [[Art, x, z, Größe, Drehung], …]
+  P.wald = function (L) {                                                // L: [[Art, x, z, Größe, Drehung], \u2026]
     var N = VS.natur.fertig, S0 = this, M = new T.Matrix4(), q = new T.Quaternion(), H = new T.Vector3(0, 1, 0), nach = {}; if (!N) return; var einf = this.F.opt && this.F.opt.einfach, nah = this.F.baumNah || [0, 0, 46], W0 = this; L.forEach(function (b) { var k = b[0] + (W0.wechsel ? '|w' : Math.hypot(b[1] - nah[0], b[2] - nah[1]) > nah[2] ? '|f' : '|n'); (nach[k] = nach[k] || []).push(b); }); this.baeume = [];
     var ml = this.F.welt.an(laubstoff(N.blatt, this.F.opt && this.F.opt.proben === 0)), mh = this.F.welt.an(holzstoff());
     Object.keys(nach).forEach(function (k) { var art = k.slice(0, -2), fern = k.slice(-1) === 'f'; [['_laub', ml], ['_holz', mh]].forEach(function (t) { var g0 = N.G[art + t[0]]; if (!g0) return; var gn = einf && N.G[art + t[0] + '1'] || g0, gf = N.G[art + t[0] + (einf ? 'f' : '1')] || g0, m = new T.InstancedMesh(fern ? gf : gn, t[1], nach[k].length); m.vsG = [gn, gf]; nach[k].forEach(function (b, i) { M.compose(new T.Vector3(b[1], b[5] || 0, b[2]), q.setFromAxisAngle(H, b[4] || 0), new T.Vector3(b[3], b[3], b[3])); m.setMatrixAt(i, M); }); m.frustumCulled = false; m.castShadow = false; m.receiveShadow = false; S0.F.szene.add(m); S0.baeume.push(m); }); });
   };
 
-  // ── jeder Rechenschritt: brennende Tonnen am Leben halten ──
+  // \u2500\u2500 jeder Rechenschritt: brennende Tonnen am Leben halten \u2500\u2500
   P.schritt = function () {
     var X = this.F.wirkung, D = this.k.dinge; for (var i = 0; i < this.tonnen.length; i++) { var t = this.tonnen[i], d = D[t.nr]; if (!d || d.weg) { if (t.q) { X.verloeschen(t.q, .2); t.q = null; } } else if (!t.q) t.q = X.brennt(t.x, .72, t.z, .40, 1e5); }
   };
-  // ── Licht des Ortes: Flutlicht, Scheinwerfer, Blaulicht, glühende Zelte ──
+  // \u2500\u2500 Licht des Ortes: Flutlicht, Scheinwerfer, Blaulicht, glühende Zelte \u2500\u2500
   var N0 = [0, 0, 0];
   P.licht = function (karte, uhr) {
     var D = this.k.dinge, K = this.kegel, B = this.boden, i, j, d; K.leer(); if (B) B.lampenLeer(); for (i = 0; i < D.length; i++) {
@@ -1689,13 +1697,13 @@ function laubstoff(bild, gestreut) {
   P.weg = function () { var F = this.F; this.kegel.weg(); this.seile.weg(); (this.baeume || []).forEach(function (m) { F.szene.remove(m); m.dispose(); }); if (this.boden) this.boden.weg(); };
 })();
 ;
-/* Vollserie – die Orte. Jeder Ort: Gelände, Licht und Wetter, was herumsteht und wer herumläuft.
+/* Vollserie \u2013 die Orte. Jeder Ort: Gelände, Licht und Wetter, was herumsteht und wer herumläuft.
    Ort 1: Notlazarett am Stadtrand. Nacht, nasser Matsch, Bodennebel. Das Lazarett wurde überrannt, die Lampen laufen noch. */
 (function () {
   'use strict';
   var VS = window.VS, S = Math.sin, C = Math.cos, PI = Math.PI, V = VS.VERH; VS.ORTE = {};
 
-  // ── Kleidung der Untoten: alles verwaschen, dunkel, dreckig ──
+  // \u2500\u2500 Kleidung der Untoten: alles verwaschen, dunkel, dreckig \u2500\u2500
   var OBEN = [0x3c3f42, 0x4a3b34, 0x2f3a44, 0x514c40, 0x2c2f2b, 0x5c5a52, 0x3d2a2a, 0x39424a, 0x23262b, 0x5a4b3a, 0x35423a, 0x46323a], HOSE = [0x1d2026, 0x2a303a, 0x2e2a24, 0x18191b, 0x33322d], HEMD = [0x6a675d, 0x4b5057, 0x57493c, 0x3a3c40, 0x5f5b50], HAAR = [0x33271e, 0x46362a, 0x26201b, 0x63523b, 0x77654a, 0x7d7970, 0x95918a, 0x55351f, 0x3b3026], HELM = [0x8a7424, 0x8d8a80, 0x85451c];
   function haar(w, typ) { return w.aus(typ === 4 ? HELM : HAAR); }
   function buerger(w) { var t = w.ganz(11); return { typ: t, f1: w.aus(OBEN), f2: w.aus(HOSE), f3: w.aus(HEMD), f4: haar(w, t), blut: w.von(.12, .85) }; }
@@ -1706,10 +1714,10 @@ function laubstoff(bild, gestreut) {
   // fehlende Gliedmaßen von Anfang an
   function verstuemmelt(w, o) { var q = w(); if (o.maske !== undefined || o.kriecht) return o; if (q < .05) o.maske = 2047 & ~4; else if (q < .08) o.maske = 2047 & ~16; else if (q < .10) o.maske = 2047 & ~6; else if (q < .12) o.maske = 2047 & ~24; return o; }
   VS.verstuemmelt = verstuemmelt;
-  /* Traube aufstellen: Mitte, Radius, Anzahl, Mischung [[Funktion, Anteil], …], Angaben für alle */
+  /* Traube aufstellen: Mitte, Radius, Anzahl, Mischung [[Funktion, Anteil], \u2026], Angaben für alle */
   VS.traube = function (k, w, x, z, r, n, misch, e) { var a = []; for (var i = 0; i < n; i++) { var q = w(), f = misch[misch.length - 1][0], su = 0; for (var j = 0; j < misch.length; j++) { su += misch[j][1]; if (q < su) { f = misch[j][0]; break; } } for (var v = 0; v < 12; v++) { var b = w() * PI * 2, d = Math.sqrt(w()) * r, X = x + C(b) * d, Z = z + S(b) * d * .85; if (k.frei(X, Z)) break; } var o = Object.assign(f(w), { x: X, z: Z }, e || {}); if (o.schau) { o.b = Math.atan2(-(o.schau[1] - Z), o.schau[0] - X) + w.von(-.5, .5); delete o.schau; } a.push(k.dazu(verstuemmelt(w, o))); } return a; };
 
-  // ═══ Ort 1: Notlazarett ═══
+  // \u2550\u2550\u2550 Ort 1: Notlazarett \u2550\u2550\u2550
   var W1 = [0, 14, .06], W2 = [4, 14, -1.37];
   function quer(p, x, z) { return Math.abs(-(x - p[0]) * S(p[2]) + (z - p[1]) * C(p[2])); }
   VS.ORTE.lazarett = {
@@ -1778,7 +1786,7 @@ var q, i, lage = a.lage; function rand(n) { T(k, w, -5, -10, 22, N(n || 9), [[pa
   };
 })();
 ;
-/* Vollserie – Tageszeiten. Die Geschichte dauert eine Nacht: Abendrot, Nacht, Regen, erstes Grau, Feuerschein, Sonnenaufgang.
+/* Vollserie \u2013 Tageszeiten. Die Geschichte dauert eine Nacht: Abendrot, Nacht, Regen, erstes Grau, Feuerschein, Sonnenaufgang.
    Jeder Ort hat seine Grundstimmung, ein Auftrag kann mit licht: 'abend' eine andere bestellen. Hier steht nur, was sich dabei ändert. */
 (function () {
   'use strict';
@@ -1831,13 +1839,13 @@ var q, i, lage = a.lage; function rand(n) { T(k, w, -5, -10, 22, N(n || 9), [[pa
   };
 })();
 ;
-/* Vollserie – Geisterstadt, Teil 1: Netzbauer und alle gemalten Bilder (Betonwände, Fenster, Zimmer, Birkenrinde, Kraftwerk am Horizont).
+/* Vollserie \u2013 Geisterstadt, Teil 1: Netzbauer und alle gemalten Bilder (Betonwände, Fenster, Zimmer, Birkenrinde, Kraftwerk am Horizont).
    Nichts davon wird geladen, alles wird beim ersten Betreten der Stadt gezeichnet. Am Handy in halber Größe. */
 (function () {
   'use strict';
   var VS = window.VS, T, S = Math.sin, C = Math.cos, PI = Math.PI, klemm = VS.klemm, SB = VS.SB = {}, G = 1;
 
-  // ═══ Netzbauer: Vierecke, Kisten, Rohre. pl = [Platte, Weise, Aufgang, Wehen], loch = Versatz zum kaputten Fensterbild ═══
+  // \u2550\u2550\u2550 Netzbauer: Vierecke, Kisten, Rohre. pl = [Platte, Weise, Aufgang, Wehen], loch = Versatz zum kaputten Fensterbild \u2550\u2550\u2550
   function Netz() { this.p = []; this.n = []; this.u = []; this.i = []; this.M = null; this.B = null; this.pl = null; this.a = []; this.loch = [0, 0]; this.l = []; this.st = null; this.s = []; }
   var N = Netz.prototype; SB.Netz = Netz;
   N.punkt = function (q, n, u, v) {
@@ -1855,7 +1863,7 @@ var q, i, lage = a.lage; function rand(n) { T(k, w, -5, -10, 22, N(n || 9), [[pa
   function feld(k, sp, ze, r) { r = r === undefined ? .004 : r; var u = (k % sp) / sp, v = 1 - (Math.floor(k / sp) + 1) / ze; return [u + r, v + r, u + 1 / sp - r, v + 1 / ze - r]; }
   SB.feld = feld; SB.I = function (k) { return feld(k, 4, 4, .006); };
 
-  // ═══ Malwerkzeug ═══
+  // \u2550\u2550\u2550 Malwerkzeug \u2550\u2550\u2550
   function flaeche(b, h) { var c = document.createElement('canvas'), x; c.width = Math.max(2, Math.round(b * G)); c.height = Math.max(2, Math.round(h * G)); x = c.getContext('2d'); x.scale(c.width / b, c.height / h); return x; }
   function tex(x, wdh) { var t = new T.CanvasTexture(x.canvas); t.colorSpace = T.SRGBColorSpace; t.anisotropy = G < 1 ? 4 : 8; if (wdh) t.wrapS = t.wrapT = T.RepeatWrapping; return t; }
   function korn(x, w, b, h, n, dunkel, hell, a) { n *= .35 + .65 * G; for (var i = 0; i < n; i++) { x.globalAlpha = w.von(.02, a || .11); x.fillStyle = w() < .6 ? dunkel : hell; x.fillRect(w() * b, w() * h, w.von(1, 3.4), w.von(1, 3.4)); } x.globalAlpha = 1; }
@@ -1864,7 +1872,7 @@ var q, i, lage = a.lage; function rand(n) { T(k, w, -5, -10, 22, N(n || 9), [[pa
   function zackig(x, w, x0, y0, x1, y1, d, n) { x.beginPath(); x.moveTo(x0, y0); for (var i = 1; i <= n; i++) x.lineTo(VS.misch(x0, x1, i / n) + w.von(-d, d), VS.misch(y0, y1, i / n) + w.von(-d, d)); x.stroke(); }
   SB.flaeche = flaeche; SB.tex = tex; SB.wolken = wolken; SB.fahne = fahne; SB.korn = korn; SB.zackig = zackig;
 
-  // ═══ Betonwand passend zum Fensterraster: Plattenfugen, Teernähte, Wasserläufe, Moos ═══
+  // \u2550\u2550\u2550 Betonwand passend zum Fensterraster: Plattenfugen, Teernähte, Wasserläufe, Moos \u2550\u2550\u2550
   SB.wand = function (w, B, H, o) {
     var P = Math.min(58, 2048 / B), b = B * P, h = H * P, x = flaeche(b, h), i, j, k; function Y(m) { return h - m * P; }
     x.fillStyle = o.grund || '#8b877c'; x.fillRect(0, 0, b, h);
@@ -1881,7 +1889,7 @@ var q, i, lage = a.lage; function rand(n) { T(k, w, -5, -10, 22, N(n || 9), [[pa
     if (o.dazu) o.dazu(x, b, h, P); return tex(x);
   };
 
-  // ═══ 32 Fensterbilder: 0–12 Loch, 13–17 blindes Glas, 18–24 Gardine, 25–27 vernagelt, 28–31 da steht einer ═══
+  // \u2550\u2550\u2550 32 Fensterbilder: 0\u201312 Loch, 13\u201317 blindes Glas, 18\u201324 Gardine, 25\u201327 vernagelt, 28\u201331 da steht einer \u2550\u2550\u2550
   SB.fenster = function (w) {
     var x = flaeche(2048, 1024), k, i, q, g;
     for (k = 0; k < 32; k++) {
@@ -1899,7 +1907,7 @@ var q, i, lage = a.lage; function rand(n) { T(k, w, -5, -10, 22, N(n || 9), [[pa
     return tex(x);
   };
 
-  // ═══ 16 große Scheiben: 0–8 zerbrochen, 9–15 blind und dreckig ═══
+  // \u2550\u2550\u2550 16 große Scheiben: 0\u20138 zerbrochen, 9\u201315 blind und dreckig \u2550\u2550\u2550
   SB.scheiben = function (w) {
     var x = flaeche(1024, 1024), k, i;
     for (k = 0; k < 16; k++) {
@@ -1911,7 +1919,7 @@ var q, i, lage = a.lage; function rand(n) { T(k, w, -5, -10, 22, N(n || 9), [[pa
     return tex(x);
   };
 
-  // ═══ Zimmer und Kleinteile: 0–3 Tapeten, 4 Decke, 5 Boden, 6 roher Beton, 7 Holz, 8–11 Balkonbrüstung, 12 Rost, 13 Metall, 14 Dachpappe, 15 Stoff ═══
+  // \u2550\u2550\u2550 Zimmer und Kleinteile: 0\u20133 Tapeten, 4 Decke, 5 Boden, 6 roher Beton, 7 Holz, 8\u201311 Balkonbrüstung, 12 Rost, 13 Metall, 14 Dachpappe, 15 Stoff \u2550\u2550\u2550
   SB.innen = function (w) {
     var x = flaeche(2048, 2048), k, i, j, F = ['#8d9274', '#a4957a', '#a88b5a', '#9dabab', '#7e7b72', '#4a3f33', '#78746a', '#43342a', '#6f7a72', '#667078', '#84806f', '#7a766b', '#5b3b28', '#6a6b69', '#26272a', '#6c675a'];
     for (k = 0; k < 16; k++) {
@@ -1931,7 +1939,7 @@ var q, i, lage = a.lage; function rand(n) { T(k, w, -5, -10, 22, N(n || 9), [[pa
     return tex(x);
   };
 
-  // ═══ Betonplatten auf dem Platz: Fugen voll Moos, Risse, fehlende Platten am Rand ═══
+  // \u2550\u2550\u2550 Betonplatten auf dem Platz: Fugen voll Moos, Risse, fehlende Platten am Rand \u2550\u2550\u2550
   SB.platz = function (w, B, H, m) {
     var P = Math.min(64, 3072 / B), x = flaeche(B * P, H * P), nx = Math.round(B / m), ny = Math.round(H / m), i, j, k, s = m * P, r = VS.rausch2(61);
     for (j = 0; j < ny; j++) for (i = 0; i < nx; i++) {
@@ -1943,14 +1951,14 @@ var q, i, lage = a.lage; function rand(n) { T(k, w, -5, -10, 22, N(n || 9), [[pa
     return tex(x);
   };
 
-  // ═══ Putzbild am Giebel (Sonne, Atom, Wellen), Dachschrift, Mosaik, Uhr: alles stark verblichen ═══
+  // \u2550\u2550\u2550 Putzbild am Giebel (Sonne, Atom, Wellen), Dachschrift, Mosaik, Uhr: alles stark verblichen \u2550\u2550\u2550
   SB.gemaelde = function (w) { return function (x, b, h) { x.save(); x.globalAlpha = .5; var cx = b * .5, cy = h * .40, r = b * .21, i, q; x.strokeStyle = '#6f664c'; x.lineWidth = b * .022; for (i = 0; i < 3; i++) { x.beginPath(); x.ellipse(cx, cy, r * 1.85, r * .66, i * PI / 3 + .3, 0, 7); x.stroke(); } x.fillStyle = '#8b7443'; x.beginPath(); x.arc(cx, cy, r * .40, 0, 7); x.fill(); for (i = 0; i < 16; i++) { x.save(); x.translate(cx, cy); x.rotate(i * PI / 8); x.fillRect(r * 2.0, -b * .010, r * .42, b * .020); x.restore(); } x.strokeStyle = '#56666c'; x.lineWidth = b * .035; for (i = 0; i < 4; i++) { x.beginPath(); for (q = 0; q <= 40; q++) x.lineTo(b * q / 40, h * (.72 + i * .045) + S(q * .8 + i * 1.6) * h * .012); x.stroke(); } x.globalAlpha = 1; for (i = 0; i < 150; i++) { x.fillStyle = 'rgba(' + w.aus(['132,128,116', '98,94,84', '116,111,99']) + ',' + w.von(.3, .85) + ')'; x.beginPath(); var a = w() * b, d = w.von(.18, .96) * h, l = w.von(6, 46); for (q = 0; q < 8; q++) x.lineTo(a + C(q * .8) * l * w.von(.4, 1.1), d + S(q * .8) * l * w.von(.4, 1.3)); x.fill(); } for (i = 0; i < b; i += w.von(8, 26)) fahne(x, i, w.von(.1, .6) * h, w.von(3, 14), w.von(80, 460), '24,23,19', w.von(.08, .34)); x.restore(); }; };
   // Verblichener heller Lack auf Stahl: die Buchstaben auf dem Dach
 SB.lack = function (w) { var x = flaeche(512, 512), i; x.fillStyle = '#bfb6a2'; x.fillRect(0, 0, 512, 512); wolken(x, w, 512, 512, 34, ['88,46,24', '66,42,28', '120,78,44', '198,192,174'], .5, 12, 60); for (i = 0; i < 80; i++) fahne(x, w() * 512, w() * 400, w.von(2, 9), w.von(40, 150), '70,36,20', w.von(.2, .65)); korn(x, w, 512, 512, 2600, '#3a2418', '#d2cab6', .3); return tex(x); };
 SB.mosaik = function (w) { var x = flaeche(2048, 150), i, j; x.fillStyle = '#7d786a'; x.fillRect(0, 0, 2048, 150); for (i = 0; i < 9; i++) { var X = 120 + i * 228; if (i % 2 === 0) { x.fillStyle = '#8b7443'; x.beginPath(); x.arc(X, 78, 34, 0, 7); x.fill(); for (j = 0; j < 12; j++) { x.save(); x.translate(X, 78); x.rotate(j * PI / 6); x.fillRect(42, -5, 24, 10); x.restore(); } } else { x.strokeStyle = '#8a8370'; x.lineWidth = 9; for (j = 0; j < 3; j++) { x.beginPath(); x.ellipse(X, 76, 66, 22, j * PI / 3, 0, 7); x.stroke(); } x.fillStyle = '#7b4a3a'; x.beginPath(); x.arc(X, 76, 12, 0, 7); x.fill(); } } x.strokeStyle = '#566a72'; x.lineWidth = 12; for (j = 0; j < 2; j++) { x.beginPath(); for (i = 0; i <= 200; i++) x.lineTo(i * 10.3, 128 + j * 16 + S(i * .42 + j) * 6); x.stroke(); } x.strokeStyle = 'rgba(40,37,31,.6)'; x.lineWidth = 1; for (i = 0; i < 2048; i += 9) x.strokeRect(i, 0, .1, 150); for (i = 0; i < 150; i += 9) x.strokeRect(0, i, 2048, .1); for (i = 0; i < 1500; i++) { x.fillStyle = w.aus(['#5d584d', '#68635a', '#4e4a41']); var a = w.ganz(227) * 9, b = w.ganz(16) * 9; if (S(a * .011) + S(b * .09 + a * .003) + w.von(-1, 1) > .9) x.fillRect(a, b, 9 * w.von(1, 4), 9 * w.von(1, 3)); } for (i = 0; i < 2048; i += w.von(6, 24)) fahne(x, i, 0, w.von(4, 18), w.von(40, 150), '24,22,18', w.von(.1, .5)); return tex(x); };
   SB.uhr = function () { var x = flaeche(256, 256), i; x.fillStyle = '#98917f'; x.beginPath(); x.arc(128, 128, 120, 0, 7); x.fill(); x.strokeStyle = '#2a251f'; x.lineWidth = 10; x.stroke(); x.fillStyle = '#1b1815'; for (i = 0; i < 12; i++) { x.save(); x.translate(128, 128); x.rotate(i * PI / 6); x.fillRect(-5, -106, 10, i % 3 ? 16 : 28); x.restore(); } function z(w, l, b) { x.save(); x.translate(128, 128); x.rotate(w); x.fillRect(-b / 2, -l, b, l + 14); x.restore(); } z(-PI / 6, 92, 8); z(-PI / 72, 60, 12); x.fillStyle = 'rgba(80,42,20,.4)'; x.fillRect(60, 128, 14, 110); x.fillRect(170, 150, 9, 90); return tex(x); };
 
-  // ═══ Birken: heller Stamm mit schwarzen Narben, hängende feine Zweige, wenig Laub ═══
+  // \u2550\u2550\u2550 Birken: heller Stamm mit schwarzen Narben, hängende feine Zweige, wenig Laub \u2550\u2550\u2550
   SB.rinde = function (w) { var x = flaeche(256, 1024), i; x.fillStyle = '#b9b4a6'; x.fillRect(0, 0, 256, 1024); wolken(x, w, 256, 1024, 60, ['96,90,80', '205,200,188', '80,84,62'], .5, 20, 90); for (i = 0; i < 190; i++) { x.fillStyle = 'rgba(22,19,17,' + w.von(.45, .95) + ')'; x.beginPath(); x.ellipse(w() * 256, w() * 1024, w.von(6, 42), w.von(1, 5), w.von(-.08, .08), 0, 7); x.fill(); } for (i = 0; i < 16; i++) { var X = w() * 256, Y = w() * 1024; x.fillStyle = 'rgba(20,17,15,.9)'; x.beginPath(); x.moveTo(X - 30, Y + 14); x.quadraticCurveTo(X, Y - w.von(20, 46), X + 30, Y + 14); x.quadraticCurveTo(X, Y + 2, X - 30, Y + 14); x.fill(); } return tex(x, true); };
   SB.zweig = function (w) {
     var x = flaeche(512, 512); function ast(X, Y, ri, l, d, t) { var n = 7, i; for (i = 0; i < n; i++) { var a = X + C(ri) * l / n, b = Y + S(ri) * l / n; x.strokeStyle = t > 1 ? '#4a3a30' : '#3a2d26'; x.lineWidth = Math.max(1.1 / G, d * (1 - i / n * .6)); x.beginPath(); x.moveTo(X, Y); x.lineTo(a, b); x.stroke(); X = a; Y = b; ri += (PI / 2 - ri) * .13 + w.von(-.12, .12); if (t < 3 && w() < .85) ast(X, Y, ri + (w() < .5 ? -1 : 1) * w.von(.35, .95), l * w.von(.34, .62), d * .55, t + 1); if (t > 0 && w() < .34) { x.fillStyle = w.aus(['#6b6238', '#77683a', '#5a5a34', '#83713e']); x.save(); x.translate(X, Y); x.rotate(w() * 6); x.beginPath(); x.ellipse(0, 0, w.von(3, 6.5), w.von(2, 4), 0, 0, 7); x.fill(); x.restore(); } } } ast(256, 6, PI / 2 - .25, 330, 3.2, 0); ast(256, 6, PI / 2 + .55, 270, 2.7, 0); ast(250, 6, PI / 2 - .85, 250, 2.5, 0); return rand(x.canvas, 74, 66, 40);
@@ -1969,7 +1977,7 @@ SB.mosaik = function (w) { var x = flaeche(2048, 150), i, j; x.fillStyle = '#7d7
   SB.zweigstoff = function (o) { var m = new T.MeshStandardMaterial(Object.assign({ alphaTest: .30, side: T.DoubleSide, roughness: .95, metalness: 0, color: 0xe4e8e8 }, o)); m.onBeforeCompile = function (s) { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mix(1.05, .45, vMapUv.y);').replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= .05; reflectedLight.indirectSpecular *= .12;'); }; m.customProgramCacheKey = function () { return 'zweig1'; }; return m; };
   SB.gras = function (w) { var x = flaeche(512, 256); for (var i = 0; i < 190; i++) { var X = w.von(60, 452), h = w.von(60, 236) * (1 - Math.abs(X - 256) / 330), n = w.von(-46, 46); x.strokeStyle = w.aus(['#5a5b38', '#6b6440', '#4b5030', '#7b7048', '#54492f']); x.lineWidth = w.von(1.6, 4); x.beginPath(); x.moveTo(X, 256); x.quadraticCurveTo(X + n * .2, 256 - h * .6, X + n, 256 - h); x.stroke(); } return rand(x.canvas, 86, 84, 54); };
 
-  // ═══ Horizont: Kraftwerk mit blasser Lichtsäule, Wald im Dunst ═══
+  // \u2550\u2550\u2550 Horizont: Kraftwerk mit blasser Lichtsäule, Wald im Dunst \u2550\u2550\u2550
   SB.kraftwerk = function () {
     var x = flaeche(2048, 1024), w = VS.wuerfel(12), i, j, D = '104,107,101', M = '122,125,118', L = '141,144,136', X, Y;
     function k(f, X, Y, b, h) { x.fillStyle = 'rgb(' + f + ')'; x.fillRect(X, Y, b, h); }
@@ -2012,7 +2020,7 @@ SB.mosaik = function (w) { var x = flaeche(2048, 150), i, j; x.fillStyle = '#7d7
   };
 })();
 ;
-/* Vollserie – Geisterstadt, Regeln: Wie ein Plattenbau kaputtgeht. Nur Rechnung, keine Grafik.
+/* Vollserie \u2013 Geisterstadt, Regeln: Wie ein Plattenbau kaputtgeht. Nur Rechnung, keine Grafik.
 Jedes Treppenhaus ist ein Ding: drei Spalten Platten, dahinter Zimmer, unten die Haustür. Fehlende Platten, kaputte Fenster und gefallene Buchstaben
 stehen als Bitmuster am Ding, alles andere als einfache Zahl. So zeigt die Zeitlupen-Wiederholung genau dasselbe noch einmal. */
 (function () {
@@ -2027,7 +2035,7 @@ VS.STADT = [
 ];
 var ANFLUG = [.4990, -.7984, -.3393];                                   // Richtung, aus der die Raketen kommen (wie in vs-feld.js)
 
-// ── Neue Trümmerteile ──
+// \u2500\u2500 Neue Trümmerteile \u2500\u2500
 function teil(name, o) { if (VS.BNR[name] !== undefined) return; VS.BNR[name] = VS.BROCKEN.length; VS.BROCKEN.push(Object.assign({ name: name, r: .11, klang: 'fall', gew: 1, roll: 0, achse: [0, 0, 1] }, o)); }
 teil('pl_platte', { lo: [-1.6, -1.4, -.11], hi: [1.6, 1.4, .11], gew: 3, platt: 1.9, bricht: 7.5, in: [['pl_ecke', 2], ['pl_stueck', 4]] });
 teil('pl_ecke', { lo: [-.8, -.65, -.11], hi: [.8, .65, .11], gew: 2.1, platt: .8 });
@@ -2035,14 +2043,14 @@ teil('pl_stueck', { lo: [-.36, -.28, -.11], hi: [.36, .28, .11], gew: 1.2 });
 teil('pl_bruest', { lo: [-1.48, -.46, -.035], hi: [1.48, .46, .035], r: .035, gew: 1.6, bricht: 11, in: [['b_platte', 3], ['pl_stueck', 2]] });
 'DSATOMUNRF'.split('').forEach(function (z) { teil('pl_' + z, { lo: [-.61, -1.25, -.09], hi: [.61, 1.25, .09], r: .09, gew: 2, klang: 'stahl', platt: .8 }); });
 
-// ── Dachschrift: Lage jedes Buchstabens in Metern entlang der Front ──
+// \u2500\u2500 Dachschrift: Lage jedes Buchstabens in Metern entlang der Front \u2500\u2500
 VS.stadtSchrift = function (h) {
 if (!h.schrift) return []; if (h.buchst) return h.buchst; var B = 1.22, L = .34, W0 = .78, b = 0, x, aus = [], n = {}; h.schrift.split('').forEach(function (z) { b += z === ' ' ? W0 : B + L; }); x = (h.nx * M.bw - b + L) / 2;
 h.schrift.split('').forEach(function (z) { if (z === ' ') { x += W0; return; } if (z !== '_') { var l = x + B / 2, a = Math.floor(l / (3 * M.bw)); n[a] = n[a] || 0; aus.push({ z: z, l: l, auf: h.auf + a, i: n[a]++, u: l - (a * 3 + 1.5) * M.bw }); } x += B + L; }); return (h.buchst = aus);
 };
 
-// ── Umrechnen ──
-function lok(d, x, z) { var c = C(d.w), s = S(d.w), a = x - d.x, b = z - d.z; return [a * c - b * s, a * s + b * c]; }                    // → [entlang der Front, davor (+) oder drinnen (−)]
+// \u2500\u2500 Umrechnen \u2500\u2500
+function lok(d, x, z) { var c = C(d.w), s = S(d.w), a = x - d.x, b = z - d.z; return [a * c - b * s, a * s + b * c]; }                    // \u2192 [entlang der Front, davor (+) oder drinnen (\u2212)]
 function welt(d, l, y, v) { var c = C(d.w), s = S(d.w); return [d.x + l * c + v * s, y, d.z - l * s + v * c]; }
 function hoch(d) { return M.so + d.ny * M.sh - d.sink; }
 function mitteY(d, p) { return M.so + ((p / 3 | 0) + .5) * M.sh - d.sink; }
@@ -2068,7 +2076,7 @@ VS.stadtBewohner = function (k, anteil) { k.platten.forEach(function (nr) { var 
 // Wie viel vom Tragwerk fehlt (unten zählt fast doppelt)
 function last(d) { var n = d.ny, su = 0, g = 0, p, q; for (p = 0; p < n * 3; p++) { q = 1 + .9 * (n - 1 - (p / 3 | 0)) / (n - 1); g += q; if (d.pf >> p & 1) su += q; } return su / g; }
 
-// ── Bewohner ──
+// \u2500\u2500 Bewohner \u2500\u2500
 function jemand(k, d, p, sofort, v) {
 var w = k.w, y = M.so + (p / 3 | 0) * M.sh + .06 - d.sink, P = welt(d, (p % 3 - 1) * M.bw + w.von(-.9, .9), y, w.von(-1.5, -.45)), nx = S(d.w), nz = C(d.w), i, u = k.u; if (y < 0) return -1;
 i = k.neuer(P[0], P[2], { verh: V.fest, clip: w.aus(['steh1', 'steh2', 'guck']), b: Math.atan2(-nz, nx) + w.von(-.5, .5) }); if (i < 0) return -1; d.inhalt--; d.oben++; u.y[i] = y; u.grp[i] = 100 + d.nr; u.wx[i] = k.zeit + w.von(1.4, 8); if (sofort) { u.blut[i] = Math.min(.72, u.blut[i] + .45); if (w() < .65) k.wandFleck(u.x[i], y + .1, u.z[i], .72); faellt(k, d, i, v); } return i;
@@ -2087,7 +2095,7 @@ if (y > 2.2) k.spaeter(T, 'ruf', function (K) { var u = K.u; if (u.grp[i] !== nr
 // Haustür: einer nach dem anderen, sobald jemand angeklopft hat
 function raus(k, d) { var w = k.w, u = k.u, P = welt(d, w.von(-.35, .35), 0, 1.7), nx = S(d.w), nz = C(d.w), i = k.neuer(P[0], P[2], { verh: V.krach, b: Math.atan2(-nz, nx) + w.von(-.4, .4) }); if (i < 0) { d.at = 1; return; } d.inhalt--; u.ziel[i] = k.wege[d.platz] ? d.platz : 2 + k.wz; u.vt[i] = w.von(9, 15); u.t[i] = 0; u.tempo[i] = w.von(1.0, 1.5); k.melde('haustuer', P[0], P[2]); }
 
-// ── Eine Platte löst sich ──
+// \u2500\u2500 Eine Platte löst sich \u2500\u2500
 function platteLos(k, d, p, v) {
 if (d.pf >> p & 1) return false; d.pf |= 1 << p; d.fe |= 1 << p; var i = p % 3 - 1, w = k.w, y = mitteY(d, p), nx = S(d.w), nz = C(d.w), tx = C(d.w), tz = -S(d.w), P = welt(d, i * M.bw, y, .16), B = k.br, q = Q.qy(d.w), o, n, b, h = VS.STADT[d.haus]; if (y < .4) return true; v = v === undefined ? w.von(.6, 1.6) : v;
 b = k.brocken('pl_platte', P[0], P[1], P[2], nx * v + tx * w.von(-.6, .6), w.von(-.3, .35 * v), nz * v + tz * w.von(-.6, .6), 1, 0, 1); o = w.von(.35, 1.5) * (.6 + v * .12); B.qx[b] = q[0]; B.qy[b] = q[1]; B.qz[b] = q[2]; B.qw[b] = q[3]; B.ox[b] = tx * o; B.oy[b] = w.von(-.5, .5); B.oz[b] = tz * o;
@@ -2164,8 +2172,8 @@ VS.wandKracht = function (k, d, x, y, z, r) { var l = lok(d, x, z)[0], w = k.w, 
 KP.wandFleck = function (x, y, z, r) { var L = this.platten || [], i, d, q, P; for (i = 0; i < L.length; i++) { d = this.dinge[L[i]]; if (d.stand > 1) continue; q = lok(d, x, z); if (Math.abs(q[0]) > HB + .3 || q[1] < -M.t - 1 || q[1] > 3.2 || y > hoch(d) + 1) continue; P = welt(d, q[0], Math.max(.3, y), 0); i = d.bz++ % 4; d['bx' + i] = P[0]; d['by' + i] = P[1]; d['bq' + i] = P[2]; d['br' + i] = (r || 1) * this.w.von(1.1, 1.8); return; } };
 // Wohin jemand fliegt, der oben im offenen Zimmer steht: zur Straße hin
 KP.auswaerts = function (i) { var d = this.dinge[this.u.grp[i] - 100]; if (!d || d.art !== 'platte') return null; var s = S(d.w), c = C(d.w), t = this.w.von(-.45, .45); return [s + c * t, c - s * t]; };
-// ── Zielen auf Wände ──
-// Strahl gegen die stehenden Häuser → {x, y, z, nx, nz, t} oder null
+// \u2500\u2500 Zielen auf Wände \u2500\u2500
+// Strahl gegen die stehenden Häuser \u2192 {x, y, z, nx, nz, t} oder null
 KP.wandStrahl = function (o, r) {
 var L = this.platten, best = null, i; if (!L) return null; for (i = 0; i < L.length; i++) {
 var d = this.dinge[L[i]], H = hoch(d); if (d.stand > 2 || H < 3) continue; var c = C(d.w), s = S(d.w), P = lok(d, o.x, o.z), rl = r.x * c - r.z * s, rv = r.x * s + r.z * c, t0 = 0, t1 = 1e6, a = 0, b;
@@ -2177,13 +2185,13 @@ if (t1 < t0 || best && best.t < t0 || t0 <= 0) continue; var l = P[0] + rl * t0,
 KP.wandPunkt = function (x, z) {
 var L = this.platten, i; if (!L) return null; for (i = 0; i < L.length; i++) { var d = this.dinge[L[i]], P = lok(d, x, z); if (d.stand > 2 || Math.abs(P[0]) > HB || P[1] > 0 || P[1] < -M.D) continue; var c = C(d.w), s = S(d.w), v = ANFLUG[0] * s + ANFLUG[2] * c, t, y; if (v > -.05) continue; t = P[1] / v; y = -ANFLUG[1] * t; if (y > hoch(d)) continue; P = welt(d, P[0] - (ANFLUG[0] * c - ANFLUG[2] * s) * t, y, 0); return { x: P[0], y: Math.max(.3, y), z: P[2], nx: s, nz: c }; } return null;
 };
-// Mitte eines Treppenhauses in der Höhe y → [x, z, Wand] zum Zielen; liegt es schon, der Platz davor
+// Mitte eines Treppenhauses in der Höhe y \u2192 [x, z, Wand] zum Zielen; liegt es schon, der Platz davor
 KP.wandMitte = function (auf, y) { var L = this.platten || [], i, d, P; for (i = 0; i < L.length; i++) { d = this.dinge[L[i]]; if (d.auf !== auf) continue; if (d.stand > 1) { P = welt(d, 0, 0, 6); return [P[0], P[2]]; } P = welt(d, 0, y, 0); return [P[0], P[2], { x: P[0], y: y, z: P[2], nx: S(d.w), nz: C(d.w) }]; } return [0, 0]; };
 // Streuung darf nicht über Kante und Dach hinaus. Steht die Wand nicht mehr, geht der Schuss in den Schutt
 KP.wandKlemm = function (r) { var L = this.platten || [], i; for (i = 0; i < L.length; i++) { var d = this.dinge[L[i]], P = lok(d, r.x, r.z); if (Math.abs(P[0]) > HB + .01 || Math.abs(P[1]) > 1.5) continue; if (d.stand > 1 || hoch(d) < 3) { r.y = 0; r.nx = r.nz = 0; P = welt(d, P[0], 0, 2); r.x = P[0]; r.z = P[2]; } else r.y = Math.min(r.y, hoch(d) - .4); return r; } return r; };
 })();
 ;
-/* Vollserie – Geisterstadt, Teil 3: die Stadt selbst. Plattenbauten, bei denen hinter jeder Platte ein Zimmer liegt, Dachschrift, Kulturhaus, Schwimmhalle,
+/* Vollserie \u2013 Geisterstadt, Teil 3: die Stadt selbst. Plattenbauten, bei denen hinter jeder Platte ein Zimmer liegt, Dachschrift, Kulturhaus, Schwimmhalle,
 Autoscooter, Birken, fallende Asche, Kraftwerk am Horizont. Welche Platte fehlt und welches Treppenhaus gerade einstürzt, liest die Grafikkarte aus einer
 kleinen Tabelle (44 × 8 Werte), die Netze selbst bleiben unverändert. So kostet ein Einsturz fast nichts. */
 (function () {
@@ -2191,7 +2199,7 @@ kleinen Tabelle (44 × 8 Werte), die Netze selbst bleiben unverändert. So koste
 var VS = window.VS, T, S = Math.sin, C = Math.cos, PI = Math.PI, H2 = Math.hypot, klemm = VS.klemm, SB = VS.SB, I = SB.I, feld = SB.feld, M = VS.STADTHAUS, Netz = SB.Netz, BETON = [.43, .41, .365];
 function lage(x, z, w) { return new T.Matrix4().makeRotationY(w).setPosition(x, 0, z); }
 
-// ═══ Tabelle für die Grafikkarte. Zeile = Treppenhaus. Spalten: 0–26 Platten (weg, Fenster kaputt), 27 (Sinkweg, Wackeln, Nachbar links weg, rechts weg), 28–33 Buchstaben, 34 (Richtung der Wand, wie weit eingestürzt), 36–39 Ruß, 40–43 Blut ═══
+// \u2550\u2550\u2550 Tabelle für die Grafikkarte. Zeile = Treppenhaus. Spalten: 0\u201326 Platten (weg, Fenster kaputt), 27 (Sinkweg, Wackeln, Nachbar links weg, rechts weg), 28\u201333 Buchstaben, 34 (Richtung der Wand, wie weit eingestürzt), 36\u201339 Ruß, 40\u201343 Blut \u2550\u2550\u2550
 function Tabelle() { this.f = new Float32Array(44 * 8 * 4); this.blut = true; this.tex = new T.DataTexture(this.f, 44, 8, T.RGBAFormat, T.FloatType); this.tex.minFilter = this.tex.magFilter = T.NearestFilter; this.tex.generateMipmaps = false; this.tex.needsUpdate = true; this.merk = []; }
 Tabelle.prototype.lesen = function (k) {
 var f = this.f, neu = false, L = k.platten || [], n, p, i; for (n = 0; n < L.length; n++) {
@@ -2202,7 +2210,7 @@ for (i = 0; i < 4; i++) { f[o + 144 + i * 4] = d['tx' + i]; f[o + 145 + i * 4] =
 } if (neu) this.tex.needsUpdate = true; return neu;
 };
 
-// ═══ Stoff für die Häuser. aPl = (Platte, Weise, Treppenhaus, Wehen). Weisen: 0 immer da, 1 solange die Platte hängt, 2 erst wenn sie weg ist, 3 Fenster, 4/5 Trennwand links/rechts, 7 Schutt ═══
+// \u2550\u2550\u2550 Stoff für die Häuser. aPl = (Platte, Weise, Treppenhaus, Wehen). Weisen: 0 immer da, 1 solange die Platte hängt, 2 erst wenn sie weg ist, 3 Fenster, 4/5 Trennwand links/rechts, 7 Schutt \u2550\u2550\u2550
 var KOPF_V = 'attribute vec4 aPl; attribute vec2 aLoch; uniform highp sampler2D uStadt; uniform float uStZeit; varying vec3 vStO; flat varying float vStA;\n';
 var VOR_UV = 'int stZ = int(aPl.z + .5); vec4 pS = texelFetch(uStadt, ivec2(27, stZ), 0), pP = aPl.x > -.5 ? texelFetch(uStadt, ivec2(int(aPl.x + .5), stZ), 0) : vec4(0.);\n#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv += aLoch * step(.5, pP.g);\n#endif\n';
 var NACH_ORT = ['#include <begin_vertex>',
@@ -2219,7 +2227,7 @@ function russ(spar) { return '#include <map_fragment>\n{ int z0 = int(vStA + .5)
 // Blut: Spritzer mit Zacken, Tröpfchen ringsum, darunter laufen die Bahnen herunter
 ' if (z0 >= 0 && z0 < 7) { vec2 wn = texelFetch(uStadt, ivec2(34, z0), 0).xy; for (int i = 0; i < 4; i++) { vec4 b = texelFetch(uStadt, ivec2(40 + i, z0), 0); if (b.w < .01) continue; vec3 e = vStO - b.xyz; float u = dot(e.xz, vec2(wn.y, -wn.x)), q = dot(e.xz, wn), r = length(vec2(u, e.y)) / b.w; if (abs(q) > 1.6 || abs(u) > b.w * 1.7 || r > 4.2) continue; float a = atan(e.y, u), z1 = .52 + .20 * sin(a * 5. + b.x * 3.) + .15 * sin(a * 11. + b.y * 5.) + .11 * sin(a * 23. + b.z), sp = 1. - smoothstep(z1 - .10, z1 + .06, r); float k = floor(u * 5.), h = fract(sin(k * 12.9898 + b.x * 7.1) * 43758.5), la = (1. - smoothstep(.14, .40, abs(fract(u * 5.) - .5))) * step(.36, h) * (1. - smoothstep(.86, 1., -e.y / (b.w * (.6 + 2.8 * fract(h * 5.3))))) * step(e.y, 0.) * (1. - smoothstep(.40, .78, abs(u) / b.w)); vec2 g = vec2(u, e.y) * 4.2, gi = floor(g), gf = fract(g) - .5; float h2 = fract(sin(dot(gi, vec2(127.1, 311.7)) + b.x) * 43758.5), tr = step(.66, h2) * (1. - smoothstep(.06, .16 + .26 * fract(h2 * 7.), length(gf))) * (1. - smoothstep(.8, 1.7, r)); bl = max(bl, max(sp, max(la * .92, tr))); } } diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.175, .0042, .0028), vec3(.105, .0024, .0018), smoothstep(.55, 1., bl)), bl * .95); }'; }
 
-// ═══ Ein Zimmer hinter der Platte: Tapete, Decke, Boden, Möbel, abgerissene Kanten mit Eisen ═══
+// \u2550\u2550\u2550 Ein Zimmer hinter der Platte: Tapete, Decke, Boden, Möbel, abgerissene Kanten mit Eisen \u2550\u2550\u2550
 function zimmer(In, pl, x0, x1, y0, y1, treppe, w, spar) {
 var t = M.t, q, k, a, ta = w.ganz(4); In.pl = pl;
 if (treppe) { In.pl = [-1, 0, pl[2], 0];                                  // Treppenhaus: Podest auf halber Höhe, zwei Läufe. Steht immer da, sonst schaut man von unten in den Himmel
@@ -2238,7 +2246,7 @@ function fensterArt(w) { var v = w(); return v < .43 ? w.ganz(13) : v < .61 ? 13
 // Schutthaufen: Platten, Brocken, Bewehrung. Mitte (cx, cz), halbe Breite rx, halbe Tiefe rz
 function schutt(N, w, n, cx, cz, rx, rz, hoch) { for (var i = 0; i < n; i++) { var b = w() * PI * 2, d = Math.pow(w(), .7), h = hoch * Math.pow(1 - d, 1.25), g = w() < .17 ? w.von(1, 2.4) : w.von(.15, .8); N.schief(cx + C(b) * d * rx, h * w.von(.5, 1), cz + S(b) * d * rz, g, g < 1 ? g * w.von(.4, .9) : .2, g * w.von(.6, 1.2), w.von(-.7, .7), w() * 6, w.von(-.7, .7), I(w() < .92 ? 6 : 7)); if (w() < .26) N.schief(cx + C(b) * d * rx, h + .2, cz + S(b) * d * rz, .025, .025, w.von(.6, 1.9), w.von(-.9, .9), w() * 6, 0, I(12)); } }
 
-// ═══ Buchstaben aus Stahlträgern: Striche in 0…1 (breit, hoch) ═══
+// \u2550\u2550\u2550 Buchstaben aus Stahlträgern: Striche in 0\u20261 (breit, hoch) \u2550\u2550\u2550
 var FORM = {
 D: [[0, 0, 0, 1], [0, 1, .70, 1], [0, 0, .70, 0], [.70, 1, 1, .78], [1, .78, 1, .22], [1, .22, .70, 0]], S: [[1, .84, .78, 1], [.78, 1, .22, 1], [.22, 1, 0, .83], [0, .83, 0, .66], [0, .66, .22, .52], [.22, .52, .78, .48], [.78, .48, 1, .34], [1, .34, 1, .17], [1, .17, .78, 0], [.78, 0, .22, 0], [.22, 0, 0, .16]],
 A: [[0, 0, .5, 1], [1, 0, .5, 1], [.2, .36, .8, .36]], T: [[0, 1, 1, 1], [.5, 0, .5, 1]], O: [[.24, 1, .76, 1], [.76, 1, 1, .8], [1, .8, 1, .2], [1, .2, .76, 0], [.76, 0, .24, 0], [.24, 0, 0, .2], [0, .2, 0, .8], [0, .8, .24, 1]], M: [[0, 0, 0, 1], [0, 1, .5, .42], [.5, .42, 1, 1], [1, 1, 1, 0]],
@@ -2247,7 +2255,7 @@ U: [[0, 1, 0, .2], [0, .2, .24, 0], [.24, 0, .76, 0], [.76, 0, 1, .2], [1, .2, 1
 };
 function buchstabe(N, z, x, y, t, u) { FORM[z].forEach(function (s) { var b = .98, h = 2.26, x0 = (s[0] - .5) * b, y0 = (s[1] - .5) * h, x1 = (s[2] - .5) * b, y1 = (s[3] - .5) * h, l = H2(x1 - x0, y1 - y0); N.schief(x + (x0 + x1) / 2, y + (y0 + y1) / 2, t, l + .17, .24, .18, 0, 0, Math.atan2(y1 - y0, x1 - x0), typeof u === 'function' ? u() : u); }); }
 
-// ═══ Ein ganzer Plattenbau, Treppenhaus für Treppenhaus ═══
+// \u2550\u2550\u2550 Ein ganzer Plattenbau, Treppenhaus für Treppenhaus \u2550\u2550\u2550
 function hausBauen(h, N, w, spar) {
 var B = h.nx * M.bw, H = M.so + h.ny * M.sh, D = M.D, RT = M.RT, W = N.W, G = N.G, Fe = N.F, In, n = h.nx / 3, i, j, k, q, a, x0, x1, y0, y1; W.B = G.B = Fe.B = N.S.B = lage(h.x, h.z, h.w); W.loch = G.loch = Fe.loch = N.S.loch = [0, 0]; function IN(nr) { var e = N.I[nr]; if (!e) { e = N.I[nr] = new Netz(); e.B = W.B; e.loch = [0, 0]; } return e; } In = IN(h.auf);
 function uv(a, b, c, d) { return [a / B, b / H, c / B, d / H]; }
@@ -2284,11 +2292,11 @@ if (h.schrift) { N.L.B = lage(h.x, h.z, h.w); N.L.loch = [0, 0]; VS.stadtSchrift
 W.pl = G.pl = Fe.pl = N.S.pl = null; W.B = G.B = Fe.B = N.S.B = null; N.I.forEach(function (e) { e.pl = e.B = null; });
 }
 
-// ═══ Kulisse, die stehen bleibt: Kulturhaus, Schwimmhalle, Autoscooter, Laternen, Schutt, Dächer der Hochhäuser ═══
+// \u2550\u2550\u2550 Kulisse, die stehen bleibt: Kulturhaus, Schwimmhalle, Autoscooter, Laternen, Schutt, Dächer der Hochhäuser \u2550\u2550\u2550
 function rostrohr(N, P, R, n) { var o = N.u.length, q = I(12), i; N.rohr(P, R, n); for (i = o; i < N.u.length; i += 2) { N.u[i] = VS.misch(q[0], q[2], N.u[i] * .98); N.u[i + 1] = VS.misch(q[1], q[3], N.u[i + 1] % 1); } }
 function glasfront(Fe, In, w, x0, y0, z, sp, ze, b, h, L) { var i, j; for (j = 0; j < ze; j++) for (i = 0; i < sp; i++) { var a = x0 + i * b, c = y0 + j * h; (L && i >= L.i0 && i <= L.i1 && j < L.j ? L.G : Fe).eck([a, c, z], [a + b, c, z], [a + b, c + h, z], [a, c + h, z], feld(w() < .60 ? w.ganz(9) : 9 + w.ganz(7), 4, 4)); } for (i = 0; i <= sp; i++) { var drin = L && i > L.i0 && i <= L.i1, yL = drin ? y0 + L.j * h : y0; if (drin) L.R.kiste(x0 + i * b - .06, y0, z - .05, x0 + i * b + .06, yL, z + .12, I(12)); In.kiste(x0 + i * b - .06, yL, z - .05, x0 + i * b + .06, y0 + ze * h, z + .12, I(12)); } for (j = 0; j <= ze; j++) { var y = y0 + j * h, l0 = L && x0 + L.i0 * b, l1 = L && x0 + (L.i1 + 1) * b; if (L && j > 0 && j < L.j) { In.kiste(x0, y - .05, z - .05, l0, y + .05, z + .10, I(12)); In.kiste(l1, y - .05, z - .05, x0 + sp * b, y + .05, z + .10, I(12)); L.R.kiste(l0, y - .05, z - .05, l1, y + .05, z + .10, I(12)); } else In.kiste(x0, y - .05, z - .05, x0 + sp * b, y + .05, z + .10, I(12)); } }
 function kulturhaus(In, Fe, Mo, w, L) { var i, B = 40; for (i = 0; i < 4; i++) In.kiste(-B / 2 - .5, i * .16, -1, B / 2 + .5, i * .16 + .16, 4.6 - i * .5, I(6)); glasfront(Fe, In, w, -B / 2 + 1, .64, -.6, 19, 3, 2, 2.3, L); for (i = 0; i < 12; i++) { var x = -B / 2 + .8 + i * (B - 1.6) / 11; In.kiste(x - .26, .64, 1.7, x + .26, 7.7, 2.2, I(6)); } Mo.eck([-B / 2, 7.6, 2.5], [B / 2, 7.6, 2.5], [B / 2, 10.4, 2.5], [-B / 2, 10.4, 2.5]); In.kiste(-B / 2, 7.5, -14, B / 2, 10.4, 2.48, I(6)); In.kiste(-B / 2 - .3, 10.35, -14.3, B / 2 + .3, 10.7, 2.9, I(14)); In.kiste(-B / 2, 0, -14, -B / 2 + .5, 7.6, -.6, I(6)); In.kiste(B / 2 - .5, 0, -14, B / 2, 7.6, -.6, I(6)); In.kiste(-9, 10.6, -13, 9, 15.2, -4, I(6)); }
-// Was nach ihm von der Tür übrig ist: Zacken im Rahmen, verbogene Streben, Scherben auf den Stufen (örtlich x −3…3, y .64…5.24)
+// Was nach ihm von der Tür übrig ist: Zacken im Rahmen, verbogene Streben, Scherben auf den Stufen (örtlich x \u22123\u20263, y .64\u20265.24)
 function tuerLoch(L, E, w) { var i, x, y, a, b, c, h, U = feld(4, 4, 4); function zacke(x0, y0, x1, y1, tx, ty) { L.eck([x0, y0, -.6], [x1, y1, -.6], [(x1 + tx) / 2 + .02, (y1 + ty) / 2, -.58], [tx, ty, -.6], U); L.eck([x1, y1, -.61], [x0, y0, -.61], [tx, ty, -.61], [(x1 + tx) / 2 + .02, (y1 + ty) / 2, -.6], U); }
 for (x = -2.94; x < 2.5; x += b * w.von(.8, 1.7)) { b = w.von(.22, .95); if (x + b > 2.94) b = 2.94 - x; h = .10 + 1.75 * Math.pow(w(), 2.4); zacke(x + b, 5.19, x, 5.19, x + b * w.von(-.1, 1.1), 5.19 - h); } [-1, 1].forEach(function (s) { for (y = .74; y < 4.8; y += b * w.von(.9, 2.6)) { b = w.von(.20, .95); h = .06 + 1.05 * Math.pow(w(), 2.2); if (s < 0) zacke(-2.94, y + b, -2.94, y, -2.94 + h, y + b * w.von(-.2, 1.2)); else zacke(2.94, y, 2.94, y + b, 2.94 - h, y + b * w.von(-.2, 1.2)); } }); for (i = 0; i < 5; i++) { x = w.aus([-2.9, -2.3, 1.7, 2.2, -1.9]) + w.von(0, .2); zacke(x, .69, x + w.von(.2, .6), .69, x + w.von(0, .4), .69 + .1 + .8 * Math.pow(w(), 2)); }
 for (i = 0; i < 70; i++) { x = w.von(-4.2, 4.2); c = w.von(-.4, 5.6); y = (c < 3.1 ? .64 : c < 3.6 ? .48 : c < 4.1 ? .32 : c < 4.6 ? .16 : .035) + .012; a = w() * 6.283; b = w.von(.08, .34); h = b * w.von(.4, 1); L.eck([x + C(a) * b, y, c + S(a) * b], [x + C(a + 2.3) * h, y + .01, c + S(a + 2.3) * h], [x + C(a + 3.3) * h, y + .012, c + S(a + 3.3) * h], [x + C(a + 4.2) * b, y + .02, c + S(a + 4.2) * b], U); }
@@ -2302,7 +2310,7 @@ function laternen(a, w, L) { L.forEach(function (l) { var x = l[0], z = l[1], n 
 // Hochhäuser im Dunst: [x, z, Stockwerke, Spalten, Drehung, Bild, Stockwerke im Bild, Spalten im Bild]
 var TUERME = [[-52, -100, 16, 8, .35, 0, 16, 8], [-27, -132, 16, 7, .1, 1, 16, 7], [34, -138, 16, 7, -.15, 1, 16, 7], [70, -92, 12, 8, -.5, 0, 16, 8], [-84, -70, 9, 11, .6, 2, 9, 11], [88, -56, 9, 10, -.8, 2, 9, 11]];
 
-// ═══ Alles, was für die ganze Sitzung gleich bleibt: einmal bauen, danach nur noch in die Szene hängen ═══
+// \u2550\u2550\u2550 Alles, was für die ganze Sitzung gleich bleibt: einmal bauen, danach nur noch in die Szene hängen \u2550\u2550\u2550
 VS.stadtTeile = stadtTeile; function stadtTeile(F) {
 T = window.THREE; if (F.stadt) return F.stadt; var K = SB.k, w = VS.wuerfel(77), spar = !!F.opt.einfach, g = new T.Group(), tab = new Tabelle(), U = { uStadt: { value: tab.tex }, uStZeit: F.welt.u.vwZeit }, i, q, m, NN = function () { return new Netz(); };
 function einbau(s) { s.uniforms.uStadt = U.uStadt; s.uniforms.uStZeit = U.uStZeit; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + KOPF_V).replace('#include <uv_vertex>', VOR_UV).replace('#include <begin_vertex>', NACH_ORT); }
@@ -2325,7 +2333,7 @@ m = new T.Mesh(new T.CylinderGeometry(205, 205, 21, 64, 1, true), new T.MeshBasi
 var P = [[], [], [], []], haengt = [], MX = new T.Matrix4(), QU = new T.Quaternion(), HO = new T.Vector3(0, 1, 0), V1 = new T.Vector3(), V2 = new T.Vector3(); function baum(t, x, y, z, s) { P[t].push([x, y, z, s, w() * 6]); return P[t].length - 1; }
 [[2, -18.5, -21], [0, -15.6, -19.4], [1, -4.5, -8.5], [3, -3.2, -9.6], [0, 12.5, -16.5], [3, 14.2, -15.2], [1, 21, -4], [0, 23.4, 2.5], [2, -38.5, -3], [1, -40.5, 1.5], [0, -44, -14], [3, -24, -6.2], [1, -8.5, 12.8], [3, 6.8, 13.4], [0, 31, -14], [2, 35.5, -18], [1, 40, 13.5], [0, 48, 16], [2, -50, 9], [0, -47, 13.6], [3, -33, 11.2], [1, 51, -22], [0, -26, -31], [2, 9, -36], [2, 54, 4], [0, -57, -10], [3, 1.5, -31.5], [1, -29, -27.5]].forEach(function (b) { baum(b[0], b[1], 0, b[2], w.von(.9, 1.15)); });
 var nah = P.map(function (L) { return L.map(function (b) { return [b[0], b[2], b[3] * [10.5, 8.2, 12.4, 6.2][P.indexOf(L)]]; }); }).reduce(function (a, b) { return a.concat(b); }, []), FE = [[], [], []]; for (i = 0; i < (spar ? 26 : 52); i++) FE[w.ganz(3)].push([w.von(-120, 120), 0, -w.von(56, 92), w.von(.95, 1.4), w() * 6]); for (i = 0; i < (spar ? 8 : 18); i++) FE[w.ganz(3)].push([(i % 2 ? 1 : -1) * w.von(60, 84), 0, w.von(-50, 20), w.von(.9, 1.3), w() * 6]);
-// [Haus, entlang der Front, Höhe, Tiefe, Baum, Größe, Platte oder −1]
+// [Haus, entlang der Front, Höhe, Tiefe, Baum, Größe, Platte oder \u22121]
 [[A, 5, 26.3, -7.5, 3, .62, -1], [A, 9.8, 26.3, -8, 1, .42, -1], [A, 30, 26.3, -7, 3, .75, -1], [A, 35.4, 26.3, -1.4, 3, .42, -1], [E, 6, 15.1, -3, 1, .52, -1], [E, 11, 15.1, -5, 3, .7, -1], [A, 27.4, 12.4, .72, 3, .36, 14], [A, 30.2, 18.0, .70, 3, .42, 18], [A, 7.8, 20.8, .70, 3, .33, 23], [A, 30.6, 6.8, .70, 3, .30, 6], [E, 8, 6.8, .70, 3, .36, 8], [E, 11.4, 9.6, .70, 3, .30, 9]].forEach(function (d) { var c = C(d[0].w), s = S(d[0].w), i = baum(d[4], d[0].x + d[1] * c + d[3] * s, d[2], d[0].z - d[1] * s + d[3] * c, d[5]); haengt.push({ t: d[4], i: i, auf: d[0].auf + Math.floor(d[1] / (3 * M.bw)), p: d[6] }); });
 var holz = neu({ map: K.rinde }), zw = F.welt.an(VS.SB.zweigstoff({ map: K.zweig, alphaToCoverage: F.opt.proben !== 0 })), inst = []; function stell(im, i, b, y, s) { im.setMatrixAt(i, MX.compose(V1.set(b[0], y, b[2]), QU.setFromAxisAngle(HO, b[4]), V2.set(s, s, s))); }
 P.forEach(function (L, t) { inst[t] = [holz, zw].map(function (mat, q) { var im = new T.InstancedMesh(K.birken[t][q], mat, L.length); L.forEach(function (b, i) { stell(im, i, b, b[1], b[3]); }); im.castShadow = !spar || !q; im.receiveShadow = !q; im.frustumCulled = false; g.add(im); return im; }); });
@@ -2343,7 +2351,7 @@ function sicht(kam, so) { var e, i, gl = !bNeu; kam.updateMatrixWorld(); bM.mult
 var FREI = null, KR = []; return (F.stadt = { ring: ring, g: g, tab: tab, neu: neu, baeume: baeume, nah: nah, tuer: tuer, loch: loch, lichten: function (f, kreis) { if (kreis) KR.push(kreis); else { FREI = f; if (!f) KR.length = 0; } P.forEach(function (L, t) { L.forEach(function (b, i) { var fort = !!(b[1] < 1 && (FREI && FREI(b[0], b[2]) || KR.some(function (c) { return Math.hypot(b[0] - c[0], b[2] - c[1]) < c[2]; }))); if (fort === !!b[5]) return; b[5] = fort; bNeu = true; }); }); }, linse: function (f) { linse = f || null; bNeu = true; }, sicht: sicht });
 }
 
-// ═══ Trümmerteile: die Platte, ihre Bruchstücke, die Brüstung, die Buchstaben ═══
+// \u2550\u2550\u2550 Trümmerteile: die Platte, ihre Bruchstücke, die Brüstung, die Buchstaben \u2550\u2550\u2550
 function truemmerNetze() {
 if (VS.bauNetz('pl_platte')) return; var U = [-1, -1, -1, -1], w = VS.wuerfel(5), i, n; function neu(st) { n = new Netz(); n.st = st; return n; } function eisen(m, b, h) { n.st = 21; for (var i = 0; i < m; i++) { var s = w() < .5 ? -1 : 1, q = w() < .5; n.schief(q ? s * b : w.von(-b, b), q ? w.von(-h, h) : s * h, w.von(-.05, .05), q ? w.von(.2, .6) : .024, q ? .024 : w.von(.2, .6), .024, w.von(-.6, .6), w.von(-.6, .6), w.von(-.4, .4), U); } }
 neu(24); n.kiste(-1.6, -1.4, -.11, 1.6, -.48, .11, U); n.kiste(-1.6, .97, -.11, 1.6, 1.4, .11, U); n.kiste(-1.6, -.48, -.11, -.875, .97, .11, U); n.kiste(.875, -.48, -.11, 1.6, .97, .11, U); n.st = 31; n.kiste(-.93, -.54, -.10, .93, -.48, .24, U); eisen(9, 1.62, 1.42); VS.bauNetzNeu('pl_platte', n.fertig());
@@ -2361,7 +2369,7 @@ for (i = 0; i < Z; i++) { if (q[3].indexOf(s.array[i]) < 0) continue; var z = f(
 }); return 0xa3873c;
 };
 
-// ═══ Was man sieht und hört, wenn das Haus kaputtgeht ═══
+// \u2550\u2550\u2550 Was man sieht und hört, wenn das Haus kaputtgeht \u2550\u2550\u2550
 function meldung(F, m) {
 var X = F.wirkung, w = X.w, a = m[0], x = m[1], y = m[2], z = m[3], nx = m[4], nz = m[5], g = X.guete, i, l, v, c, s;
 if (a === 'fenster') { X.strahl(3, x + nx * .2, y, z + nz * .2, m[6] > 2 ? 10 : 20, 1.2, 6.5, -.5, .9, 9, .012, .075, .1, .4, [.42, .47, .48], .75, nx * 4.6, nz * 4.6); if (m[6] < 3) F.klang('glas', x, z); }
@@ -2386,7 +2394,7 @@ for (i = 0; i < 4 + 9 * g; i++) X.rauchBallen(x + c * w.von(-6, 6) - s * 3, w.vo
 
 Object.assign(SB, { zimmer: zimmer, fensterArt: fensterArt, lage: lage, rostrohr: rostrohr, laternen: laternen, schutt: schutt, TUERME: TUERME }); VS.stadtTeile = stadtTeile; VS.stadtNetze = truemmerNetze; VS.stadtMeldung = meldung;      // für die Schwimmhalle nebenan
 
-// ═══ Der Ort ═══
+// \u2550\u2550\u2550 Der Ort \u2550\u2550\u2550
 VS.ORTE.geisterstadt = {
 name: 'Ciudad fantasma', zugluft: 1, feld: { x0: -54, z0: -46, b: 108, t: 76 }, kamera: { x: 0, z: 0, ab: 60, hoch: 19, fov: 40, fovH: 60, schauY: 8.4, schauZ: -8, ein: { x: 0, z: 0, ab: 66, hoch: 23, fov: 42, sy: 8.6 }, einH: { x: -27, z: -2, ab: 64, hoch: 20, fov: 60, sy: 10 } },
 vorher: function (spar) { return SB.k ? null : VS.stadtLaden(spar ? 2 : 1); }, start: 'GRAU',
@@ -2416,7 +2424,7 @@ X(k, w, 0, -8, 24, 10, L, { tot: 1 }); VS.stadtBewohner(k, .62);
 };
 })();
 ;
-/* Vollserie – Badetag, Regeln: Glasfront, Becken voll Altöl, Dachträger, Dachschrift und der auf dem Sprungturm. Nur Rechnung, keine Grafik.
+/* Vollserie \u2013 Badetag, Regeln: Glasfront, Becken voll Altöl, Dachträger, Dachschrift und der auf dem Sprungturm. Nur Rechnung, keine Grafik.
    Jeder Zustand steht als einfache Zahl am Ding, damit die Zeitlupen-Wiederholung genau dasselbe noch einmal zeigt. */
 (function () {
 'use strict';
@@ -2427,7 +2435,7 @@ var M = VS.BAD = { x0: -20, x1: 20, z0: -28, z1: -6, bx: 12.5, bz0: -22.5, bz1: 
 M.go = M.gy + M.ze * M.sh;
 var TEILE = [1, 6, 4, 24, 16, 96, 64, 384, 256], WELLE = 95;           // so schnell (Meter je Sekunde) läuft der Bruch durch die Glasfront
 
-// ── Neue Trümmerteile ──
+// \u2500\u2500 Neue Trümmerteile \u2500\u2500
 function teil(name, o) { if (VS.BNR[name] !== undefined) return; VS.BNR[name] = VS.BROCKEN.length; VS.BROCKEN.push(Object.assign({ name: name, r: .11, klang: 'fall', gew: 1, roll: 0, achse: [0, 0, 1] }, o)); }
 'CHWILE'.split('').forEach(function (z) { teil('pl_' + z, { lo: [-.61, -1.25, -.09], hi: [.61, 1.25, .09], r: .09, gew: 2, klang: 'stahl', platt: .8 }); });
 teil('sh_traeger', { lo: [-.21, -.46, -5.5], hi: [.21, .46, 5.5], r: .4, gew: 9, achse: [0, 1, 0] });
@@ -2436,7 +2444,7 @@ teil('sh_dach', { lo: [-1.2, -.07, -.8], hi: [1.2, .07, .8], r: .07, gew: 2.4, a
 teil('sh_sprosse', { lo: [-.06, -1.42, -.06], hi: [.06, 1.42, .06], r: .06, gew: 1.4, klang: 'stahl' });
 teil('sh_blech', { lo: [-1.1, -.03, -.45], hi: [1.1, .03, .45], r: .03, gew: 1.2, klang: 'blech', achse: [0, 1, 0] });
 
-// ── Höhe des Bodens: Becken 0, Umgang h, davor die Treppe ──
+// \u2500\u2500 Höhe des Bodens: Becken 0, Umgang h, davor die Treppe \u2500\u2500
 VS.badGrund = function (x, z) {
   if (z > M.z1) return z < M.tz && x > -M.tx && x < M.tx ? M.h * (M.tz - z) / (M.tz - M.z1) : 0;
   if (x < M.x0 || x > M.x1 || z < M.z0) return 0;
@@ -2468,7 +2476,7 @@ VS.badDinge = function (k) {
 };
 function heil(k) { return k.front !== undefined && !k.dinge[k.front].zu; }
 
-// ═══ Die Glasfront: Bricht eine Scheibe, bricht alles. Der Bruch läuft von der Einschlagstelle nach beiden Seiten ═══
+// \u2550\u2550\u2550 Die Glasfront: Bricht eine Scheibe, bricht alles. Der Bruch läuft von der Einschlagstelle nach beiden Seiten \u2550\u2550\u2550
 function zeitBis(d, x) { return .03 + Math.abs(x - d.tx) / WELLE; }
 VS.glasZeit = zeitBis;
 KP.glasLos = function (x, y) {
@@ -2500,7 +2508,7 @@ D.glasfront = {
   }
 };
 
-// ═══ Das Becken: Vier Fässer Altöl, dann ist es voll. Kommt Feuer dazu, brennt es in zwei Sekunden von Wand zu Wand ═══
+// \u2550\u2550\u2550 Das Becken: Vier Fässer Altöl, dann ist es voll. Kommt Feuer dazu, brennt es in zwei Sekunden von Wand zu Wand \u2550\u2550\u2550
 function jedeZelle(k, f) { for (var x = -12; x < 12.4; x++) for (var z = -22; z < -10; z++) { var c = k.zelle(x + .01, z + .5); if (c >= 0) f(c, x, z + .5); } }
 D.becken = {
   zeige: function () { },
@@ -2518,7 +2526,7 @@ D.becken = {
   }
 };
 
-// ═══ Der auf dem Sprungturm: steht da seit vierzig Jahren. Jetzt traut er sich ═══
+// \u2550\u2550\u2550 Der auf dem Sprungturm: steht da seit vierzig Jahren. Jetzt traut er sich \u2550\u2550\u2550
 KP.badSpringer = function () { var i = this.neuer(M.px, M.pz, { verh: V.fest, clip: 'steh1', b: PI, maske: 2047 }); if (i < 0) return -1; this.u.y[i] = M.py; this.u.grp[i] = 4999; this.dinge[this.becken].sp = i; return i; };
 function springt(k) {
   var d = k.dinge[k.becken], i = d.sp, u = k.u, y = M.py, h = .8, t; if (i < 0 || d.spz || !u.leben[i] || u.zu[i] !== Z.faehrt) return; if (k.stoert && k.stoert() && (d.war = (d.war || 0) + 1) < 40) { k.spaeter(.25, 'ruf', springt); return; } d.spz = 1; t = (h + Math.sqrt(h * h + 19.62 * (y - .15))) / 9.81; k.melde('springt', u.x[i], y, u.z[i], i, t);
@@ -2530,12 +2538,12 @@ function springt(k) {
   });
 }
 
-// ═══ Dachträger: bricht in der Mitte, beide Hälften klappen an den Auflagern herunter und rutschen dann wie eine Leiter ab ═══
+// \u2550\u2550\u2550 Dachträger: bricht in der Mitte, beide Hälften klappen an den Auflagern herunter und rutschen dann wie eine Leiter ab \u2550\u2550\u2550
 var KLAPP = (function () { var a = [], th = 0, om = .10, i; for (i = 0; i < 300; i++) { a.push(th); om += 1.5 * 9.81 / M.L * C(th) * .01; th += om * .01; } return a; })();
 function klappt(t) { t = klemm(t * 100, 0, 298.9); var i = t | 0; return KLAPP[i] + (KLAPP[i + 1] - KLAPP[i]) * (t - i); }
 function bisUnten(g) { var z = Math.asin((M.ty - g - .45) / M.L), i = 0; while (KLAPP[i] < z) i++; return i / 100; }
 var T1 = [bisUnten(0), bisUnten(M.h)], T2 = 1.2;
-// Lage einer Hälfte: s = −1 vorn (Auflager über der Glasfront), +1 hinten → Mitte y, z, Neigung th, Spitze sy, sz
+// Lage einer Hälfte: s = \u22121 vorn (Auflager über der Glasfront), +1 hinten \u2192 Mitte y, z, Neigung th, Spitze sy, sz
 function lage(x, t, s) {
   var o = Math.abs(x) < M.bx ? 0 : 1, g = o ? M.h : 0, ys = M.ty, za = s < 0 ? M.z1 - .1 : M.z0 + .1, th, q; if (t <= T1[o]) th = klappt(Math.max(0, t)); else { q = klemm((t - T1[o]) / T2, 0, 1); ys = VS.misch(M.ty, o ? g + .48 : s < 0 ? 2.88 : 3.74, q * q); th = Math.asin((ys - g - .45) / M.L); za += s * .2 * q; }
   return { y: ys - M.L / 2 * S(th), z: za + s * M.L / 2 * C(th), th: th, sy: ys - M.L * S(th), sz: za + s * M.L * C(th) };
@@ -2560,14 +2568,14 @@ D.traeger = {
   }
 };
 
-// ═══ Dachschrift ═══
+// \u2550\u2550\u2550 Dachschrift \u2550\u2550\u2550
 function ab(k, d) { if (d.weg) return; d.weg = 1; var w = k.w, b = k.br, n = k.brocken('pl_' + d.bu, d.x, d.y, d.z, w.von(-1, 1), w.von(-.2, 1), w.von(.7, 2.4), 1, 0, 1); b.qx[n] = b.qy[n] = 0; b.qz[n] = S(d.kipp / 2); b.qw[n] = C(d.kipp / 2); b.ox[n] = w.von(.6, 2.2); b.oy[n] = w.von(-.6, .6); b.oz[n] = w.von(-1.4, 1.4); k.melde('buchstabe', d.x, d.y, d.z); }
 D.bschrift = {
   zeige: function (d, aus) { aus(VS.BNR['pl_' + d.bu], d.x, d.y, d.z, 0, 0, S(d.kipp / 2), C(d.kipp / 2), 1, 0, 0, 0); },
   treffer: function (k, d, s, x, z, a, o) { if (s < .5 || H2(d.x - x, d.z - z, k.hy > 0 ? d.y - k.hy : 4) > o.r2 || k.w() > .7) return; ab(k, d); }
 };
 
-// ═══ Zielen: Solange das Glas steht, schlägt es dort ein. Danach fliegt alles hindurch ═══
+// \u2550\u2550\u2550 Zielen: Solange das Glas steht, schlägt es dort ein. Danach fliegt alles hindurch \u2550\u2550\u2550
 var ES = KP.einschlag, WS = KP.wandStrahl, WP = KP.wandPunkt, WM = KP.wandMitte, WK = KP.wandKlemm;
 KP.einschlag = function (art, x, z, y, nx, nz) {
   if (this.front === undefined) return ES.call(this, art, x, z, y, nx, nz); var b = this.dinge[this.becken]; if (!b.spA) { b.spA = 1; this.spaeter(5.2, 'ruf', springt); }
@@ -2585,7 +2593,7 @@ KP.wandMitte = function (auf, y) { if (this.front === undefined) return WM.call(
 KP.wandKlemm = function (r) { if (this.front === undefined) return WK.call(this, r); r.x = klemm(r.x, -19.5, 19.5); r.y = klemm(r.y, M.gy + .2, M.go - .2); return r; };
 })();
 ;
-/* Vollserie – Badetag, Bilder der Schwimmhalle: Kacheln, Beckenwand, Rückwand mit Mosaik, Fassade, Schmutz auf dem Glas, Tür, Uhr. Alles wird beim ersten Besuch gemalt. */
+/* Vollserie \u2013 Badetag, Bilder der Schwimmhalle: Kacheln, Beckenwand, Rückwand mit Mosaik, Fassade, Schmutz auf dem Glas, Tür, Uhr. Alles wird beim ersten Besuch gemalt. */
 (function () {
 'use strict';
 var VS = window.VS, SB = VS.SB, M = VS.BAD, S = Math.sin, C = Math.cos, PI = Math.PI;
@@ -2594,7 +2602,7 @@ function klecks(x, w, X, Y, r, f, a, fl) { x.fillStyle = 'rgba(' + f + ',' + a +
 function moos(x, w, X, Y, r, n) { for (var i = 0; i < n; i++) { var a = w() * 6.28, d = Math.sqrt(w()) * r; klecks(x, w, X + C(a) * d, Y + S(a) * d, w.von(2, 9), w.aus(['44,54,26', '58,66,32', '36,42,22', '74,76,40']), w.von(.35, .85)); } }
 function laub(x, w, b, h, n) { for (var i = 0; i < n; i++) { x.fillStyle = 'rgba(' + w.aus(['92,70,36', '72,54,30', '108,90,46', '56,44,28']) + ',' + w.von(.6, .95) + ')'; x.beginPath(); x.ellipse(w() * b, w() * h, w.von(2, 6), w.von(1.4, 3.4), w() * 3, 0, 7); x.fill(); } }
 
-// ═══ Umgang und Beckenboden in einem Bild (40 × 22 m, oben = Rückwand) ═══
+// \u2550\u2550\u2550 Umgang und Beckenboden in einem Bild (40 × 22 m, oben = Rückwand) \u2550\u2550\u2550
 SB.badboden = function (w) {
   var B = 40, H = 22, P = 76.8, b = B * P, h = H * P, x = SB.flaeche(b, h), r1 = VS.rausch2(31), r2 = VS.rausch2(12), i, j, k, s = .2 * P;
   function X(m) { return (m + 20) * P; } function Y(z) { return (z + 28) * P; }
@@ -2620,7 +2628,7 @@ SB.badboden = function (w) {
   laub(x, w, b, h, 1500); SB.korn(x, w, b, h, 16000, '#1f1c17', '#b0ab9c', .16); return SB.tex(x);
 };
 
-// ═══ Beckenwand, 8 m breit und kachelbar ═══
+// \u2550\u2550\u2550 Beckenwand, 8 m breit und kachelbar \u2550\u2550\u2550
 SB.badwand = function (w) {
   var b = 1024, h = 205, x = SB.flaeche(b, h), i, j, s = 25.6; x.fillStyle = '#57544a'; x.fillRect(0, 0, b, h);
   for (j = 0; j < 8; j++) for (i = 0; i < 40; i++) { if (w() < .05) continue; x.fillStyle = rgb(j < 2 ? [66, 98, 112] : [160, 196, 194], w.von(-13, 13) - j * 5); x.fillRect(i * s + 1.2, j * s + 1.2, s - 2.4, s - 2.4); }
@@ -2628,7 +2636,7 @@ SB.badwand = function (w) {
   var g = x.createLinearGradient(0, h, 0, h * .35); g.addColorStop(0, 'rgba(18,17,12,.92)'); g.addColorStop(.35, 'rgba(26,26,17,.55)'); g.addColorStop(1, 'rgba(26,26,17,0)'); x.fillStyle = g; x.fillRect(0, 0, b, h); for (i = 0; i < 30; i++) moos(x, w, w() * b, h - w() * 26, w.von(6, 26), 9); SB.korn(x, w, b, h, 2600, '#1b1914', '#aaa595', .16); return SB.tex(x, 1);
 };
 
-// ═══ Gekachelte Wand (B × H Meter, 64 Bildpunkte je Meter): unten dunkel, oben hell, abgeplatzt, mit Läufen ═══
+// \u2550\u2550\u2550 Gekachelte Wand (B × H Meter, 64 Bildpunkte je Meter): unten dunkel, oben hell, abgeplatzt, mit Läufen \u2550\u2550\u2550
 function kachelwand(w, B, H, tu) {
   var P = 64, b = B * P, h = H * P, x = SB.flaeche(b, h), i, j, s = .2 * P, nx = Math.round(B / .2), ny = Math.round(H / .2), r = VS.rausch2(77); x.fillStyle = '#6a665a'; x.fillRect(0, 0, b, h); SB.korn(x, w, b, h, 9000, '#46433a', '#8f8a7c', .3);
   for (j = 0; j < ny; j++) for (i = 0; i < nx; i++) { var u = (ny - 1 - j) * .2, n = r(i * .075, j * .075) * .7 + r(i * .23 + 9, j * .23) * .3; if (n > .69 || w() < .012) continue; x.fillStyle = rgb(u < 1.3 ? [82, 134, 130] : u < 1.5 ? [34, 50, 56] : [186, 202, 184], w.von(-9, 9) + (n - .5) * 40); x.fillRect(i * s + .7, j * s + .7, s - 1.4, s - 1.4); }
@@ -2654,7 +2662,7 @@ SB.badrueck = function (w) {
   });
 };
 
-// ═══ Fassade: oben die Dachkante (40 × 1,25 m), unten der Sockel (40 × 1,6 m) ═══
+// \u2550\u2550\u2550 Fassade: oben die Dachkante (40 × 1,25 m), unten der Sockel (40 × 1,6 m) \u2550\u2550\u2550
 SB.badaussen = function (w) {
   var b = 2048, h = 160, x = SB.flaeche(b, h), i, k; x.fillStyle = '#827d70'; x.fillRect(0, 0, b, h); for (i = 0; i < 16; i++) for (k = 0; k < 2; k++) { x.globalAlpha = w.von(.04, .24); x.fillStyle = w() < .5 ? '#4a4741' : '#b3ae9f'; x.fillRect(i * 128, k * 78, 127, k ? 82 : 78); } x.globalAlpha = 1;
   SB.wolken(x, w, b, h, 90, ['38,35,30', '56,60,46', '146,142,130'], .24, 16, 90); SB.korn(x, w, b, h, 7000, '#35322d', '#c4bfb1', .18); x.strokeStyle = 'rgba(28,26,22,.8)'; for (i = 0; i <= 16; i++) { x.lineWidth = w.von(1, 2.6); SB.zackig(x, w, i * 128, 0, i * 128, h, 1, 8); }
@@ -2662,7 +2670,7 @@ SB.badaussen = function (w) {
   for (i = 0; i < 90; i++) { moos(x, w, w() * b, h - w() * 16, w.von(6, 26), 7); if (i % 3 === 0) moos(x, w, w() * b, w() * 8, w.von(5, 16), 6); } for (i = 0; i < 40; i++) klecks(x, w, w() * b, w() * h, w.von(3, 12), w.aus(['66,62,54', '104,98,86']), .8, .7); return SB.tex(x);
 };
 
-/* ═══ Was auf dem Glas klebt (40 × 5,7 m). Rot = Schmutz, Grün = Algen, Blau = verschmiertes Blut in Kopfhöhe ═══ */
+/* \u2550\u2550\u2550 Was auf dem Glas klebt (40 × 5,7 m). Rot = Schmutz, Grün = Algen, Blau = verschmiertes Blut in Kopfhöhe \u2550\u2550\u2550 */
 SB.badglas = function (w) {
   var b = 2048, h = 292, P = 51.2, x = SB.flaeche(b, h), i, j, k, t; x.fillStyle = 'rgb(118,0,0)'; x.fillRect(0, 0, b, h); SB.wolken(x, w, b, h, 160, ['200,0,0', '40,0,0', '150,60,0'], .42, 16, 110);
   for (i = 0; i < 16; i++) for (j = 0; j < 3; j++) { var X = i * 128, Y = j * 97.3, g; g = x.createLinearGradient(0, Y + 97, 0, Y + 97 - w.von(18, 60)); g.addColorStop(0, 'rgba(236,' + (w() < .4 ? 120 : 20) + ',0,.92)'); g.addColorStop(1, 'rgba(236,0,0,0)'); x.fillStyle = g; x.fillRect(X, Y, 128, 97.3); g = x.createLinearGradient(X, 0, X + w.von(10, 26), 0); g.addColorStop(0, 'rgba(225,10,0,.8)'); g.addColorStop(1, 'rgba(225,0,0,0)'); x.fillStyle = g; x.fillRect(X, Y, 128, 97.3); g = x.createLinearGradient(X + 128, 0, X + 128 - w.von(10, 26), 0); g.addColorStop(0, 'rgba(225,10,0,.8)'); g.addColorStop(1, 'rgba(225,0,0,0)'); x.fillStyle = g; x.fillRect(X, Y, 128, 97.3);
@@ -2673,7 +2681,7 @@ SB.badglas = function (w) {
   var q = SB.tex(x); q.colorSpace = window.THREE.NoColorSpace; return q;
 };
 
-// ═══ Schild an der Eingangstür und die Uhr darüber ═══
+// \u2550\u2550\u2550 Schild an der Eingangstür und die Uhr darüber \u2550\u2550\u2550
 SB.badschild = function (w) {
   var x = SB.flaeche(512, 200), i; x.fillStyle = '#a89f86'; x.fillRect(0, 0, 512, 200); x.strokeStyle = '#3a2a1c'; x.lineWidth = 9; x.strokeRect(8, 8, 496, 184); x.fillStyle = '#231d18'; x.textAlign = 'center'; x.font = 'bold 76px "Arial Narrow", Arial, sans-serif'; x.fillText('HOY PISCINA', 256, 88); x.font = 'bold 48px "Arial Narrow", Arial, sans-serif'; x.fillText('ABIERTO 12 H', 256, 154);
   SB.wolken(x, w, 512, 200, 26, ['60,44,28', '40,36,28', '150,140,118'], .5, 16, 90); for (i = 0; i < 26; i++) SB.fahne(x, w() * 512, w() * 60, w.von(2, 12), w.von(30, 150), w() < .6 ? '84,44,20' : '30,26,20', w.von(.15, .5)); for (i = 0; i < 26; i++) klecks(x, w, w() * 512, w() * 200, w.von(2, 9), '92,52,26', .8); return SB.tex(x);
@@ -2693,13 +2701,13 @@ VS.badLaden = function (teiler) {
 };
 })();
 ;
-/* Vollserie – Badetag, der Ort: die alte Schwimmhalle am Rand der Geisterstadt. Vorn 48 Scheiben, dahinter ein trockenes Becken voller Untoter.
+/* Vollserie \u2013 Badetag, der Ort: die alte Schwimmhalle am Rand der Geisterstadt. Vorn 48 Scheiben, dahinter ein trockenes Becken voller Untoter.
    Das Glas besteht wirklich aus Scherben. Wohin jede fliegt, rechnet die Grafikkarte aus der Zeit seit dem Platzen aus, das Netz selbst bleibt unverändert. */
 (function () {
 'use strict';
 var VS = window.VS, T, S = Math.sin, C = Math.cos, PI = Math.PI, H2 = Math.hypot, klemm = VS.klemm, SB = VS.SB, I = SB.I, Netz = SB.Netz, M = VS.BAD, V = VS.VERH, Z = VS.ZUST, BETON = [.33, .315, .28];
 
-// ═══ Glas: jede Scheibe in Scherben zerlegt, die lückenlos aneinander liegen ═══
+// \u2550\u2550\u2550 Glas: jede Scheibe in Scherben zerlegt, die lückenlos aneinander liegen \u2550\u2550\u2550
 function scherbenNetz(spar) {
   var w = VS.wuerfel(88), p = [], n = [], u = [], am = [], az = [], ra = [], ix = [], i, j, k, r, sek = spar ? 6 : 9, ringe = spar ? 3 : 4;
   function dazu(P, art) {
@@ -2737,7 +2745,7 @@ function glasStoff(F, K, U) {
   m.customProgramCacheKey = function () { return 'badglas2'; }; return F.welt.an(m);
 }
 
-// ═══ Altöl im Becken: schwarzer Spiegel, erst Pfützen, dann von Wand zu Wand. uOel.x = wie voll, uBr = Feuerfront (x, z, Radius, Stärke) ═══
+// \u2550\u2550\u2550 Altöl im Becken: schwarzer Spiegel, erst Pfützen, dann von Wand zu Wand. uOel.x = wie voll, uBr = Feuerfront (x, z, Radius, Stärke) \u2550\u2550\u2550
 function oelStoff(F, U) {
   var m = new T.MeshStandardMaterial({ color: 0x050403, roughness: .06, metalness: 0, transparent: true, depthWrite: false });
   m.onBeforeCompile = function (s) {
@@ -2751,7 +2759,7 @@ function oelStoff(F, U) {
   m.customProgramCacheKey = function () { return 'badoel2'; }; F.boden.an(m, .25); return F.welt.an(m);
 }
 
-// ═══ Was beim Brechen herumliegt: Träger, Tür, Dachplatten, Blech ═══
+// \u2550\u2550\u2550 Was beim Brechen herumliegt: Träger, Tür, Dachplatten, Blech \u2550\u2550\u2550
 function hallenNetze() {
   if (VS.bauNetz('sh_traeger')) return; var U = [-1, -1, -1, -1], w = VS.wuerfel(9), n, i; function neu(st) { n = new Netz(); n.st = st; }
   neu(31); n.kiste(-.21, -.46, -5.5, .21, -.28, 5.5, U); n.kiste(-.09, -.28, -5.5, .09, .28, 5.5, U); n.kiste(-.21, .28, -5.5, .21, .46, 5.5, U); n.schief(.03, -.12, -5.56, .33, .58, .42, .3, .2, .1, U); n.schief(-.08, .22, -5.62, .26, .3, .4, -.4, .3, -.2, U); n.st = 21; for (i = 0; i < 11; i++) n.schief(w.von(-.16, .16), w.von(-.4, .4), -5.6 - w.von(.1, .4), .026, .026, w.von(.6, 1.4), w.von(-.5, .5), w.von(-.5, .5), 0, U); VS.bauNetzNeu('sh_traeger', n.fertig());
@@ -2760,7 +2768,7 @@ function hallenNetze() {
   neu(21); for (i = 0; i < 6; i++) n.schief(-.92 + i * .366, 0, 0, .19, .012, .9, 0, 0, i % 2 ? .3 : -.3, U); VS.bauNetzNeu('sh_blech', n.fertig()); neu(21); n.schief(0, -.7, .05, .09, 1.45, .10, .07, 0, .05, U); n.schief(0, .7, .05, .09, 1.45, .10, -.07, 0, -.08, U); n.schief(.3, .05, 0, .62, .08, .09, 0, .2, .1, U); VS.bauNetzNeu('sh_sprosse', n.fertig());
 }
 
-// ═══ Die Halle: einmal bauen, danach nur noch in die Szene hängen ═══
+// \u2550\u2550\u2550 Die Halle: einmal bauen, danach nur noch in die Szene hängen \u2550\u2550\u2550
 function hallenTeile(F) {
   if (F.bad) return F.bad;
   var K = SB.k, st = VS.stadtTeile(F), neu = st.neu, w = VS.wuerfel(53), spar = !!F.opt.einfach, g = new T.Group(), h = M.h, i, j, m, x, y, z, q, t, NN = function () { return new Netz(); };
@@ -2825,7 +2833,7 @@ function hallenTeile(F) {
   return (F.bad = { g: g, U: U, ring: ring, uhr: uhr, schild: schild, gitter: gi, reste: gr, boden: bo.fertig(), wand: wa.fertig(), platz: pl, oel: new T.PlaneGeometry(2 * M.bx - .02, M.bz1 - M.bz0 - .02).rotateX(-PI / 2) });
 }
 
-// ═══ Kameras für die großen Augenblicke. bild(Zeit seit dem Ereignis, o) füllt o = [Kamera x y z, Blick x y z, Winkel, Zeitlupe] ═══
+// \u2550\u2550\u2550 Kameras für die großen Augenblicke. bild(Zeit seit dem Ereignis, o) füllt o = [Kamera x y z, Blick x y z, Winkel, Zeitlupe] \u2550\u2550\u2550
 function tempo(d, vor, lang, zart, nach) { return d < -.05 ? vor : d < lang ? zart : VS.misch(zart, nach, klemm((d - lang) / .7, 0, 1)); }
 function glasRegie(x0) { var s = x0 > 0 ? -1 : 1, X = klemm(x0, -11, 11); return { x: x0, z: M.z1, vor: .34, lang: 2.1, bild: function (d, o) { var t = VS.weich(-.3, 2.1, d); o[0] = X + s * (9.6 - 3 * t); o[1] = 1.55 + .7 * t; o[2] = 8.8 - 1.6 * t; o[3] = X - s * (1.2 + 2.4 * t); o[4] = 4.4 - 1.7 * t; o[5] = M.z1; o[6] = 50; o[7] = tempo(d, .5, .42, .12, .62); } }; }
 function brandRegie(fx, fz) { var s0 = fx > 0 ? 1 : -1; function von(s) { return function (d, o) { var t = VS.weich(-.3, 2.7, d); o[0] = s * (12.2 - 2.4 * t); o[1] = 3.7 + .5 * t; o[2] = -7.5; o[3] = -s * (.5 + 3 * t); o[4] = .9; o[5] = -17.2; o[6] = 54; o[7] = tempo(d, .45, 1.5, .26, .6); }; } return { x: fx, z: fz, vor: .30, lang: 2.7, bild: von(s0), auch: [von(-s0)] }; }
@@ -2837,7 +2845,7 @@ function springRegie(F, i, T0) {
   } };
 }
 
-// ═══ Was man sieht und hört ═══
+// \u2550\u2550\u2550 Was man sieht und hört \u2550\u2550\u2550
 function meldung(F, h, m) {
   var X = F.wirkung, w = X.w, a = m[0], x = m[1], y = m[2], z = m[3], g = X.guete, i, l, k = F.kern, R;
   if (a === 'glasfront') { X.ruck(x, M.z1, .9, 1.2); F.welle(x, M.z1, 1.3); F.klang('glasfront', x, M.z1); if (F.beiGross) F.beiGross('glasfront', x, M.z1); R = glasRegie(x); F.festMerken('glasfront', R); F.regieFest(R, 0); }
@@ -2853,7 +2861,7 @@ function meldung(F, h, m) {
   else VS.stadtMeldung(F, m);
 }
 
-// ═══ Der Ort ═══
+// \u2550\u2550\u2550 Der Ort \u2550\u2550\u2550
 VS.ORTE.hallenbad = {
   name: 'Piscina cubierta', zugluft: 1, nahMax: 2, festMax: 5, start: 'GRAU', feld: { x0: -54, z0: -46, b: 108, t: 76 }, kamera: { x: 0, z: 2, ab: 39, hoch: 21, fov: 42, fovH: 60, schauY: 5.4, schauZ: -11, dreh: .21, folge: [.42, .20], ein: { ab: 60, hoch: 27, sy: 7, dreh: .10 } },
   vorher: function (spar) { return SB.k && SB.k.badboden ? null : VS.badLaden(spar ? 2 : 1); }, stimmung: Object.assign({}, VS.ORTE.geisterstadt.stimmung, { umgebung: 1.12, fuell: { farbe: 0xc2ccd2, kraft: 1.05, richtung: [.45, .55, .80] } }), boden: function (x, z) { return VS.imBecken(x, z, 0) || VS.badGrund(x, z) > 1 ? { hart: 1, erde: [.17, .165, .145] } : { hart: 1, erde: [.10, .096, .086] }; },
@@ -2896,7 +2904,7 @@ VS.ORTE.hallenbad = {
 };
 })();
 ;
-/* Vollserie – Statik, Regeln: drei schiefe Hochhäuser in einer Reihe. Bricht rechts unten der Fuß weg, kippt eins ins andere. Nur Rechnung, keine Grafik.
+/* Vollserie \u2013 Statik, Regeln: drei schiefe Hochhäuser in einer Reihe. Bricht rechts unten der Fuß weg, kippt eins ins andere. Nur Rechnung, keine Grafik.
 Jedes Haus ist eine Kette aus zwölf Stockwerken: steif, solange die Fugen halten, danach knickt es ein. Gerechnet wird in der Ebene der Reihe
 (u = entlang der Reihe, y = hoch), in festen Schritten von 1/90 Sekunde. So sieht jede Zeitlupe und jede Wiederholung genau gleich aus.
 Alle Felder am Ding werden beim Ändern neu angelegt, nie überschrieben: Der Schnappschuss für die Wiederholung merkt sich nur den Verweis. */
@@ -2914,7 +2922,7 @@ function zufall(t, j) { var h = S(t * 78.233 + j * 12.9898 + 3.1) * 43758.5453; 
 VS.turmOrt = ort; VS.turmLok = lok;
 var FR = { x: M.x + M.ht * sw, z: M.z + M.ht * cw, w: M.w, oben: 0 };                    // Vorderkante der Reihe, für alle, die herausfallen
 
-// ═══ Der Sturz. o = {p, q: Knoten jetzt und vorher (u, y), a: je Stockwerk [Dicke, Brüche, liegt, Fuge gebrochen], h: Höhe des Schutts, ph: 0 steht 1 wankt 2 kippt 3 liegt, tt, los, an} ═══
+// \u2550\u2550\u2550 Der Sturz. o = {p, q: Knoten jetzt und vorher (u, y), a: je Stockwerk [Dicke, Brüche, liegt, Fuge gebrochen], h: Höhe des Schutts, ph: 0 steht 1 wankt 2 kippt 3 liegt, tt, los, an} \u2550\u2550\u2550
 function zustand() {
   var o = { p: new Float32Array(3 * KN * 2), q: null, a: new Float32Array(3 * N * 4), h: new Float32Array(3 * HZ), ph: [0, 0, 0], tt: [0, 0, 0], los: [0, 0, 0], an: [0, 0, 0] }, t, k, i, s;
   for (t = 0; t < 3; t++) { for (k = 0; k < KN; k++) { s = M.so + k * M.sh; i = (t * KN + k) * 2; o.p[i] = M.U[t] + s * S(M.LE[t]); o.p[i + 1] = s * C(M.LE[t]); } for (k = 0; k < N; k++) o.a[(t * N + k) * 4] = 1; } o.q = o.p.slice(); return o;
@@ -2965,12 +2973,12 @@ function rechne(o, sag) {
   var p = o.p, q = o.q, t, k, i, it, x, y; for (t = 0; t < 3; t++) if (o.ph[t] === 2) { o.tt[t] += DT; for (k = 0; k < KN; k++) { i = (t * KN + k) * 2; x = p[i]; y = p[i + 1]; VY[t * KN + k] = (y - q[i + 1]) / DT; p[i] += klemm((x - q[i]) * .9993, -.33, .33); p[i + 1] += klemm((y - q[i + 1]) * .9993, -.36, .05) - G * DT * DT; q[i] = x; q[i + 1] = y; } }
   KON.fill(0); for (it = 0; it < 6; it++) for (t = 2; t >= 0; t--) if (o.ph[t] === 2) { if (t < 2) nachbar(o, t, sag); stab(o, t); knick(o, t); boden(o, t); } for (t = 0; t < 3; t++) if (o.ph[t] === 2) folgen(o, t, sag);
 }
-// Wann passiert was, wenn Haus t jetzt kippt? Einmal vorausgerechnet, damit die Kamera pünktlich steht. → {anprall0, anprall1, auf0 … auf2 (Mitte schlägt auf), ende}
+// Wann passiert was, wenn Haus t jetzt kippt? Einmal vorausgerechnet, damit die Kamera pünktlich steht. \u2192 {anprall0, anprall1, auf0 \u2026 auf2 (Mitte schlägt auf), ende}
 var ZEIT = {};
 function vorher(o, t) { var frei = o.ph.every(function (p) { return p < 2; }), n, z = {}, m = frei && ZEIT[t]; if (m) return m; o = kopie(Object.assign({}, o)); anstoss(o, t, .09); for (n = 1; n < 1500 && o.ph.indexOf(2) >= 0; n++) rechne(o, function (art, h, j) { var s = art === 'auf' ? j === 7 ? 'auf' + h : '' : art === 'anprall' ? 'anprall' + h : ''; if (s && z[s] === undefined) z[s] = n * DT; }); z.ende = n * DT; if (frei) ZEIT[t] = z; return z; }
 VS.TURMSTURZ = { zustand: zustand, anstoss: anstoss, rechne: rechne, vorher: vorher, DT: DT, KN: KN };
 
-// ═══ Im Spiel ═══
+// \u2550\u2550\u2550 Im Spiel \u2550\u2550\u2550
 function neu(d, n) { return (d[n] = d[n].slice()); }
 VS.turmDinge = function (k) {
   var d = Object.assign({ art: 'hochhaus', bau: 'hochhaus', x: M.x, z: M.z, w: M.w, r: 60, hoehe: 1, licht: 0, ak: 0, biT: 0, opf: 0, gef: 0 }, zustand()), r = VS.rausch2(31), t, j, i, c, w = VS.wuerfel(17); d.st = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]; d.pf = [0, 0, 0, 0, 0, 0]; d.fe = [0, 0, 0, 0, 0, 0]; d.sch = [0, 0, 0]; d.wa = [0, 0, 0]; d.inh = [8, 8, 9]; d.rs = new Float32Array(3 * 6 * 4); d.rn = [0, 0, 0]; d.wt = [0, 0, 0];
@@ -3033,7 +3041,7 @@ VS.turmInnen = function (k) { var d = k.hochhaus !== undefined && k.dinge[k.hoch
 VS.turmKippt = function (k) { var d = k.hochhaus !== undefined && k.dinge[k.hochhaus], t; if (d) for (t = 0; t < 3; t++) if (d.ph[t] === 1 && d.tt[t] > .35 || d.ph[t] === 2 && !d.a[(t * N + 9) * 4 + 2] && d.tt[t] < 7) return true; return false; };
 VS.turmStuerzt = function (k) { var d = k.hochhaus !== undefined && k.dinge[k.hochhaus]; return !!d && (d.ph.indexOf(1) >= 0 || d.ph.indexOf(2) >= 0 || d.biT > 0); };
 
-// ═══ Zielen auf die stehenden Häuser ═══
+// \u2550\u2550\u2550 Zielen auf die stehenden Häuser \u2550\u2550\u2550
 var WS = KP.wandStrahl, WP = KP.wandPunkt, WM = KP.wandMitte, WK = KP.wandKlemm, AW = KP.auswaerts, FL = KP.wandFleck;
 KP.wandStrahl = function (o, r) {
   var best = WS.call(this, o, r), d = this.hochhaus !== undefined && this.dinge[this.hochhaus], t; if (!d) return best; for (t = 0; t < 3; t++) {
@@ -3045,20 +3053,20 @@ KP.wandStrahl = function (o, r) {
 KP.wandPunkt = function (x, z) {
   var d = this.hochhaus !== undefined && this.dinge[this.hochhaus], L, t, l, s1, s2, P; if (!d) return WP.call(this, x, z); L = lok(x, z); for (t = 0; t < 3; t++) { l = L[0] - M.U[t]; if (!steht(d, t) || Math.abs(l) > HB || Math.abs(L[1]) > M.ht) continue; s1 = (L[1] - M.ht) / AV; s2 = (l + HB) / AU; if (s1 <= s2) { P = ort(L[0] - AU * s1, .7984 * s1, M.ht); return { x: P[0], y: Math.max(.3, P[1]), z: P[2], nx: sw, nz: cw }; } P = ort(M.U[t] - HB, .7984 * s2, L[1] - AV * s2); return { x: P[0], y: Math.max(.3, P[1]), z: P[2], nx: -cw, nz: sw }; } return null;
 };
-// auf = Haus 0–2, y = Höhe. Unten zielt es auf die zwei rechten Pfeiler
+// auf = Haus 0\u20132, y = Höhe. Unten zielt es auf die zwei rechten Pfeiler
 KP.wandMitte = function (auf, y) { var d = this.hochhaus !== undefined && this.dinge[this.hochhaus], P; if (!d) return WM.call(this, auf, y); if (!steht(d, auf)) { P = this.dichteste(4.2); return P[2] > 0 ? [P[0], P[1]] : [ort(M.U[auf] + 20, 0, 9)[0], ort(M.U[auf] + 20, 0, 9)[2]]; } P = ort(M.U[auf] + (y < 5 ? 3.6 : 0) + y * S(M.LE[auf]), y, M.ht); return [P[0], P[2], { x: P[0], y: y, z: P[2], nx: sw, nz: cw }]; };
 KP.wandKlemm = function (r) { var d = this.hochhaus !== undefined && this.dinge[this.hochhaus], L, t, l, P; if (!d) return WK.call(this, r); L = lok(r.x, r.z); t = turmVon(L[0]); if (!steht(d, t)) { r.y = 0; r.nx = r.nz = 0; return r; } l = klemm(L[0] - M.U[t] - r.y * S(M.LE[t]), -HB + .1, HB - .1); r.y = klemm(r.y, .3, M.H - .6); P = ort(M.U[t] + l + r.y * S(M.LE[t]), 0, klemm(L[1], -M.ht, M.ht)); r.x = P[0]; r.z = P[2]; return r; };
 KP.auswaerts = function (i) { var d = this.dinge[this.u.grp[i] - 100], t; if (!d || d.art !== 'hochhaus') return AW.call(this, i); t = this.w.von(-.45, .45); return [sw + cw * t, cw - sw * t]; };
 KP.wandFleck = function (x, y, z, r) { if (this.hochhaus === undefined) FL.call(this, x, y, z, r); };
 })();
 ;
-/* Vollserie – Statik, der Ort: drei schiefe Hochhäuser, davor eine Straße voller Untoter. Das erste fällt ins zweite, das zweite ins dritte, das dritte quer über die Kreuzung.
+/* Vollserie \u2013 Statik, der Ort: drei schiefe Hochhäuser, davor eine Straße voller Untoter. Das erste fällt ins zweite, das zweite ins dritte, das dritte quer über die Kreuzung.
 Die Häuser stehen als ein festes Netz in der Grafikkarte. Wo jedes Stockwerk gerade ist, wie schief und wie zerbröselt, liest sie aus einer kleinen Tabelle. */
 (function () {
 'use strict';
 var VS = window.VS, T, S = Math.sin, C = Math.cos, PI = Math.PI, H2 = Math.hypot, klemm = VS.klemm, SB = VS.SB, I = SB.I, Netz = SB.Netz, M = VS.HOCHHAUS, ST = VS.TURMSTURZ, KN = ST.KN, N0 = M.n, ort = VS.turmOrt, BETON = [.33, .315, .28];
 
-// ═══ Bilder: Vorderseite und Giebel, passend zum Fensterraster ═══
+// \u2550\u2550\u2550 Bilder: Vorderseite und Giebel, passend zum Fensterraster \u2550\u2550\u2550
 var P0 = null;
 VS.turmLaden = function (teiler) {
   if (P0) return P0; P0 = VS.stadtLaden(teiler).then(function (K) {
@@ -3067,7 +3075,7 @@ VS.turmLaden = function (teiler) {
   }); P0.catch(function () { P0 = null; }); return P0;
 };
 
-// ═══ Tabelle: vier Zeilen je Haus. 0: Stockwerk (u, y, sin, cos), 1: (Dicke, Brüche, liegt, Wackeln), 2: Fassade (Platte weg, Fenster kaputt) × 2, 3: Ruß 0–5, Pfeiler 8, Fuß 9 ═══
+// \u2550\u2550\u2550 Tabelle: vier Zeilen je Haus. 0: Stockwerk (u, y, sin, cos), 1: (Dicke, Brüche, liegt, Wackeln), 2: Fassade (Platte weg, Fenster kaputt) × 2, 3: Ruß 0\u20135, Pfeiler 8, Fuß 9 \u2550\u2550\u2550
 function Tabelle() { this.f = new Float32Array(32 * 12 * 4); this.tex = new T.DataTexture(this.f, 32, 12, T.RGBAFormat, T.FloatType); this.tex.minFilter = this.tex.magFilter = T.NearestFilter; this.tex.generateMipmaps = false; this.tex.needsUpdate = true; this.merk = []; }
 Tabelle.prototype.lesen = function (d) {
   var m = this.merk, n = [d.p, d.a, d.pf, d.fe, d.rs, d.st, d.wa, d.ak], f = this.f, t, j, i, o, x, gl; if (n.every(function (q, i) { return q === m[i]; })) return false; this.merk = n; gl = klemm(d.ak / ST.DT, 0, 1);
@@ -3079,7 +3087,7 @@ Tabelle.prototype.lesen = function (d) {
   } this.tex.needsUpdate = true; return true;
 };
 
-// ═══ Stoff. aPl = (Feld der Fassade, Weise, Haus · 16 + Stockwerk, Stück). Weisen: 0 immer, 1 Platte hängt, 2 Zimmer dahinter, 3 Fenster, 4 Pfeiler, 5 Stumpf, 7 Schutt ═══
+// \u2550\u2550\u2550 Stoff. aPl = (Feld der Fassade, Weise, Haus · 16 + Stockwerk, Stück). Weisen: 0 immer, 1 Platte hängt, 2 Zimmer dahinter, 3 Fenster, 4 Pfeiler, 5 Stumpf, 7 Schutt \u2550\u2550\u2550
 var KOPF_V = ['attribute vec4 aPl; attribute vec2 aLoch; uniform highp sampler2D uTurm; uniform vec4 uReihe; uniform float uTuZ; varying vec3 vTuO; flat varying float vTuT; varying float vTuK;',
   'float tuH(float n) { return fract(sin(n * 12.9898) * 43758.5453); }',
   'mat3 tuRot(vec3 a) { vec3 s = sin(a), c = cos(a); return mat3(c.y * c.z, c.y * s.z, -s.y, s.x * s.y * c.z - c.x * s.z, s.x * s.y * s.z + c.x * c.z, s.x * c.y, c.x * s.y * c.z + s.x * s.z, c.x * s.y * s.z - s.x * c.z, c.x * c.y); }',
@@ -3098,7 +3106,7 @@ var KOPF_V = ['attribute vec4 aPl; attribute vec2 aLoch; uniform highp sampler2D
 var KOPF_F = 'uniform highp sampler2D uTurm; varying vec3 vTuO; flat varying float vTuT; varying float vTuK;\n';
 var RUSS = '#include <map_fragment>\n{ float ru = 0., n = sin(vTuO.y * 3.1 + vTuO.x * 1.3) * sin(vTuO.x * 2.7 - vTuO.z * 1.9 + vTuO.y); int t = int(vTuT + .5); for (int i = 0; i < 6; i++) { vec4 s = texelFetch(uTurm, ivec2(i, t * 4 + 3), 0); if (s.w < .01) continue; float d = distance(vTuO, s.xyz) / s.w; if (d < 1.5) ru = max(ru, 1. - smoothstep(.28, 1.15, d + .17 * n + .08 * sin(vTuO.y * 11. + vTuO.x * 7.))); } diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.011, .0105, .010), ru * .93); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.235, .225, .20) * (.8 + .35 * n), clamp(vTuK, 0., 1.) * .46); }';
 
-// ═══ Ein Hochhaus: vorn vier Achsen mit Balkonen, an den Seiten drei, drinnen Zimmer, unten Pfeiler ═══
+// \u2550\u2550\u2550 Ein Hochhaus: vorn vier Achsen mit Balkonen, an den Seiten drei, drinnen Zimmer, unten Pfeiler \u2550\u2550\u2550
 function turmBauen(t, N, w, spar) {
   var i, j, k, s, y0, y1, x0, x1, B = M.B, H = M.H, W = N.W, G = N.G, Fe = N.F, In = N.I, Zi = N.Z, RT = .30, Bv = SB.lage(-M.hb, M.ht, 0), Bs = [SB.lage(M.hb, M.ht, PI / 2), SB.lage(-M.hb, -M.ht, -PI / 2)], Bh = SB.lage(M.hb, -M.ht, PI); [W, G, Fe, In, Zi].forEach(function (n) { n.loch = [0, 0]; });
   function uv(a, b, c, d) { return t === 1 ? [1 - a / B, b / H, 1 - c / B, d / H] : [a / B, b / H, c / B, d / H]; }
@@ -3127,7 +3135,7 @@ function turmBauen(t, N, w, spar) {
   In.pl = [-1, 0, j, 0]; In.kiste(-2.3, 0, -3.4, 2.3, 3.6, 1.6, I(6)); In.kiste(-6.4, 0, -4.7, -5.9, 3.6, 0, I(6)); Fe.B = null; Fe.pl = [-1, 0, j, 0]; Fe.loch = [0, 0]; Fe.eck([-1.6, .05, 1.64], [.2, .05, 1.64], [.2, 2.6, 1.64], [-1.6, 2.6, 1.64], SB.feld(w.ganz(13), 8, 4)); [W, G, Fe, In, Zi].forEach(function (n) { n.pl = n.B = null; });
 }
 
-// ═══ Alles einmal bauen, danach nur noch in die Szene hängen ═══
+// \u2550\u2550\u2550 Alles einmal bauen, danach nur noch in die Szene hängen \u2550\u2550\u2550
 function teile(F) {
   if (F.turm) return F.turm; T = window.THREE; var K = SB.k, st = VS.stadtTeile(F), neu = st.neu, w = VS.wuerfel(59), spar = !!F.opt.einfach, g = new T.Group(), tab = new Tabelle(), NN = function () { return new Netz(); }, i, t, x, z, e, H, B, X, U = { uTurm: { value: tab.tex }, uReihe: { value: new T.Vector4(M.x, M.z, C(M.w), S(M.w)) }, uTuZ: F.welt.u.vwZeit };
   function einbau(s) { s.uniforms.uTurm = U.uTurm; s.uniforms.uReihe = U.uReihe; s.uniforms.uTuZ = U.uTuZ; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + KOPF_V).replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\n{ int z = int(aPl.z + .5); vMapUv += aLoch * step(.5, max(tuFeld().g, step(.15, texelFetch(uTurm, ivec2(z % 16, z / 16 * 4 + 1), 0).g))); }\n#endif\n').replace('#include <begin_vertex>', 'vec3 transformed; { mat3 tuD; tuLage(position, transformed, tuD); vTuO = position; vTuT = floor(aPl.z / 16. + .01); }'); }
@@ -3151,7 +3159,7 @@ function teile(F) {
   return (F.turm = { g: g, tab: tab, ring: ring, nah: nah });
 }
 
-// ═══ Kameras für die großen Augenblicke ═══
+// \u2550\u2550\u2550 Kameras für die großen Augenblicke \u2550\u2550\u2550
 function blick(o, a, b, fov, t) { o[0] = a[0]; o[1] = a[1]; o[2] = a[2]; o[3] = b[0]; o[4] = b[1]; o[5] = b[2]; o[6] = fov; o[7] = t; }
 function lauf(d, a, b, vor, zart, nach) { return d < a ? vor : d < b ? VS.misch(zart, vor, klemm((a + .12 - d) / .12, 0, 1)) : VS.misch(zart, nach, klemm((d - b) / .5, 0, 1)); }
 // Haus t kippt gegen das nächste: von unten, beide im Bild, beim Anprall ganz nah heran
@@ -3159,7 +3167,7 @@ function kippRegie(t) { var U = M.U[t]; return { x: ort(U + 14, 0, 0)[0], z: ort
 // Das letzte fällt quer über die Straße, genau auf uns zu. Wir stehen mitten zwischen denen, die gerade hochschauen
 function strassenRegie(t) { var U = M.U[t]; return { x: ort(U + 24, 0, 0)[0], z: ort(U + 24, 0, 0)[2], vor: 2.35, lang: 1.8, bild: function (d, o) { var a = VS.weich(-2.3, 0, d), n = VS.weich(-.9, .1, d); blick(o, ort(U + 46.8 + 1.6 * a, 1.72, 8.2 + 1.4 * a), ort(U + VS.misch(9, 25, n), VS.misch(20, 5.5, VS.weich(-1.7, .05, d)), 0), VS.misch(64, 58, a), lauf(d, -.30, .12, .62, .16, .55)); } }; }
 
-// ═══ Was man sieht und hört ═══
+// \u2550\u2550\u2550 Was man sieht und hört \u2550\u2550\u2550
 function meldung(F, h, m) {
   var X = F.wirkung, w = X.w, a = m[0], x = m[1], y = m[2], z = m[3], g = X.guete, i, l, v, q, P, cw = C(M.w), sw = S(M.w), k = F.kern;
   if (a === 'pfeiler') { z = y; X.ruck(x, z, .5, .6); F.klang('platteauf', x, z, 12); X.staub(x, z, 2.2, .9, { f: BETON }); X.strahl(1, x, 1.8, z, 26, 2, 10, -.1, .9, 6, .04, .16, .1, .3, BETON, 1, sw * 4, cw * 4); if (F.beiGross) F.beiGross('pfeiler', x, z); }
@@ -3182,7 +3190,7 @@ function meldung(F, h, m) {
   else VS.stadtMeldung(F, m);
 }
 
-// ═══ Der Ort ═══
+// \u2550\u2550\u2550 Der Ort \u2550\u2550\u2550
 var G0 = VS.ORTE.geisterstadt.stimmung;
 VS.ORTE.hochhaus = {
   name: 'Torres', zugluft: 1, nahMax: 2, festMax: 4, start: 'GRAU', feld: { x0: -54, z0: -46, b: 108, t: 76 }, kamera: { x: 1, z: -2, ab: 63, hoch: 23, fov: 43.5, fovH: 62, schauY: 15, schauZ: -9, dreh: .06, folge: [.62, .16], ein: { ab: 78, hoch: 28, sy: 17 } },
@@ -3213,10 +3221,10 @@ VS.ORTE.hochhaus = {
 };
 })();
 ;
-/* Vollserie – der Hausmeister (Endgegner), Teil 1: Regeln und Haltung. Reine Rechnung, kein Bild, kein Ton.
-   Er wacht vom ersten Einschlag auf, folgt dem Krach und fegt mit der ausgerissenen Laterne alles weg, was ihm im Weg steht – auch die eigenen Leute.
+/* Vollserie \u2013 der Hausmeister (Endgegner), Teil 1: Regeln und Haltung. Reine Rechnung, kein Bild, kein Ton.
+   Er wacht vom ersten Einschlag auf, folgt dem Krach und fegt mit der ausgerissenen Laterne alles weg, was ihm im Weg steht \u2013 auch die eigenen Leute.
    Alles, was sich ändert, steht flach am Ding (d). So lässt sich jeder Moment für die Wiederholung zurückspulen; die Haltung wird immer nur aus d gerechnet.
-   Achsen der Figur: x = vorn, y = oben, z = rechts. d.b = Blickrichtung: vorn = (cos b, −sin b). d.al = Winkel der Laterne zum Betonklumpen: 0 = vorn, 90° = rechts, 180° = hinten. */
+   Achsen der Figur: x = vorn, y = oben, z = rechts. d.b = Blickrichtung: vorn = (cos b, \u2212sin b). d.al = Winkel der Laterne zum Betonklumpen: 0 = vorn, 90° = rechts, 180° = hinten. */
 (function () {
   'use strict';
   var W = typeof window !== 'undefined' ? window : globalThis, VS = W.VS, D = VS.DING, KP = VS.Kern.prototype, Z = VS.ZUST, V = VS.VERH, Q = VS.Q, S = Math.sin, C = Math.cos, H2 = Math.hypot, PI = Math.PI, TAU = PI * 2, G1 = PI / 180, klemm = VS.klemm, misch = VS.misch, weich = VS.weich, I = VS.KNR;
@@ -3233,9 +3241,9 @@ VS.ORTE.hochhaus = {
   function neu(d, st) { d.va = d.st; d.vt = d.t; d.ue = 1; d.uel = BLEND[st]; d.st = st; d.t = 0; }
   function boss(k) { return k.boss >= 0 ? k.dinge[k.boss] : null; }
   VS.hausmeister = boss;
-  VS.dingLok = VS.dingLok || function (d, x, z) { var c = C(d.w), s = S(d.w), a = x - d.x, b = z - d.z; return [a * c - b * s, a * s + b * c]; };      // → [entlang der Front, davor (+) oder drinnen (−)]
+  VS.dingLok = VS.dingLok || function (d, x, z) { var c = C(d.w), s = S(d.w), a = x - d.x, b = z - d.z; return [a * c - b * s, a * s + b * c]; };      // \u2192 [entlang der Front, davor (+) oder drinnen (\u2212)]
 
-  // ═══ Haltung ═══
+  // \u2550\u2550\u2550 Haltung \u2550\u2550\u2550
   function gehen(p, d) {
     var u = d.ph, a = TAU * u, m = d.gw, br = d.at, hi = d.knie ? 1 : 0, sw = C(a - TAU * .33) * m, si = S(a) * m, sl = d.sl * m;
     p.wurzel(0, -.030 - (.016 * C(2 * a) + .020 * hi * Math.max(0, S(a - 2.2))) * m, -.045 * sw + .010 * S(br * .5) * (1 - m), -4, 3.2 * sw + hi * 3.5 * si, 7 * si);
@@ -3298,7 +3306,7 @@ VS.ORTE.hochhaus = {
     var h = VS.hausHaltung(d), b = I.brust, q = Q.qm(h.q, h.p.G[b]), P = knochenOrt(d, 'brust', [.66, .475, -.292]), r = Q.qv(q, [1, -.05, -.05]), s = Math.floor(d.a * 13), z = Math.abs(S(s * 12.9898) * 43758.5453) % 1, an = z < (d.leben < 56 ? .16 : .05) ? .22 : .86 + .14 * z; if (d.frostT > 0) an *= .55; if (d.st === ST.stirbt) an *= z < .45 ? .12 : 1; if (d.st === ST.liegt) an *= z < .6 ? .05 : Math.max(0, .5 - d.t * .16); return [P, r, an];
   };
 
-  // ═══ Was abgeht ═══
+  // \u2550\u2550\u2550 Was abgeht \u2550\u2550\u2550
   // Ein Körperteil fliegt: gleiche Rechnung wie bei allen anderen, nur mit seiner eigenen Figur (Sorte 11)
   function stueck(k, d, maske, knochen, vx, vy, vz) {
     var f = k.f, j = k.fz, w = k.w, h = VS.hausHaltung(d), P = knochenOrt(d, knochen), q = Q.qm(h.q, h.p.G[I[knochen]]); k.fz = (j + 1) % k.fmax; k.fn = Math.max(k.fn, j + 1);
@@ -3324,7 +3332,7 @@ VS.ORTE.hochhaus = {
     d.nx = C(w0); d.nz = -S(w0); d.fb = w0; d.leben = 0; neu(d, ST.stirbt); d.feuer = Math.min(d.feuer, 1.5); d.frostT = 0; d.sp = 0; var h = vorn(d, w0 - d.b + PI); d.maske &= ~1; stueck(k, d, 1, 'kopf', h[0] * 3.2 + k.w.von(-1.5, 1.5), 9.6, h[1] * 3.2 + k.w.von(-1.5, 1.5)); k.melde('hmtod', d.x, d.z, d.nx, d.nz, best);
   }
 
-  // ═══ Hören, was knallt ═══
+  // \u2550\u2550\u2550 Hören, was knallt \u2550\u2550\u2550
   var altKrach = KP.krach; KP.krach = function (x, z, r, dauer) { altKrach.call(this, x, z, r, dauer); var d = boss(this); if (!d || d.st >= ST.stirbt) return; if (d.st === ST.drin) { if (!d.weckt) { d.weckt = 1.15; d.zx = x; d.zz = z; } return; } d.zx = x; d.zz = z; d.pl = 2 + this.wz; d.still = 0; };
   var altEin = KP.einschlag; KP.einschlag = function (art, x, z, y, nx, nz) {
     var r = altEin.call(this, art, x, z, y, nx, nz), d = boss(this); if (!d || d.st < ST.geht || d.st >= ST.stirbt) return r; var q = H2(x - d.x, z - d.z), m = VS.MUNI[art], g = this.werte[art] || 1; if (y > 4) return r;
@@ -3422,13 +3430,13 @@ VS.ORTE.hochhaus = {
   }
 })();
 ;
-/* Vollserie – der Hausmeister (Endgegner), Teil 2: Aussehen, Auftritt, Kameras, Wirkung. Die Regeln stehen in vs-haus-ding.js.
+/* Vollserie \u2013 der Hausmeister (Endgegner), Teil 2: Aussehen, Auftritt, Kameras, Wirkung. Die Regeln stehen in vs-haus-ding.js.
    Körper: eine eigene, gestreckte Figur über denselben Stoff wie die Horde, die Haltung wird jedes Bild gerechnet. Ausrüstung: einzelne Teile am Knochen. */
 (function () {
   'use strict';
   var VS = window.VS, HM = VS.HAUS, D = VS.DING, Q = VS.Q, I = VS.KNR, SB = VS.SB, S = Math.sin, C = Math.cos, H2 = Math.hypot, PI = Math.PI, TAU = PI * 2, G1 = PI / 180, GR = HM.GR, ST = HM.ST, klemm = VS.klemm, misch = VS.misch, weich = VS.weich, T, BETON = [.33, .315, .28];
 
-  // ═══ Laden ═══
+  // \u2550\u2550\u2550 Laden \u2550\u2550\u2550
   VS.hausLaden = function () {
     if (HM.bereit) return HM.bereit; T = window.THREE;
     return HM.bereit = VS.paket('haus').then(function (p) {
@@ -3443,7 +3451,7 @@ VS.ORTE.hochhaus = {
       HM.teile = {}; Object.keys(k.teile).forEach(function (nm) { teilBauen(p, nm, k.teile[nm]); }); return HM;
     });
   };
-  // Volle und sparsame Fassung in einem Netz. Umgebungsschatten und Kanten stehen je Punkt in uv (x = −2 − Licht, y = Kante um .5)
+  // Volle und sparsame Fassung in einem Netz. Umgebungsschatten und Kanten stehen je Punkt in uv (x = \u22122 \u2212 Licht, y = Kante um .5)
   var ACHSE = { hm_latz: [1, 0, 0], hm_bauch: [1, 0, 0], hm_rockl: [1, 0, 0], hm_rockr: [1, 0, 0], hm_schulterl: [0, 1, 0], hm_schulterr: [0, 1, 0], hm_blei1: [0, 1, 0], hm_blei2: [0, 1, 0], hm_blei3: [0, 1, 0] };
   function teilBauen(p, name, d) {
     var a = VS.netz(p, d.v, true), b = VS.netz(p, d.m, true), na = a.attributes.position.count, nb = b.attributes.position.count, n = na + nb, P = new Float32Array(n * 3), N = new Int8Array(n * 3), U = new Float32Array(n * 2), Sf = new Float32Array(n), ia = a.index.array, ib = b.index.array, ix = new Uint16Array(ia.length + ib.length), i, m = [0, 1, 2].map(function (j) { return (d.lo[j] + d.hi[j]) / 2; }), g = new T.BufferGeometry();
@@ -3455,7 +3463,7 @@ VS.ORTE.hochhaus = {
     HM.teile[name] = { nr: VS.BNR[name], b: d.b, o: d.o, m: m };
   }
 
-  // ═══ Zeichnen ═══
+  // \u2550\u2550\u2550 Zeichnen \u2550\u2550\u2550
   function plus(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
   function mal(a, k) { return [a[0] * k, a[1] * k, a[2] * k]; }
   function norm(a) { var l = H2(a[0], a[1], a[2]) || 1e-9; return [a[0] / l, a[1] / l, a[2] / l]; }
@@ -3483,7 +3491,7 @@ VS.ORTE.hochhaus = {
     h = VS.hausHaltung(d); h.p.schreiben(H.pd, n); H.tp.needsUpdate = true; H.dazu(11, h.b[0], h.b[1], h.b[2], GR, h.q[0], h.q[1], h.q[2], h.q[3], z, z, 0, 0, d.maske, 6, F.blutAn ? d.blut : 0, d.russ > 0 ? 2 + Math.min(.8, d.russ) : 0, d.frost, d.kf1, d.kf2, d.kf3, d.kf4);
   };
 
-  // ═══ Kameras ═══
+  // \u2550\u2550\u2550 Kameras \u2550\u2550\u2550
   function blick(o, P, Z, fov, zf) { o[0] = P[0]; o[1] = P[1]; o[2] = P[2]; o[3] = Z[0]; o[4] = Z[1]; o[5] = Z[2]; o[6] = fov; o[7] = zf; }
   function richt(b, a) { var c = C(a), s = S(a); return [C(b) * c + S(b) * s, -S(b) * c + C(b) * s]; }
   // Auftritt: Scheiben platzen, er kommt die Stufen herunter, genau auf uns zu
@@ -3501,7 +3509,7 @@ VS.ORTE.hochhaus = {
   // Er steht noch: langsam auf uns zu, die Lampe genau ins Bild
   function letzterBlick(d) { var x = d.x, z = d.z, b = d.b, r = richt(b, -10 * G1), v = richt(b, 0); function von(a, ab) { var r = richt(b, a * G1); return function (t, o) { var n = weich(-.2, 3.9, t); blick(o, [x + r[0] * ab, misch(1.5, 1.75, n), z + r[1] * ab], [d.x + v[0] * .4, misch(2.4, 3.1, n), d.z + v[1] * .4], misch(46, 40, n), .72); }; } return { x: x, z: z, vor: .25, lang: 3.7, hell: 1.2, lueft: 5, bild: von(-9, 12.5), auch: [von(24, 12.5), von(-38, 12), von(60, 11.5)], zeig: [x, 2.4, z] }; }
 
-  // ═══ Was man sieht und hört ═══
+  // \u2550\u2550\u2550 Was man sieht und hört \u2550\u2550\u2550
   function meldung(F, m) {
     var X = F.wirkung, w = X.w, a = m[0], x = m[1], y = m[2], z = m[3], g = X.guete, k = F.kern, d = VS.hausmeister(k), i, R, v, n;
     if (a === 'hmauftritt') { F.klang('schluessel', x, y, .9); R = auftritt(k); F.nahN = 0; F.regieFest(R, 2.2); }
@@ -3535,7 +3543,7 @@ VS.ORTE.hochhaus = {
     else return false; return true;
   }
 
-  // ═══ Der Ort: Platz vor dem Kulturhaus ═══
+  // \u2550\u2550\u2550 Der Ort: Platz vor dem Kulturhaus \u2550\u2550\u2550
   var SCH = null; function scheinBild() { if (SCH) return SCH; var c = document.createElement('canvas'), x = c.getContext('2d'), g; c.width = c.height = 128; g = x.createRadialGradient(64, 64, 0, 64, 64, 64); [[0, 1], [.06, .82], [.14, .42], [.30, .16], [.55, .05], [.8, .012], [1, 0]].forEach(function (s) { var v = Math.round(255 * s[1]); g.addColorStop(s[0], 'rgb(' + v + ',' + v + ',' + v + ')'); }); x.fillStyle = g; x.fillRect(0, 0, 128, 128); SCH = new T.CanvasTexture(c); SCH.colorSpace = T.SRGBColorSpace; return SCH; }
   var G = VS.ORTE.geisterstadt;
   VS.ORTE.kulturhaus = Object.assign({}, G, {
@@ -3571,13 +3579,13 @@ VS.ORTE.hochhaus = {
   });
 })();
 ;
-/* Vollserie – Es knackt, Teil 1: die Regeln. Drei Schutzräume liegen unter dem Platz, von oben sieht man keinen.
+/* Vollserie \u2013 Es knackt, Teil 1: die Regeln. Drei Schutzräume liegen unter dem Platz, von oben sieht man keinen.
    Der erste Treffer reißt die Decke an, der nächste bricht sie durch. Unten stehen über hundert Leute, und alle schauen hoch.
    Kein Zugriff auf die Grafik. Nach dem Einbruch hängt alles an der Uhr am Ding, damit die Zeitlupen-Wiederholung genau dasselbe noch einmal zeigt. */
 (function () {
 'use strict';
 var W = typeof window !== 'undefined' ? window : globalThis, VS = W.VS, S = Math.sin, C = Math.cos, H2 = Math.hypot, PI = Math.PI, klemm = VS.klemm, Z = VS.ZUST, V = VS.VERH, KP = VS.Kern.prototype, D = VS.DING;
-/* Maße in Metern. Örtlich: u längs (die Rampe hängt am Ende u = hb), v quer (plus = zur Drohne hin), nach unten bis −tief.
+/* Maße in Metern. Örtlich: u längs (die Rampe hängt am Ende u = hb), v quer (plus = zur Drohne hin), nach unten bis \u2212tief.
    ra = Länge der abgeknickten Decke, auf der sie herausklettern; raus = ab wann sie losgehen */
 var N = VS.NEST = { n: 3, hb: 7.5, ht: 4, tief: 3.3, ra: 5.7, inhalt: 112, raus: 3.7, schlag: 2.75, warte: 28, GRP: 30, WEG: 11,
   ZELLEN: [[-19, -19], [0, -19], [-19, -8], [0, -8], [19, -8], [0, 3], [19, 3]],
@@ -3593,7 +3601,7 @@ var N = VS.NEST = { n: 3, hb: 7.5, ht: 4, tief: 3.3, ra: 5.7, inhalt: 112, raus:
     { art: 'platte', u: .3, v: -2.65, t: .16, d: .72, U: .95, V: -2.72, Y: -2.60, rx: -.05, ry: .14, rz: .50 }
   ] };
 
-// ── Örtlich ↔ Welt ──
+// \u2500\u2500 Örtlich \u2194 Welt \u2500\u2500
 function ort(d, u, v) { var c = C(d.w), s = S(d.w); u *= d.ri; return [d.x + u * c + v * s, d.z - u * s + v * c]; }
 function lok(d, x, z) { var c = C(d.w), s = S(d.w), a = x - d.x, b = z - d.z; return [(a * c - b * s) * d.ri, a * s + b * c]; }
 function rand(l) { return H2(Math.max(0, Math.abs(l[0]) - N.hb), Math.max(0, Math.abs(l[1]) - N.ht)); }      // Abstand zum Schutzraum, 0 = darüber
@@ -3625,7 +3633,7 @@ VS.nestDinge = function (k, wurf, inhalt, rad) {
   };
 };
 function offen(k) { for (var i = 0; i < k.nester.length; i++) if (k.dinge[k.nester[i]].zu === 2) return true; return false; }
-// Höhe des Bodens: 0 auf dem Platz, −tief unten, dazwischen die abgeknickte Decke
+// Höhe des Bodens: 0 auf dem Platz, \u2212tief unten, dazwischen die abgeknickte Decke
 function hoehe(k, x, z) { for (var i = 0; i < k.nester.length; i++) { var d = k.dinge[k.nester[i]], l; if (d.zu !== 2) continue; l = lok(d, x, z); if (!drin(l)) continue; return d.t > .86 && l[0] > N.hb - N.ra ? -N.tief * (N.hb - l[0]) / N.ra : -N.tief; } return 0; }
 /* Offener Schutzraum an dieser Stelle (oder null). Oben auf der Rampe zählt schon als draußen */
 VS.nestIn = function (k, x, z) { if (!k.nester) return null; for (var i = 0; i < k.nester.length; i++) { var d = k.dinge[k.nester[i]], l; if (d.zu !== 2) continue; l = lok(d, x, z); if (drin(l) && l[0] < N.hb - 1.1) return d; } return null; };
@@ -3641,7 +3649,7 @@ VS.nestZiel = function (k, sx, sz) {
   for (i = 0; i < k.nester.length; i++) { d = k.dinge[k.nester[i]]; if (d.zu > 1) continue; e = H2(d.x - sx, d.z - sz); if (e < m) { m = e; b = [d.x, d.z, 1]; } } return b;
 };
 
-// ── Der Notausstieg ── Wer zu lange sucht, bekommt Besuch: Eine Luke geht auf, und sie klettern heraus, einer nach dem anderen
+// \u2500\u2500 Der Notausstieg \u2500\u2500 Wer zu lange sucht, bekommt Besuch: Eine Luke geht auf, und sie klettern heraus, einer nach dem anderen
 VS.nestLuke = function (d) { return ort(d, -N.hb - 1.7, -.8); };
 function luke(k, d, dt) {
   var o = VS.nestLuke(d), w = k.w, u = k.u, i, a, alt; if (!d.lu) { if (k.zeit < N.warte + d.idx * 4 + 9 * k.nester.filter(function (nr) { return k.dinge[nr].zu === 2; }).length) return; d.lu = 1; d.lt = 0; d.ln = .8; k.melde('luke', o[0], o[1], d.idx); return; }
@@ -3650,7 +3658,7 @@ function luke(k, d, dt) {
   d.inhalt--; u.y[i] = -1.85; u.wx[i] = o[0] + C(a) * w.von(6, 13); u.wz[i] = o[1] - S(a) * w.von(6, 13); u.vt[i] = w.von(4, 8); u.t[i] = 0;
 }
 
-// ── Die Decke bricht ein ──
+// \u2500\u2500 Die Decke bricht ein \u2500\u2500
 function belegt(u, v) { return u < -5.3 && v > -.9 && v < 1.4 || u < -4.4 && v < -1.9 || u < -4.8 && v > 1 || u > -.75 && v < -1.3 || u > -4.6 && u < .1 && v < -2.9; }      // dort landen gleich Platten oder es stehen Betten
 function fuellen(k, d) {
   var w = VS.wuerfel(d.saat * 131 + 7), L = [], v, u0, v0, ab, i, o, alt = k.aussehen, ra = Math.round(d.inhalt * .05); k.aussehen = keller;
@@ -3708,14 +3716,14 @@ var spr = KP.sprengung; KP.sprengung = function (x, z, o) {
 };
 })();
 ;
-/* Vollserie – Es knackt, Teil 2: das Aussehen. Drei Schutzräume unter dem Platz, die Drohnenlampe, Kameras und Wirkung.
+/* Vollserie \u2013 Es knackt, Teil 2: das Aussehen. Drei Schutzräume unter dem Platz, die Drohnenlampe, Kameras und Wirkung.
    Die Regeln stehen in vs-nest-ding.js, der Geigerzähler in vs-nestspiel.js. Alles hier wird jedes Bild aus dem Ding abgeleitet,
    deshalb stimmt es auch in der Zeitlupen-Wiederholung, wenn die Decke wieder zu ist. */
 (function () {
 'use strict';
 var VS = window.VS, T, S = Math.sin, C = Math.cos, PI = Math.PI, H2 = Math.hypot, klemm = VS.klemm, misch = VS.misch, weich = VS.weich, SB = VS.SB, Netz = SB.Netz, N = VS.NEST, V = VS.VERH, Z = VS.ZUST, BETON = [.33, .315, .28], NB = {};
 
-// ═══ Bilder: Bunkerwand mit Ölsockel, Boden, Bruchbeton, Blech, Matratzen ═══
+// \u2550\u2550\u2550 Bilder: Bunkerwand mit Ölsockel, Boden, Bruchbeton, Blech, Matratzen \u2550\u2550\u2550
 function U(x0, y0, x1, y1) { var r = 3; return [(x0 + r) / 1024, 1 - (y1 - r) / 1024, (x1 - r) / 1024, 1 - (y0 + r) / 1024]; }
 var BO = U(0, 512, 256, 1024), PF = U(256, 512, 512, 1024), BR = U(512, 512, 1024, 768), ME = U(512, 768, 768, 1024), ST = U(768, 768, 1024, 1024);
 function bilder() {
@@ -3743,7 +3751,7 @@ function bilder() {
   for (i = 0; i < 15; i++) ri(512 + w.von(-30, 30), 256 + w.von(-20, 20), i / 15 * 2 * PI + w.von(-.15, .15), w.von(260, 470), w.von(4, 9), 0); for (j = 0; j < 3; j++) { x.lineWidth = 5 - j; x.strokeStyle = 'rgba(255,255,255,.75)'; x.beginPath(); for (i = 0; i <= 40; i++) { var a = i / 40 * 2 * PI, d = (120 + j * 105) * w.von(.9, 1.1); x[i ? 'lineTo' : 'moveTo'](512 + C(a) * d, 256 + S(a) * d * .55); } x.stroke(); } NB.riss = SB.tex(x);
 }
 
-// ═══ Netze: ein Schutzraum für alle drei, die Decke in sieben Stücken ═══
+// \u2550\u2550\u2550 Netze: ein Schutzraum für alle drei, die Decke in sieben Stücken \u2550\u2550\u2550
 function schatten(x, y, z) { var hb = N.hb, ht = N.ht, t = N.tief, e = Math.min(hb - Math.abs(x), ht - Math.abs(z)); if (y < -t + .01) return .40 + .60 * weich(0, 1.7, e); var l = Math.abs(Math.abs(x) - hb) < .05 ? ht - Math.abs(z) : hb - Math.abs(x); return (.42 + .58 * weich(0, 1.1, y + t)) * (.50 + .50 * weich(0, .8, -y)) * (.55 + .45 * weich(0, 1.2, l)); }
 function vier(n, a, b, c, d, u) { var X = b[0] - a[0], Y = b[1] - a[1], Q = b[2] - a[2], P = d[0] - a[0], R = d[1] - a[1], W = d[2] - a[2], m = [Y * W - Q * R, Q * P - X * W, X * R - Y * P], l = H2(m[0], m[1], m[2]) || 1, o = n.p.length / 3; m = [m[0] / l, m[1] / l, m[2] / l]; [a, b, c, d].forEach(function (p, j) { n.st = schatten(p[0], p[1], p[2]); n.punkt(p, m, j === 0 || j === 3 ? u[0] : u[2], j < 2 ? u[1] : u[3]); }); n.i.push(o, o + 1, o + 2, o, o + 2, o + 3); }
 function rohr(n, P, R, k, u) { var o = n.u.length, i; n.rohr(P, R, k); for (i = o; i < n.u.length; i += 2) { n.u[i] = misch(u[0], u[2], n.u[i] * .98); n.u[i + 1] = misch(u[1], u[3], Math.abs(n.u[i + 1]) % 1); } }
@@ -3762,7 +3770,7 @@ function netze(spar) {
   W.kiste(-hb, -t, -.78, -hb + .10, -t + 2.2, .78, BR); W.kiste(-hb + .06, -t + .05, -.62, -hb + .17, -t + 2.05, .62, ME); [.35, 1.0, 1.7].forEach(function (h) { W.kiste(-hb + .16, -t + h - .05, -.60, -hb + .20, -t + h + .05, .60, ME); }); var ra = []; for (i = 0; i <= 10; i++) ra.push([-hb + .30, -t + 1.15 + .21 * C(i * PI / 5), .21 * S(i * PI / 5)]); rohr(W, ra, ra.map(function () { return .020; }), 5, ME); W.kiste(-hb + .16, -t + 1.13, -.02, -hb + .31, -t + 1.17, .02, ME); W.schief(-hb + .30, -t + 1.15, 0, .02, .40, .03, 0, 0, 0, ME); W.schief(-hb + .30, -t + 1.15, 0, .02, .03, .40, 0, 0, 0, ME);
   // Bänke, Kisten, Wassertonne, Koffer, Schutt am Rand
   W.kiste(-6.6, -t + .38, ht - .46, -3.4, -t + .45, ht - .06, ST); [-6.4, -5, -3.6].forEach(function (q) { W.kiste(q - .04, -t, ht - .42, q + .04, -t + .38, ht - .10, ME); }); W.schief(-.6, -t + .30, ht - .42, .75, .55, .5, 0, .3, 0, ST); W.schief(.35, -t + .22, ht - .36, .6, .44, .42, 0, -.2, 0, ME); rohr(W, [[-6.95, -t, -ht + 1.1], [-6.95, -t + 1.05, -ht + 1.1]], [.36, .36], 11, ME); rohr(W, [[-6.95, -t + 1.05, -ht + 1.1], [-6.95, -t + 1.05, -ht + 1.101]], [.36, .001], 11, ME); for (i = 0; i < (spar ? 10 : 24); i++) { a = w() * 6.283; W.schief(klemm(C(a) * hb * 1.2, -hb + .2, hb - 5), -t + .06, klemm(S(a) * ht * 1.4, -ht + .2, ht - .2), w.von(.12, .5), w.von(.08, .24), w.von(.12, .4), w.von(-.6, .6), w() * 3, w.von(-.6, .6), BR); }
-  // Rampe: abgeknickte Decke. Ursprung am Knick, sie liegt nach −x
+  // Rampe: abgeknickte Decke. Ursprung am Knick, sie liegt nach \u2212x
   var R = new Netz(), P = new Netz(), L = H2(N.ra, t), h = .25; function platte(n, x0, x1, z0, z1, u) { n.kiste(x0, -h, z0, x1, -.004, z1, BR); n.eck([x0, 0, z1], [x1, 0, z1], [x1, 0, z0], [x0, 0, z0], u); } function eisen(n, x, z, nx, nz) { var k = w.von(.2, .7), s = w.von(-.3, .3), y = -h / 2 + w.von(-.05, .05); rohr(n, [[x - nx * .05, y, z - nz * .05], [x + nx * k * .6 + nz * s * .3, y + w.von(-.1, .1), z + nz * k * .6 + nx * s * .3], [x + nx * k + nz * s, y + w.von(-.35, .25), z + nz * k + nx * s]], [.013, .012, .010], 4, ME); }
   R.st = P.st = .95; for (i = 0; i < 4; i++) platte(R, -L + .15 + i * (L - .15) / 4, -L + .15 + (i + 1) * (L - .15) / 4 - (i < 3 ? .03 : 0), -1.29, 1.29, [misch(PF[0], PF[2], i / 4), PF[1], misch(PF[0], PF[2], (i + 1) / 4), misch(PF[1], PF[3], .5)]); for (i = 0; i < 5; i++) R.schief(-L + w.von(-.05, .25), -h / 2, -1.1 + i * .55, w.von(.3, .6), h * .95, w.von(.35, .62), w.von(-.08, .08), w.von(-.5, .5), w.von(-.08, .08), BR); for (i = 0; i < 6; i++) eisen(R, -L + .1, -1.1 + i * .44, -1, 0);
   platte(P, -1.32, 1.32, -1.06, 1.06, [PF[0], misch(PF[1], PF[3], .55), PF[2], misch(PF[1], PF[3], .92)]); for (i = 0; i < 15; i++) { a = i / 15 * 2 * PI; P.schief(klemm(C(a) * 2, -1.38, 1.38), -h / 2, klemm(S(a) * 1.7, -1.12, 1.12), w.von(.3, .7), h * .97, w.von(.3, .6), w.von(-.07, .07), w() * 3, w.von(-.07, .07), BR); } for (i = 0; i < 9; i++) { a = w() * 6.283; var ex = Math.abs(C(a)) > .7 ? (C(a) > 0 ? 1 : -1) : 0, ez = ex ? 0 : S(a) > 0 ? 1 : -1; eisen(P, ex ? ex * 1.45 : w.von(-1, 1), ez ? ez * 1.2 : w.von(-.9, .9), ex, ez); }
@@ -3793,7 +3801,7 @@ function bruchkante(d, spar) {
 // Das Pflaster noch einmal, ohne Loch. In den Fugen dunkle Erde
 function pflaster(F) { var m = new T.MeshStandardMaterial({ map: SB.k.platz, roughness: .9, metalness: 0 }); m.onBeforeCompile = function (s) { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(vec3(.060, .053, .040), diffuseColor.rgb, smoothstep(.3, .7, diffuseColor.a)); diffuseColor.a = 1.;'); }; m.customProgramCacheKey = function () { return 'pflaster1'; }; F.boden.an(m, .8); F.welt.an(m); return m; }
 
-// ═══ Stoffe. Wände: Blut läuft von der Kante herunter, dazu Spritzer aus dem Kessel (uBl) ═══
+// \u2550\u2550\u2550 Stoffe. Wände: Blut läuft von der Kante herunter, dazu Spritzer aus dem Kessel (uBl) \u2550\u2550\u2550
 var BLUTWAND = '{ float hw = vGr.y + ' + N.tief.toFixed(2) + ', lw = abs(vGn.x) > .5 ? vGr.z + 3.7 : vGr.x; vec4 b1 = texture2D(tRau, vec2(lw * .19, hw * .17) + .31), b2 = texture2D(tRau, vec2(lw * .83, hw * .71)), b3 = texture2D(tRau, vec2(lw * 1.7, hw * .08)); float kb = b1.g * .95 + b2.b * .42 + b3.b * .40 - hw * .07; grB = smoothstep(1.32 - uBl * .92, 1.44 - uBl * .86, kb) * step(.01, uBl); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.215, .0052, .0020) * (.55 + .85 * b2.b), grB * .94); }';
 function stoff(F, wand) {
   var u = { uBl: { value: 0 } }, m = new T.MeshStandardMaterial({ map: NB.bild, roughness: .93, metalness: 0 }); if (wand) m.defines.WAND = '0.0';
@@ -3822,7 +3830,7 @@ function deckeStellen(m, p, t) {
   m.position.set(misch(p.u, p.U, q), misch(0, p.Y + .13, f) + nach * .10, misch(p.v, p.V, q)); m.rotation.set(p.rx * f, p.ry * q, p.rz * f);
 }
 
-// ═══ Kameras ═══
+// \u2550\u2550\u2550 Kameras \u2550\u2550\u2550
 function blick(o, P, Q, fov, zeit) { o[0] = P[0]; o[1] = P[1]; o[2] = P[2]; o[3] = Q[0]; o[4] = Q[1]; o[5] = Q[2]; o[6] = fov; o[7] = zeit; }
 // Laternen am Platz: Auf welcher Seite steht der Kamera keine im Weg?
 var MAST = [[-26, 9], [-9, 10.5], [8, 10.8], [25, 9.5], [-27, -25], [24, -20], [-16, -29.5], [28.5, 6.5]];
@@ -3842,7 +3850,7 @@ function deckeRegie(d, schlag, art) {
 // Volltreffer in den offenen Schutzraum
 function kesselRegie(d, x, z, seite) { var s = seite || freieSeite(d); return { x: x, z: z, vor: .30, lang: 1.6, lueft: 3.5, fein: 1, bild: function (t, o) { fontaene(d, t, o, s); }, auch: [function (t, o) { fontaene(d, t, o, -s); }] }; }
 
-// ═══ Was der Rechenkern meldet ═══
+// \u2550\u2550\u2550 Was der Rechenkern meldet \u2550\u2550\u2550
 function meldung(F, m) {
   var a = m[0], X = F.wirkung, w = X.w, g = X.guete, k = F.kern, x = m[1], z = m[2], i, q, d, y, R, n; function nest(i) { return k.dinge[k.nester[i]]; }
   if (a === 'hohl') { d = nest(m[3]); for (i = 0; i < 5 + 9 * g; i++) { q = VS.nestOrt(d, w.von(-6.8, 6.8), w.von(-3.6, 3.6)); X.rauchBallen(q[0], .1, q[1], w.von(1.1, 2.1), { vy: w.von(1.4, 3.2), f: BETON, deck: .40, tempo: 1, ein: .06, wachs: .32, ab: w.von(0, .22) }); } X.strahl(1, x, .1, z, 26, 1, 6, .7, 1.5, 3, .02, .10, .1, .3, BETON); X.ruck(x, z, .55, .9); F.klang('hohl', x, z, 1); if (F.beiGross) F.beiGross('hohl', x, z); }
@@ -3856,7 +3864,7 @@ function meldung(F, m) {
   else return false; return true;
 }
 
-// ═══ Der Ort: der Platz kurz vor Sonnenaufgang. Licht gibt nur die Lampe der Drohne ═══
+// \u2550\u2550\u2550 Der Ort: der Platz kurz vor Sonnenaufgang. Licht gibt nur die Lampe der Drohne \u2550\u2550\u2550
 var G = VS.ORTE.geisterstadt, LAMPE = [-.34, 1, .40];
 VS.ORTE.schutzraum = Object.assign({}, G, {
   name: 'Refugios', luftHell: .56, nahMax: 2, festMax: 9, start: undefined, grube: GRU, kamera: { x: 0, z: -7, ab: 33, hoch: 30, fov: 38, fovH: 57, schauY: 0, schauZ: -1.5, folge: [.60, .52], weit: [-27, 27], ein: { x: 0, z: 0, ab: 66, hoch: 23, fov: 42, sy: 8.6, sz: -8 }, einH: { x: -4, z: -2, ab: 64, hoch: 20, fov: 60, sy: 10, sz: -8 } },
@@ -3890,7 +3898,7 @@ VS.ORTE.schutzraum = Object.assign({}, G, {
 VS.nestBilder = bilder;
 })();
 ;
-/* Vollserie – Letzter Bus. Fünf Evakuierungsbusse, seit vierzig Jahren abfahrbereit. Einer nach dem anderen springt an und will aus der Stadt.
+/* Vollserie \u2013 Letzter Bus. Fünf Evakuierungsbusse, seit vierzig Jahren abfahrbereit. Einer nach dem anderen springt an und will aus der Stadt.
    Teil 1: Regeln für den Rechenkern. Alles steht in Zahlen am Ding, deshalb stimmt es auch in der Zeitlupen-Wiederholung.
    Teil 2: der Ort, Kameras und Wirkung. Teil 3: Bedienung. Einmal tippen sind drei Raketen, und zwar ein Stück VOR den Bus. */
 (function () {
@@ -3902,7 +3910,7 @@ var LN = VS.LINIE = { z0: 8.4, R: 6, rechts: 20, links: 16.9, raus: 57, an: 1.35
   plan: [[[0, 1, 6.2, 0]], [[4, -1, 6.7, 0]], [[2, -1, 6.6, 0], [3, -1, 6.6, 2.5]], [[1, 1, 7.6, 0]]] };
 var DACH = { 1: 6, 4: 3 };           // so viele sitzen auf dem Dach
 
-// ═══ Teil 1: Regeln ═══
+// \u2550\u2550\u2550 Teil 1: Regeln \u2550\u2550\u2550
 // Wo ist der Bus nach s Metern? Aus der Bucht heraus, im Bogen auf die Straße, dann geradeaus: [x, z, Drehung, Richtung x, Richtung z]
 function strecke(d, s) {
   var r = d.ri || 1, R = LN.R, zE = r > 0 ? LN.rechts : LN.links, L1 = zE - R - d.z0, B = R * PI / 2, t, hx, hz, x, z;
@@ -3975,7 +3983,7 @@ D.fahrplan = { neu: function () {}, zeige: function () {}, schritt: function (k,
   d.t -= dt; if (d.t > 0) return; d.lauf = 1; g.forEach(function (q) { var b = k.dinge[d.b[q[0]]]; if (b.fahrt) return; b.ri = q[1]; b.vm = q[2]; b.fa = -q[3]; b.fs = b.fv = 0; b.x0 = b.x; b.z0 = b.z; b.fahrt = 1; });
 } };
 
-// ═══ Teil 2: Ort, Kameras, Wirkung ═══
+// \u2550\u2550\u2550 Teil 2: Ort, Kameras, Wirkung \u2550\u2550\u2550
 // Zeitlupe: Er kommt auf die Kamera zu, dann reißt es ihn auseinander. p = Stelle des Knalls
 function busRegie(p, v, kurz) {
   var x = p[0], z = p[1], hx = p[3], hz = p[4];
@@ -4025,7 +4033,7 @@ VS.ORTE.busbahnhof = Object.assign({}, G, {
     [[4, -4, 11, 34], [22, -3, 9, 25], [-15, 13, 8, 22], [-37, 8, 8, 16], [43, 8, 7, 14], [-14, -14, 9, 14]].forEach(function (q) { X(k, w, q[0], q[1], q[2], Math.round(q[3] * n), M); }); X(k, w, 2, -8, 26, 11, M, { tot: 1 }); if (!k.linie) return; Object.keys(DACH).forEach(function (n) { var d = k.dinge[k.linie[n]], i, L = []; for (i = 0; i < DACH[n]; i++) L.push(k.neuer(d.x, d.z, { verh: V.fest, clip: ['kriech', 'steh1', 'kriech', 'sitz', 'kriech', 'steh2'][i % 6], b: 0, maske: 2047 })); d.dach = L.filter(function (g) { return g >= 0; }); dachLeute(k, d); }); }
 });
 
-// ═══ Teil 3: Bedienung ═══
+// \u2550\u2550\u2550 Teil 3: Bedienung \u2550\u2550\u2550
 var STIL = '.vs-plan{display:flex;gap:7px;margin-top:9px;align-items:center;justify-content:center;filter:drop-shadow(0 1px 2px rgba(0,0,0,.8))}.vs-plan svg{width:38px;height:18px;display:block;transition:opacity .3s}.vs-plan .k,.vs-plan circle{fill:#76818c;transition:fill .25s}.vs-plan .f{fill:#11161b}.vs-plan .x{stroke:#ff6a50;stroke-width:2.6;stroke-linecap:round;opacity:0}.vs-plan .an .k,.vs-plan .an circle{fill:#ffb43c}.vs-plan .an{animation:vsbus .7s ease-in-out infinite alternate}@keyframes vsbus{to{opacity:.62}}.vs-plan .weg .k,.vs-plan .weg circle{fill:#64211a}.vs-plan .weg .x{opacity:1}.vs-plan .raus{opacity:.28}'
   + '.vs-vor{position:absolute;transform:translate(-50%,-50%);padding:2px 10px 3px;border-radius:9px;font-size:14px;font-weight:600;color:#dff1ff;background:rgba(8,18,28,.72);box-shadow:0 0 0 1px rgba(130,200,255,.35);pointer-events:none;opacity:0;transition:opacity .2s;white-space:nowrap}.vs-hud.kino .vs-vor,.vs-hud.lupe .vs-vor{opacity:0!important}.flach .vs-hud.vs-linie .tipp{bottom:auto;top:calc(76px + env(safe-area-inset-top))}.flach .vs-linie .vs-marke{display:none}.flach .vs-plan{margin-top:6px;gap:5px}.flach .vs-plan svg{width:30px;height:14px}';
 var BUS = '<svg viewBox="0 0 38 18"><path class="k" d="M4 2h27.4q2.8 0 3.2 2.8l.9 5.2v3.6h-3.2a3.1 3.1 0 0 0-6.2 0H12.7a3.1 3.1 0 0 0-6.2 0H2.4V3.6Q2.4 2 4 2Z"/><path class="f" d="M5 4.6h4.8v3.8H5zM11.4 4.6h4.8v3.8h-4.8zM17.8 4.6h4.8v3.8h-4.8zM24.2 4.6h7.4l1 3.8h-8.4z"/><circle cx="9.6" cy="13.9" r="2.2"/><circle cx="29.2" cy="13.9" r="2.2"/><path class="x" d="M5 16L33 2"/></svg>';
@@ -4070,10 +4078,10 @@ P.takt = function (dt, e) {
 };
 })();
 ;
-/* Vollserie – Die Brücke, Teil 1: Regeln für den Rechenkern.
+/* Vollserie \u2013 Die Brücke, Teil 1: Regeln für den Rechenkern.
    Fünf Felder auf vier Pfeilern. Treffer machen Risse, das Feld hängt durch, gibt nach und fällt mit allen, die darauf sind, in den Fluss.
    Alles, was sich bewegt, steht in Zahlen am Ding. Deshalb stimmt es auch in der Zeitlupen-Wiederholung.
-   Richtungen: Die Brücke liegt längs in z. Drüben (Wald, Feuerschein) ist −z, bei uns +z. Der Fluss kommt von links (−x) und zieht nach rechts. */
+   Richtungen: Die Brücke liegt längs in z. Drüben (Wald, Feuerschein) ist \u2212z, bei uns +z. Der Fluss kommt von links (\u2212x) und zieht nach rechts. */
 (function () {
 'use strict';
 var VS = window.VS, S = Math.sin, C = Math.cos, PI = Math.PI, H2 = Math.hypot, klemm = VS.klemm, misch = VS.misch, weich = VS.weich, D = VS.DING, V = VS.VERH, Z = VS.ZUST;
@@ -4081,14 +4089,14 @@ var VS = window.VS, S = Math.sin, C = Math.cos, PI = Math.PI, H2 = Math.hypot, k
 var BR = VS.BRUECKE = { WY: -10, bett: -13, halb: 37.5, feld: 15, n: 8, st: 1.875, breit: 4.45, weg: 3.2, ober: .14, unter: -1.75, pfeil: [-22.5, -7.5, 7.5, 22.5], strom: 1.2, insel: [16.5, 3.5, 6.2, 2.5], last: .021, luft: 1.7 };
 var WY = BR.WY, HB = BR.halb, WEG = -99;
 
-// ═══ Gelände: Flussbett, Böschung, Straßendamm, Kiesinsel ═══
+// \u2550\u2550\u2550 Gelände: Flussbett, Böschung, Straßendamm, Kiesinsel \u2550\u2550\u2550
 // Flussaufwärts biegt er nach links hinten ab: Dort steht der Mond über dem Wasser
 function mitte(x) { return x < -190 ? -198.5 - 2.09 * (-190 - x) : x < 0 ? -.0055 * x * x : .0010 * x * x; }
 function neigung(x) { return x < -190 ? 2.09 : x < 0 ? -.011 * x : .002 * x; }
 function halbe(x) { return 30.6 + 1.5 * S(x * .071 + .8) + .8 * S(x * .19 + 2); }
 function steil(x) { var m = neigung(x); return Math.sqrt(1 + m * m); }
 BR.ufer = function (x, z) { return Math.abs(z - mitte(x)) / steil(x) - halbe(x); };      // Meter bis zur Wasserkante, draußen positiv
-BR.rand = function (x, s, d) { return mitte(x) + s * (halbe(x) + d) * steil(x); };        // z der Stelle, die d Meter neben der Wasserkante liegt (s = 1 unser Ufer, −1 drüben)
+BR.rand = function (x, s, d) { return mitte(x) + s * (halbe(x) + d) * steil(x); };        // z der Stelle, die d Meter neben der Wasserkante liegt (s = 1 unser Ufer, \u22121 drüben)
 BR.mitte = mitte; BR.halbe = halbe;
 var rau = null, rau2 = null;
 function roh(x, z) {
@@ -4110,7 +4118,7 @@ function land(x, z) {
 }
 BR.land = land;
 
-// ═══ Fahrbahn: Höhe an einer Stelle, −99 wenn dort nichts (mehr) ist ═══
+// \u2550\u2550\u2550 Fahrbahn: Höhe an einer Stelle, \u221299 wenn dort nichts (mehr) ist \u2550\u2550\u2550
 function haelt(k, j) { return j < 1 || j > 4 || k.dinge[k.brP + j - 1].zu < 2; }          // Auflager 0 und 5 sind die Widerlager, 1 bis 4 die Pfeiler
 function auflage(j) { return j < 1 || j > 4 ? .7 : .95; }                                   // so weit steht die Kante des Pfeilerkopfs vor
 function rampe(m, q, a, l, o) { if (m !== 1 && m !== 4 || q > .95) return WEG; var c = C(q), s = S(q); if (a < o) return a < 1.75 * s - o * c + o ? BR.unter : -1.75 + 1.75 / c + (o - a) * s / c; return a > 1.75 * s + (l - o) * c + o ? WEG : -1.75 + 1.75 / c - (a - o) * s / c; }
@@ -4134,7 +4142,7 @@ function strom(x, z, O) {
 }
 BR.stroemung = strom;
 
-// ═══ Felder ═══
+// \u2550\u2550\u2550 Felder \u2550\u2550\u2550
 // Wer steht gerade auf diesem Feld?
 function drauf(k, z0, z1, L) { var u = k.u, n = 0, i, O = [0, 0, 0]; for (i = 0; i < k.n; i++) { if (!u.zu[i] || Math.abs(u.x[i]) > 4.6 || u.z[i] < z0 || u.z[i] > z1) continue; if (u.pup[i] >= 0 && (u.zu[i] === Z.puppe || u.zu[i] === Z.tot)) { k.puppen.ort(u.pup[i], O); if (O[1] < -2.5) continue; } if (u.leben[i]) n++; if (L) L.push(i); } return n; }
 BR.drauf = drauf;
@@ -4211,7 +4219,7 @@ function traegt(n) { return 1 - Math.min(.66, n * BR.last); }
 function pruefen(k, d, vor) { if (d.zu || d.scha < .34) return; var L = []; drauf(k, d.z0, d.z1, L); if (d.scha >= traegt(Math.max(L.length, vor || 0))) nachgeben(k, d); }
 function nachgeben(k, d) { var L = [], n = drauf(k, d.z0, d.z1, L); d.zu = 1; d.t = 0; d.tn = .82 + k.w() * .22; k.melde('brknackt', d.f, n, d.zb, d.tn, L.length); }BR.nachgeben = nachgeben;
 
-// ═══ Pfeiler: Bricht einer, fallen beide Nachbarfelder ═══
+// \u2550\u2550\u2550 Pfeiler: Bricht einer, fallen beide Nachbarfelder \u2550\u2550\u2550
 D.brpfeiler = {
   neu: function (k, d) { d.t = 0; d.q = 0; d.v = 0; d.kx = 1; d.kz = 0; d.yy = 0; d.schlag = -9; }, zeige: function () {},
   schritt: function (k, d, dt) {
@@ -4238,10 +4246,10 @@ function anPfeiler(k, art, x, y, z, nx, nz) {
   var i, d = null, b = 1e9, g = k.werte && k.werte[art] || 1; for (i = 0; i < 4; i++) if (Math.abs(z - BR.pfeil[i]) < b) { b = Math.abs(z - BR.pfeil[i]); d = k.dinge[k.brP + i]; } k.zahl.rakete++; k.jetzt = 0; k.melde('brwand', art, x, y, z, nx || 0, nz || 0); if (d && d.zu < 2) pfeilerTreffer(k, d, (MACHT[art] || 0) * g, x, z + (nz || 0) * .3); k.melde('bilanz', k.jetzt, x, z, art); return k.jetzt;
 }
 
-// ═══ Der Strom: wer kommt, wer staut sich, wer treibt ab ═══
+// \u2550\u2550\u2550 Der Strom: wer kommt, wer staut sich, wer treibt ab \u2550\u2550\u2550
 D.brstrom = {
   neu: function (k, d) { d.t = 0; d.i = 0; d.v = 0; d.vor = 5; d.voll = 0; d.offen = d.n; d.nass = null; d.merken = function () { var c = Object.assign({}, this); c.nass = this.nass && this.nass.slice(); return c; }; }, zeige: function () {},
-  // Schnappschuss für die Wiederholung: die Liste „seit wann im Wasser“ gehört dazu
+  // Schnappschuss für die Wiederholung: die Liste \u201eseit wann im Wasser\u201c gehört dazu
   schritt: function (k, d, dt) {
     if (k.brD !== d) { k.brD = d; k.brN = d.nass = d.nass ? d.nass.slice() : new Float32Array(k.max); } d.t += dt; k.brZu = 0; k.brAb = 0; for (var i = 0, e; i < 5; i++) if ((e = k.dinge[k.brF + i]).zu > 1) { k.brZu++; k.brAb = Math.max(k.brAb, e.t); } if ((d.v -= dt) <= 0 || d.v === undefined) lage(k, d); if (d.offen > 0) nachschub(k, d); wasserSchritt(k, d, dt);
   }
@@ -4339,7 +4347,7 @@ BR.anschliessen = function (k, spar, kleid) {
   // Der Fluss ist gesperrt, nur die Fahrbahn ist frei
   for (var j = 0; j < k.gt; j++) for (var i = 0; i < k.gb; i++) { var X = k.feld.x0 + i + .5, Q = k.feld.z0 + j + .5; if (Math.abs(Q) < HB + .5 ? Math.abs(X) > 4 : (Math.abs(Q) > HB + 2.6 || Math.abs(X) > 5.2) && land(X, Q) < -.4) k.sperr[j * k.gb + i] = 1; }
 };
-// Pfeiler im Visier: Kasten, der von einem Blickstrahl getroffen wird → {t, x, y, z, nx, nz, p}
+// Pfeiler im Visier: Kasten, der von einem Blickstrahl getroffen wird \u2192 {t, x, y, z, nx, nz, p}
 BR.strahl = function (k, o, r) {
   var b = null; BR.pfeil.forEach(function (zp, i) { if (k.dinge[k.brP + i].zu > 1) return; var a = -1e9, e = 1e9, n = 0, s = 0, lo = [-4.2, WY, zp - .75], hi = [4.2, -1.8, zp + .75], O = [o.x, o.y, o.z], R = [r.x, r.y, r.z], j, t0, t1, q; for (j = 0; j < 3; j++) { if (Math.abs(R[j]) < 1e-6) { if (O[j] < lo[j] || O[j] > hi[j]) return; continue; } t0 = (lo[j] - O[j]) / R[j]; t1 = (hi[j] - O[j]) / R[j]; q = -1; if (t0 > t1) { q = t0; t0 = t1; t1 = q; q = 1; } if (t0 > a) { a = t0; n = j; s = q; } e = Math.min(e, t1); } if (a > e || a < 0 || n === 1 || b && b.t < a) return; b = { t: a, x: o.x + r.x * a, y: o.y + r.y * a, z: o.z + r.z * a, nx: n === 0 ? s : 0, nz: n === 2 ? s : 0, p: i }; }); return b;
 };
@@ -4348,7 +4356,7 @@ BR.schluss = function (k) { var b = null, i, d; for (i = 0; i < 5; i++) { d = k.
 // Wer noch im Wald steckt, zählt mit
 var IN0 = VS.linieInnen; VS.linieInnen = function (k) { return (IN0 ? IN0(k) : 0) + (k.brS !== undefined && k.dinge[k.brS] ? k.dinge[k.brS].offen || 0 : 0); };
 
-// ═══ Neue Trümmerteile (Netze baut vs-bruecke.js) ═══
+// \u2550\u2550\u2550 Neue Trümmerteile (Netze baut vs-bruecke.js) \u2550\u2550\u2550
 function teil(name, o) { if (VS.BNR[name] !== undefined) return; VS.BNR[name] = VS.BROCKEN.length; VS.BROCKEN.push(Object.assign({ name: name, r: .11, klang: 'fall', gew: 1, roll: 0, achse: [0, 1, 0] }, o)); }
 teil('br_platte', { lo: [-1.1, -.17, -.85], hi: [1.1, .17, .85], r: .17, gew: 2.4, platt: 1 });
 teil('br_ecke', { lo: [-.42, -.16, -.34], hi: [.42, .16, .34], r: .16, gew: 1.3 });
@@ -4356,7 +4364,7 @@ teil('br_stein', { lo: [-.17, -.12, -.15], hi: [.17, .12, .15], r: .12, gew: 1 }
 teil('br_rohr', { lo: [-1.0, -.06, -.5], hi: [1.0, .06, .5], r: .05, gew: 1.2, klang: 'stahl' });
 })();
 ;
-/* Vollserie – Kein Zurück. Eine alte Straßenbrücke im Flusstal, Mond, und drüben brennt es.
+/* Vollserie \u2013 Kein Zurück. Eine alte Straßenbrücke im Flusstal, Mond, und drüben brennt es.
    Sie kommen als Strom herüber. Wer die Brücke wegschießt, wenn sie voll ist, spart Raketen.
    Regeln stehen in vs-bruecke-ding.js (VS.BRUECKE), hier: Gelände, Wasser mit Spiegelbild, Brücke, Wald, Licht, Wirkung und die Kinoszene. */
 (function () {
@@ -4365,12 +4373,12 @@ var VS = window.VS, T, S = Math.sin, C = Math.cos, PI = Math.PI, H2 = Math.hypot
 // Mond: So steht er am Himmel, flach über dem Fluss · von so weit oben kommt sein Licht (sonst wären die Schatten endlos) · Mitte des Feuerscheins [x, z]
 var MONDB = [-.7294, .0750, -.6800], MOND = [-.6517, .4540, -.6077], DUNSTR = [-.7233, .10, -.6745], GLUT = [-50, -330];
 
-// ═══ Netzbauer: Ecken mit Stoffnummer und Teilnummer ═══
+// \u2550\u2550\u2550 Netzbauer: Ecken mit Stoffnummer und Teilnummer \u2550\u2550\u2550
 function Netz() { this.p = []; this.n = []; this.s = []; this.t = []; this.i = []; this.teil = 44; this.st = 0; }
 var NP = Netz.prototype;
 NP.punkt = function (a, n) { this.p.push(a[0], a[1], a[2]); this.n.push(n[0], n[1], n[2]); this.s.push(this.st); this.t.push(this.teil); return this.p.length / 3 - 1; };
 NP.eck = function (a, b, c, d) { var x = b[0] - a[0], y = b[1] - a[1], z = b[2] - a[2], u = d[0] - a[0], v = d[1] - a[1], w = d[2] - a[2], n = [y * w - z * v, z * u - x * w, x * v - y * u], l = H2(n[0], n[1], n[2]), o; if (l < 1e-7) { u = c[0] - a[0]; v = c[1] - a[1]; w = c[2] - a[2]; n = [y * w - z * v, z * u - x * w, x * v - y * u]; l = H2(n[0], n[1], n[2]) || 1; } n = [n[0] / l, n[1] / l, n[2] / l]; o = this.punkt(a, n); this.punkt(b, n); this.punkt(c, n); this.punkt(d, n); this.i.push(o, o + 1, o + 2, o, o + 2, o + 3); };
-// acht Ecken: 0–3 unten (x0z0, x1z0, x1z1, x0z1), 4–7 darüber
+// acht Ecken: 0\u20133 unten (x0z0, x1z0, x1z1, x0z1), 4\u20137 darüber
 NP.block = function (q, ohne) { ohne = ohne || ''; if (ohne.indexOf('o') < 0) this.eck(q[7], q[6], q[5], q[4]); if (ohne.indexOf('u') < 0) this.eck(q[0], q[1], q[2], q[3]); if (ohne.indexOf('v') < 0) this.eck(q[3], q[2], q[6], q[7]); if (ohne.indexOf('h') < 0) this.eck(q[1], q[0], q[4], q[5]); if (ohne.indexOf('r') < 0) this.eck(q[2], q[1], q[5], q[6]); if (ohne.indexOf('l') < 0) this.eck(q[0], q[3], q[7], q[4]); };
 NP.kiste = function (x0, y0, z0, x1, y1, z1, ohne) { this.block([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]], ohne); };
 // Rohr durch mehrere Punkte, runde Normalen
@@ -4381,7 +4389,7 @@ NP.rohr = function (P, R, n, deckel) {
 NP.fertig = function (uv) { var g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(this.n, 3)); g.setAttribute('aSt', new T.Float32BufferAttribute(this.s, 1)); g.setAttribute('aTl', new T.Float32BufferAttribute(this.t, 1)); if (uv) g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setIndex(this.i); return g; };
 function zufall(a, b) { var s = S(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); }
 
-// ═══ Bilder: Waldrand in der Ferne, Weidenlaub, Schild. Einmal malen, dann behalten ═══
+// \u2550\u2550\u2550 Bilder: Waldrand in der Ferne, Weidenlaub, Schild. Einmal malen, dann behalten \u2550\u2550\u2550
 var BILD = null;
 function leinwand(b, h) { var c = document.createElement('canvas'); c.width = b; c.height = h; return c.getContext('2d'); }
 function textur(x, wdh, linear) { var t = new T.CanvasTexture(x.canvas); if (!linear) t.colorSpace = T.SRGBColorSpace; t.wrapS = wdh ? T.RepeatWrapping : T.ClampToEdgeWrapping; t.anisotropy = 4; t.needsUpdate = true; return t; }
@@ -4396,7 +4404,7 @@ function bilder(spar) {
   return BILD;
 }
 
-// ═══ Regeln für die Grafikkarte ═══
+// \u2550\u2550\u2550 Regeln für die Grafikkarte \u2550\u2550\u2550
 // Licht von der Fahrbahn kommt unten kaum an: Die Platte ist im Weg. uTN.w steigt, wenn unten selbst etwas brennt. Weiter draußen (Lagerfeuer am Ufer) gilt das nicht
 var NEBEL0 = 'uniform vec4 uTN; float brTs(float x){ return mix(uTN.w, 1., smoothstep(8., 14., abs(x))); } float brTl(vec3 p){ return mix(brTs(p.x), 1., smoothstep(-2.4, -.25, p.y)); }\n', DUNST = 'vec4 vwDunstW(vec3 ort){';
 // Der Bodennebel des Grundspiels nimmt unter der Fahrbahn auch nur dieses gedämpfte Licht an, sonst leuchtet er vor den Pfeilern
@@ -4415,7 +4423,7 @@ var TEIL_N = '#include <beginnormal_vertex>\n{ int bi = int(aTl + .5); if (bi < 
 var STOFF_K = ['varying vec3 vRu, vRn; flat varying float vSt; uniform float uScha[5], uZb[5]; uniform vec2 uLampe; uniform sampler2D tBrS; float brR, brH;',
   'vec4 brT(vec2 p){ return texture2D(tBrS, p); }',
   'vec3 brBump(vec3 p, vec3 n, float h, float k){ vec3 dx = dFdx(p), dy = dFdy(p), r1 = cross(dy, n), r2 = cross(n, dx); float de = dot(dx, r1) * (gl_FrontFacing ? 1. : -1.); vec2 dh = clamp(vec2(dFdx(h), dFdy(h)), -.6, .6) * k; return normalize(abs(de) * n - sign(de) * (dh.x * r1 + dh.y * r2)); }',
-  // Risse: Höhenlinien im Rauschen. s = wie kaputt (0…1)
+  // Risse: Höhenlinien im Rauschen. s = wie kaputt (0\u20261)
   'float brRiss(vec2 p, float s, vec4 b, vec4 c){ float n1 = b.g - .5, n2 = c.g - .5, w = .003 + s * .030; float r1 = abs(brT(p * .071 + .13).g - .5 + n1 * .10 + n2 * .03), r2 = abs(brT(p.yx * .127 + .41).g - .5 - n1 * .09 + n2 * .04), r3 = abs(brT(p * .33 + .77).g - .5 + n2 * .09); return max(max(1. - smoothstep(w * .4, w, r1), (1. - smoothstep(w * .3, w * .85, r2)) * smoothstep(.12, .4, s)), (1. - smoothstep(w * .3, w * .9, r3)) * smoothstep(.45, .85, s)); }'].join('\n');
 var STOFF_F = ['{ int st = int(vSt + .5); vec3 an = abs(vRn); vec2 u = an.y > .6 ? vRu.xz : an.x > an.z ? vRu.zy : vRu.xy; vec4 a = brT(u * .043), b = brT(u * .21 + .3), c = brT(u * .93 + .7); float k = brT(u * 3.3).a, gr = a.r * .6 + a.g * .4; vec3 F = vec3(.2); brR = .9; brH = 0.; int fe = int(clamp(floor((vRu.z + 37.5) / 15.), 0., 4.)); float sc = uScha[fe], nz = exp(-abs(vRu.z - uZb[fe]) * .20);',
   // Asphalt: Körner, Flicken, Markierung, Pfützenglanz
@@ -4438,7 +4446,7 @@ function teilStoff(F, U) {
 }
 function tiefStoff(U) { var m = new T.MeshDepthMaterial({ side: T.DoubleSide }); m.onBeforeCompile = function (s) { s.uniforms.uP = U.uP; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + TEIL_V).replace('#include <begin_vertex>', TEIL_P); }; m.customProgramCacheKey = function () { return 'brueckentief1'; }; return m; }
 
-// ═══ Die Brücke ═══
+// \u2550\u2550\u2550 Die Brücke \u2550\u2550\u2550
 var LAMPEN = [[-31.9, -1, 0], [-16.9, 1, .13], [-1.9, -1, 0], [11.3, 1, 2.2], [26.3, -1, 0]];          // [z, Seite, Neigung (über 1 = abgebrochen)]; die dritte flackert noch
 function brueckenNetz(spar) {
   var n = new Netz(), w = VS.wuerfel(17), f, i, j, k, s, X = [-4.45, -3.2, -2.4, -1.6, -.8, 0, .8, 1.6, 2.4, 3.2, 4.45], J, za, zb, z, a, b, c, d, q;
@@ -4464,7 +4472,7 @@ function brueckenNetz(spar) {
   }
   // Laternen
   LAMPEN.forEach(function (L) { var x = L[1] * 4.02, y = BR.ober, z = L[0], q = L[2] > 1 ? 0 : L[2] * L[1], t = L[2] > 1 ? 1.9 : 5.1; n.teil = klemm(Math.floor((z + HB) / BR.st), 0, 39); n.st = 2; n.kiste(x - .13, y, z - .13, x + .13, y + .34, z + .13, 'u'); n.rohr([[x, y + .3, z], [x + q * t * .4, y + t * .5, z], [x + q * t, y + t, z]], [.085, .07, .055], spar ? 5 : 8, L[2] > 1); if (L[2] > 1) { n.rohr([[x + .1, y + .07, z + .5], [x - L[1] * .9, y + .07, z + 2.6], [x - L[1] * 1.3, y + .06, z + 3.5]], [.065, .06, .055], 6, 1); return; } x += q * t; y += t; n.st = 6; n.rohr([[x, y, z], [x, y + .10, z], [x, y + .44, z]], [.07, .16, .20], spar ? 6 : 10); n.st = 2; n.rohr([[x, y + .44, z], [x, y + .46, z], [x, y + .60, z], [x, y + .68, z]], [.20, .31, .12, .02], spar ? 6 : 10, 1); });
-  // Pfeiler: unten fest, oben ein eigenes Teil. Bruchkante bei −6,3
+  // Pfeiler: unten fest, oben ein eigenes Teil. Bruchkante bei \u22126,3
   var U = [[-3.6, -.66], [3.6, -.66], [4.02, -.42], [4.24, 0], [4.02, .42], [3.6, .66], [-3.6, .66], [-4.02, .42], [-4.24, 0], [-4.02, -.42]], W = []; for (i = 0; i < 10; i++) { a = U[i]; b = U[(i + 1) % 10]; W.push(a); if (Math.abs(a[0] - b[0]) > 3) for (j = 1; j < 6; j++) W.push([misch(a[0], b[0], j / 6), a[1]]); }
   function mantel(zp, y0, y1, g0, g1, z0, z1) { var m = W.length, i, a, b; for (i = 0; i < m; i++) { a = W[i]; b = W[(i + 1) % m]; n.eck([b[0] * g0, y0 + (z0 ? z0[(i + 1) % m] : 0), zp + b[1] * g0], [a[0] * g0, y0 + (z0 ? z0[i] : 0), zp + a[1] * g0], [a[0] * g1, y1 + (z1 ? z1[i] : 0), zp + a[1] * g1], [b[0] * g1, y1 + (z1 ? z1[(i + 1) % m] : 0), zp + b[1] * g1]); } }
   function kappe(zp, y, zz, auf) { var m = W.length, i, a, b, o = [0, y - .25 * (auf ? 1 : -1), zp]; for (i = 0; i < m; i++) { a = W[i]; b = W[(i + 1) % m]; a = [a[0], y + zz[i], zp + a[1]]; b = [b[0], y + zz[(i + 1) % m], zp + b[1]]; o = [klemm((a[0] + b[0]) / 2, -3.3, 3.3), y + (auf ? -.22 : .18) + (zufall(i, zp) - .5) * .5, zp]; if (auf) n.eck(o, b, a, o); else n.eck(o, a, b, o); } }
@@ -4495,7 +4503,7 @@ function lagen(k, U, uhr) {
   for (i = 0; i < 4; i++) { d = k.dinge[k.brP + i]; w = d.zu === 1 ? .02 * S(d.t * 53) : 0; q = d.q + w; setz(40 + i, q ? [d.kz * S(q / 2), 0, -d.kx * S(q / 2), C(q / 2)] : [0, 0, 0, 1], 0, -6.3, d.z, d.kx * d.q * 1.3, -6.3 - d.yy, d.z + d.kz * d.q * 1.3, 0); }
 }
 
-// ═══ Gelände: Flussbett und Böschung, bemalt wie der Boden der anderen Orte ═══
+// \u2550\u2550\u2550 Gelände: Flussbett und Böschung, bemalt wie der Boden der anderen Orte \u2550\u2550\u2550
 function reihe(von, bis, schritt) { var L = [von], x = von; while (x < bis) { x += schritt(x); L.push(Math.min(x, bis)); } return L; }
 function gelaende(F, B, U, spar) {
   var r1 = VS.rausch2(5), r2 = VS.rausch2(23), g = spar ? 1.9 : 1, I = BR.insel;
@@ -4514,7 +4522,7 @@ function gelaende(F, B, U, spar) {
       'float uf = smoothstep(-8.9, -9.8, vwOrt.y + (gr.g - .5) * 1.1); F *= mix(1., .34, uf); gR = mix(gR, .34, uf * .85 * smoothstep(120., 50., distance(vwOrt, cameraPosition))); }'].join('\n')); }; var ky = m.customProgramCacheKey.bind(m); m.customProgramCacheKey = function () { return 'brland' + ky(); }; nebelAn(m, U); N.layers.enable(1);
 }
 
-// ═══ Wasser ═══
+// \u2550\u2550\u2550 Wasser \u2550\u2550\u2550
 var RN = 14, BN = 12;
 function wasser(F, B, U, spar) {
   var xs = reihe(-300, 300, function (x) { var a = Math.abs(x); return (a < 50 ? 4 : 4 + (a - 50) * .2) * (spar ? 1.8 : 1); }), n = spar ? 12 : 20, P = [], D = [], IX = [], i, j, k, x, z, v; for (i = 0; i < xs.length; i++) for (j = 0; j <= n; j++) { x = xs[i]; v = j / n * 2 - 1; z = misch(BR.rand(x, -1, 1.5), BR.rand(x, 1, 1.5), (v + 1) / 2); P.push(x, WY, z); D.push(WY - BR.roh(x, z)); if (i && j) { k = i * (n + 1) + j; IX.push(k, k - 1, k - n - 2, k, k - n - 2, k - n - 1); } }
@@ -4568,7 +4576,7 @@ Spiegel.prototype.malen = function () {
 };
 Spiegel.prototype.weg = function () { if (this.z) this.z.dispose(); this.z = null; };
 
-// ═══ Pflanzen, Felsen, Ferne ═══
+// \u2550\u2550\u2550 Pflanzen, Felsen, Ferne \u2550\u2550\u2550
 function pflanzenStoff(F, U, o, wind, bild) {
   var m = new T.MeshStandardMaterial(Object.assign({ roughness: .95, side: T.DoubleSide }, o)); m.onBeforeCompile = function (s) { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aH; uniform float uWehn; varying float vH;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvH = aH;\n#ifdef USE_INSTANCING\n{ vec3 io = instanceMatrix[3].xyz; float ph = io.x * .37 + io.z * .29 + transformed.x * .7; transformed.xz += vec2(sin(uWehn * 1.25 + ph) + .45 * sin(uWehn * 2.7 + ph * 1.9), .5 * cos(uWehn * 1.05 + ph)) * aH * aH * ' + wind.toFixed(3) + '; }\n#else\n{ float ph = transformed.x * .31 + transformed.z * .43; transformed.xz += vec2(sin(uWehn * .95 + ph) + .4 * sin(uWehn * 2.1 + ph * 2.3), .6 * cos(uWehn * .8 + ph)) * aH * aH * ' + wind.toFixed(3) + '; }\n#endif'); s.uniforms.uWehn = F.welt.u.vwZeit; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vH;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mix(.35, 1.15, vH);\n#ifdef WEIDE\ndiffuseColor.rgb *= vHe;\n#endif').replace('#include <normal_fragment_begin>', T.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));      // Blätter lassen Licht durch: beide Seiten gleich hell
     // Weit weg werden dünne Blätter sonst zu einzelnen Punkten: Deckkraft mit der Entfernung anheben
@@ -4671,7 +4679,7 @@ function truemmerNetze() {
   function platte(b, h, t, eisen) { var i, e, o = [0, 1, 2, 3].map(function () { return [w.von(-.22, .1) * b, w.von(-.22, .1) * t]; }), u = [0, 1, 2, 3].map(function () { return [w.von(-.22, .1) * b, w.von(-.22, .1) * t]; }), K = [[-1, -1], [1, -1], [1, 1], [-1, 1]]; neu(5).block(u.map(function (e, i) { return [K[i][0] * (b + e[0]), -h, K[i][1] * (t + e[1])]; }).concat(o.map(function (e, i) { return [K[i][0] * (b + e[0]), h, K[i][1] * (t + e[1])]; }))); if (b > .3) for (i = 0; i < 2; i++) n.schief(w.von(-.5, .5) * b, w.von(-.2, .2) * h, w.von(-.4, .4) * t, b * w.von(1.2, 1.7), h * 1.5, t * w.von(1.3, 1.9), 0, w.von(-.5, .5), w.von(-.1, .1)); n.st = 21; for (i = 0; i < eisen; i++) { e = i % 2 ? 1 : -1; n.schief(w.von(-.8, .8) * b, w.von(-.4, .4) * h, e * t * w.von(.9, 1.15), .028, .028, w.von(.35, .95), w.von(-.45, .45), w.von(-.6, .6), 0); } return n; }
   bauteil('br_platte', platte(1.1, .17, .85, 8)); bauteil('br_ecke', platte(.42, .16, .34, 3)); bauteil('br_stein', platte(.17, .12, .15, 0)); neu(21); n.kiste(-1, .42, -.03, 1, .48, .03); n.kiste(-1, .10, -.02, .7, .14, .02); n.kiste(-.9, -.24, -.02, 1, -.20, .02); n.kiste(-.05, -.5, -.03, .03, .5, .03); bauteil('br_rohr', n);
 }
-// ═══ Wirkung ═══
+// \u2550\u2550\u2550 Wirkung \u2550\u2550\u2550
 // Der Einsturz aus der Hochhausstadt, nur ohne das Fensterglas: Hier bricht Beton
 function krach(F, z) { var t = F.ton, h, l; if (!t || !t.wach) return; h = F.hoer(0, z); l = 1.7 / (1 + Math.pow(h[0] / 30, 1.25)); t.zeit(F.zf); t.spiel('einsturz', { hoch: 1.38, laut: 1.5 * l, dumpf: 17000 / (1 + Math.pow(h[0] / 34, 1.5)), seite: (h[1] || 0) * .75 }); F.klang('aechzen', 0, z, .6); }
 function ringDazu(B, x, z, k) { var W = B.wasser, r = W.ring[W.ri = (W.ri + 1) % W.rn]; r.set(x, z, 0, k); }
@@ -4712,7 +4720,7 @@ function schnitt(F, B) { var q = B.kino, r; if (!q) return; r = q.te - F.kern.ze
 // Hochkant ist der Blick schmal: Da steht der Mond weiter rechts, sonst wäre er mitsamt seiner Bahn auf dem Wasser nicht im Bild
 var LV0 = VS.lichtVon; VS.lichtVon = function (ort, name) { if (ort === VS.ORTE.bruecke) { var a = (innerHeight > innerWidth * 1.1 ? 24.5 : 47) * PI / 180; [MONDB, MOND, DUNSTR].forEach(function (v) { var r = H2(v[0], v[2]); v[0] = -S(a) * r; v[2] = -C(a) * r; }); } return LV0 ? LV0(ort, name) : ort.stimmung; };
 
-// ═══ Der Ort ═══
+// \u2550\u2550\u2550 Der Ort \u2550\u2550\u2550
 VS.ORTE.bruecke = {
   name: 'Puente', nahMax: 2, festMax: 2, luftHell: 2.6, feld: { x0: -60, z0: -84, b: 104, t: 138 },
   kamera: { x: 0, z: 4, ab: 50, hoch: 20.5, dreh: .50, fov: 40, fovH: 56, schauY: 6.0, schauYH: 4, schauZ: -8, folge: [.36, .42], ein: { x: 2, z: 6, ab: 72, hoch: 30, dreh: .74, fov: 44, sy: 15, sz: -20, dauer: 4.6 }, einH: { x: 2, z: 8, ab: 84, hoch: 34, dreh: .46, fov: 60, sy: 14, sz: -20, dauer: 4.6 } },
@@ -4739,7 +4747,7 @@ VS.ORTE.bruecke = {
     B.feuer = F.wirkung.brennt(-2.5, .75, -19.5, 1.15, 1e5); B.feuer2 = F.wirkung.brennt(-9.6, 1.4, -52.5, 1.5, 1e5); B.feuer3 = F.wirkung.brennt(B.lager[0], B.lager[1] + .25, B.lager[2], .85, 1e5, { dunkel: .35 });
     k.brS = k.ding({ art: 'brstrom', bau: 'brstrom', br: 1, klein: 1, fern: 1, licht: 0, x: 0, z: -90, r: .1, n: (a.n || 300) - Math.round((a.n || 300) * .38) }).nr; k.ausgang = [0, 42]; k.weg(0, 42, 0);
 
-    // ── Kamera, Zeiger, Ring: Fahrbahn, Pfeiler, Wasser ──
+    // \u2500\u2500 Kamera, Zeiger, Ring: Fahrbahn, Pfeiler, Wasser \u2500\u2500
     var ray = new T.Raycaster(), p2 = new T.Vector2();
     F.bodenPunkt = function (x, y) {
       var o, r, t, X, Q, p = null, q, b, i, h, f; ray.setFromCamera(p2.set(x * 2 - 1, 1 - y * 2), this.kam); o = ray.ray.origin; r = ray.ray.direction;
@@ -4752,7 +4760,7 @@ VS.ORTE.bruecke = {
     F.wirkung.hoehe = function (x, z) { return BR.oben(k, x, z); };
     B.nahOrte = function (x, z, weiter) { if (Math.abs(x) > 6 || Math.abs(z) > HB) return null; var L = [], d = weiter || 0, s = F.wirkung.w() < .75 ? 0 : PI; [[s + .55, 9.5, 2.9], [s - .55, 9.5, 2.9], [s, 11, 3.6], [PI - s + .5, 9.5, 2.9], [PI - s - .5, 10, 3.2], [s + .9, 11, 4.6]].forEach(function (q) { L.push({ x: x + C(q[0]) * (q[1] + d), z: z + S(q[0]) * (q[1] + d), y: q[2], a: q[0], d: q[1] + d, dr: q[0] < s + .1 ? .30 : -.30 }); }); return L; };
 
-    // ── jeder Schritt ──
+    // \u2500\u2500 jeder Schritt \u2500\u2500
     B.melde = function (m) { melden(F, B, m); };
     B.schritt = function (dt, uhr) {
       sch.call(B, dt, uhr); B.platsch = Math.max(0, B.platsch - dt * 60); var W = B.wasser, i, b, r, f, hoch = F.breite < F.hoehe, X = F.wirkung;
@@ -4791,7 +4799,7 @@ VS.ORTE.bruecke = {
   }
 };
 
-// ═══ Anmelden: Angaben für Lagebericht und Bericht, dazu der Probeauftrag ═══
+// \u2550\u2550\u2550 Anmelden: Angaben für Lagebericht und Bericht, dazu der Probeauftrag \u2550\u2550\u2550
 (VS.NEUORT = VS.NEUORT || {}).bruecke = {
   name: 'Puente', wo: 'en el puente', eck: 'FOTO AÉREA · 20:10<br>ALTURA 76 M',
   punkte: [['strasse', 'Los tramos llenos <b>se rompen</b> antes, así que espera un poco'], ['ziel', 'Si cae un <b>pilar</b>, caen dos tramos']],
@@ -4805,7 +4813,7 @@ VS.BRUECKENAUF = { ort: 'bruecke', lage: undefined, n: 300, saat: 5, takt: 1.1, 
   funk: 'Trueno Uno, aquí Foxtrot. Ustedes ya cruzaron y, por desgracia, los demás están a punto. Unos 300, todos por el mismo puente. Construido en 1961, aguanta doce toneladas. Encárguense de que no tenga que aguantarlas más.' };
 })();
 ;
-/* Vollserie – Zielgebiet: verbindet Rechenkern, Horde, Wirkung, Ort und Kamera. Hier geht die Lutzi ab.
+/* Vollserie \u2013 Zielgebiet: verbindet Rechenkern, Horde, Wirkung, Ort und Kamera. Hier geht die Lutzi ab.
    Regie: ruhige Übersicht von schräg oben, dazu wenige Zeitlupen-Umschnitte ganz nah ran, wenn eine Rakete mitten in eine Traube fliegt. */
 (function () {
   'use strict';
@@ -4817,7 +4825,7 @@ VS.BRUECKENAUF = { ort: 'bruecke', lage: undefined, n: 300, saat: 5, takt: 1.1, 
   };
   var P = VS.Feld.prototype;
 
-  // Ort aufbauen. ort: siehe vs-orte.js; auftrag: {saat, leute:[…]}
+  // Ort aufbauen. ort: siehe vs-orte.js; auftrag: {saat, leute:[\u2026]}
   P.laden = function (ort, auftrag) {
     this.raeumen(); var F = ort.feld, a = auftrag || {}, st = VS.lichtVon && !ort.lichtFest ? VS.lichtVon(ort, a.licht) : ort.stimmung, s = this.sonne; this.ort = ort; this.stim = st; this.auftrag = a; this.kamA = Object.assign({}, ort.kamera, a.kamera); this.sei = C(this.kamA.dreh || 0) < 0 ? -1 : 1; this.anflugR = new T.Vector3(.50 * this.sei, -.80, -.34 * this.sei).normalize(); var N = ort.fenster || F, ra = ort.fenster ? 0 : 12; this.karte = new VS.Lichtkarte(this.r, this.welt, N.x0 - ra, N.z0 - ra, N.b + 2 * ra, N.t + 2 * ra, 240); this.boden = new VS.Bodenbild(this.r, N.x0, N.z0, N.b, N.t, this.opt.bodenBild || 2048);
     this.wirkung = new VS.Wirkung(this.szene, this.welt, { boden: this.boden, guete: this.guete, blut: this.blutAn, wolken: this.opt.wolken || 320, teilchen: this.opt.teilchen || 4096, saat: a.saat, windX: st.wind && st.wind[0], windZ: st.wind && st.wind[1] }); this.horde = new VS.Horde(this.szene, this.welt, { puppen: this.opt.puppen || 384, fein: this.opt.fein || 1, schatten: this.opt.schatten !== false, einfach: this.opt.einfach });
@@ -4836,7 +4844,7 @@ VS.BRUECKENAUF = { ort: 'bruecke', lage: undefined, n: 300, saat: 5, takt: 1.1, 
   P.raeumen = function () { if (!this.kern) return; if (this.schweif) this.schweif.weg(); if (this.rn) this.rn.forEach(function (m) { this.szene.remove(m); }, this); this.rn = null; if (this.geraet) this.geraet.weg(); this.wirkung.weg(); this.horde.weg(); if (this.trumm) this.trumm.weg(); if (this.bau && this.bau.weg) this.bau.weg(); this.szene.remove(this.kuppel); this.kuppel.geometry.dispose(); this.kuppel.material.dispose(); this.himmel.weg(); this.boden.ziel.dispose(); this.karte.ziel.dispose(); this.kern = null; };
   P.groesse = function (b, h) { this.breite = b; this.hoehe = h; this.kam.aspect = b / h; this.bild.groesse(b, h); };
 
-  // ── Bild aus dem Rechenkern ──
+  // \u2500\u2500 Bild aus dem Rechenkern \u2500\u2500
   P.mitteVon = function (typ, maske) { var k = typ * 4096 + maske, m = this.mitteMerk[k]; if (!m) { m = this.mitteMerk[k] = [0, 0, 0, 0]; VS.teilMitte(typ, maske, m); } return m; };
   P.leuteMalen = function () {
     var k = this.kern, u = k.u, H = this.horde, p = k.puppen, z0 = H.zeilen0, O = [0, 0, 0], n = k.n, i, clip = k.tab.clip, namen = k.klippen, FR = VS.FRAUEN; H.beginn(this.kam, this.hoehe, k.zahl.tot); H.deckt = this.bau && this.bau.deckt || null; var gb = H.spar && this.regie && !this.regie.warte && this.regie.grob || 0; H.g1 = gb > 1 ? 330 : gb ? 250 : 150; H.g0 = gb > 1 ? 900 : gb ? 640 : 380; if (gb > 1) H.g2 = Math.max(H.g2 || 46, 80); H.u.uUhr.value = this.uhr;
@@ -4854,7 +4862,7 @@ VS.BRUECKENAUF = { ort: 'bruecke', lage: undefined, n: 300, saat: 5, takt: 1.1, 
     if (this.bau && this.bau.figuren) this.bau.figuren(H); H.ende(p); if (this.trumm) this.trumm.malen(k);
   };
 
-  // ── Meldungen des Kerns in Bild und Ton übersetzen ──
+  // \u2500\u2500 Meldungen des Kerns in Bild und Ton übersetzen \u2500\u2500
   var TUN = {
     einschlag: function (F, m) { var X = F.wirkung, art = m[1], x = m[2], z = m[3], g = m[4], o = F.ort.boden ? F.ort.boden(x, z) : {}; if (m[5] > 1.2) { X.wandtreffer(x, m[5], z, m[6], m[7], g, art); F.welle(x, z, 1); } else if (art === 'splitter') { X.einschlag(x, z, g, o); F.welle(x, z, 1); } else if (art === 'brand') { X.brandball(x, z, g); F.welle(x, z, .8); } else if (art === 'oel') X.altoel(x, z, g); else F.landung(art, x, z, g); F.klang('einschlag', x, z, art); if (F.treffer) F.treffer(art, x, z); },
     mine: function (F, m) { F.wirkung.einschlag(m[1], m[2], .62, { hart: 0 }); F.klang('einschlag', m[1], m[2], 'mine'); },
@@ -4867,7 +4875,7 @@ VS.BRUECKENAUF = { ort: 'bruecke', lage: undefined, n: 300, saat: 5, takt: 1.1, 
     platt: function (F, m) { F.wirkung.blutstoss(m[1], .5 + F.wirkung.hoehe(m[1], m[2]), m[2], m[3], m[4], 1.5); F.klang('platt', m[1], m[2]); }, feuer: function (F, m) { if (F.wirkung.quellen.length < 46 * F.guete + 10) F.wirkung.brennt(m[1], F.wirkung.hoehe(m[1], m[2]), m[2], m[3], m[4]); }, brennt: function (F, m) { if (F.fackeln.length < 34 * F.guete + 6) { var u = F.kern.u, q = F.wirkung.brennt(u.x[m[1]], .5, u.z[m[1]], .42, m[2] + 1.5); F.fackeln.push({ i: m[1], q: q }); } F.klang('fauch', F.kern.u.x[m[1]], F.kern.u.z[m[1]]); },
     eis: function (F, m) { F.wirkung.scherben(m[1], m[2], m[3], 'eis', 16, 8); F.wirkung.rauchBallen(m[1], m[2], m[3], 2.2, { f: [.6, .68, .74], deck: .4, tempo: 2 }); F.klang('eis', m[1], m[3]); }, funken: function (F, m) { F.wirkung.strahl(0, m[1], m[2], m[3], 24, 3, 11, .1, 1.3, .5, .012, .025, 1, 2, [7, 0, 0]); F.klang('metall', m[1], m[3]); }, schild: function (F, m) { TUN.funken(F, [0, m[1], 1.1, m[2]]); },
     poltert: function (F, m) { F.klang('poltert', m[1], m[2], m[3], m[4]); }, anflug: function (F, m) { F.klang('anflug', m[2], m[3], m[4], m[1]); if (!(F.bau && F.bau.anflug && F.bau.anflug(m))) F.pruefeNah(m); }, abschuss: function (F, m) { F.klang('abschuss', 0, 0, m[2]); if (F.beiAbschuss) F.beiAbschuss(m[2]); }, bilanz: function (F, m) { if (m[1] >= 3) F.wirkung.blutstern(m[2], m[3], m[1]); F.bestPruefen(m); if (F.beiBilanz) F.beiBilanz(m[1], m[2], m[3], m[4]); }, tot: function (F, m) { if (F.beiTot) F.beiTot(m[1], m[2], m[3], m[4]); },
-    // ── Fahrzeuge, Masten, Gas, Riesenrad ──
+    // \u2500\u2500 Fahrzeuge, Masten, Gas, Riesenrad \u2500\u2500
     scheiben: function (F, m) { F.wirkung.scherben(m[1], 1.25, m[2], 'glas', 24 * m[5], 8); F.klang('glas', m[1], m[2]); }, alarm: function (F, m) { F.alarme[m[1]] = { x: m[2], z: m[3], t: m[4] }; F.klang('alarm', m[2], m[3], m[1]); }, alarmaus: function (F, m) { var a = F.alarme[m[1]]; if (a) F.klang('alarmaus', a.x, a.z, m[1]); delete F.alarme[m[1]]; },
     autobrand: function (F, m) { F.wirkung.brennt(m[2], .75, m[3], .95, m[5] + .4); F.klang('fauch', m[2], m[3]); }, autoknall: function (F, m) { F.wirkung.autoknall(m[1], m[2], m[3]); F.welle(m[1], m[2], 1); F.klang('autoknall', m[1], m[2], m[3]); },
     flammteil: function (F, m) { if (F.flammen.length > 20 * F.guete + 6) return; var b = F.kern.br, k = m[1]; if (k < 0) return; F.flammen.push({ k: k, art: b.art[k], q: F.wirkung.brennt(b.x[k], b.y[k], b.z[k], Math.min(1.25, .55 * m[3] + .12), m[2]) }); },
@@ -4906,7 +4914,7 @@ VS.BRUECKENAUF = { ort: 'bruecke', lage: undefined, n: 300, saat: 5, takt: 1.1, 
   P.wellchen = function (x, z) { this.welle(x, z, .35); };
   P.welle = function (x, z, k, um) { this.wellen.push({ x: x, z: z, t: this.uhr, k: k, um: um }); if (this.wellen.length > 2) this.wellen.shift(); };
 
-  // ── Regie: Zeitlupe ──
+  // \u2500\u2500 Regie: Zeitlupe \u2500\u2500
   var NIE = { sirene: 1, nebel: 1, minen: 1, saege: 1, oel: 1 };        // da passiert beim Aufschlag nichts, was man in Zeitlupe sehen will (Altöl: nur schwarz)
 /* Freie Sicht? Aus der geplanten Stelle wird das Bild winzig klein gezeichnet und je Bildpunkt die Entfernung gelesen.
 Liefert 0 (alles verstellt) bis 1 (frei). Kostet etwa so viel wie ein halbes Bild, darum höchstens eine Stelle je Bild */
@@ -4925,7 +4933,7 @@ f = v(this.opt.einfach ? 1.4 : .5); if (!this.opt.einfach && f > .6) f = Math.mi
 };
 P.sucheGanz = function (x, z, weiter, hoch, n) { var q = this.suchen(x, z, weiter, hoch); this.leuteMalen(); while (!q.fertig && q.i < (n || 10)) this.sucheSchritt(q); return q; };
   /* Treffer hoch an der Hauswand: Kamera hängt vor der Fassade, und der Blick fällt mit dem, was herausfällt. Nur wenn dort jemand wohnt */
-P.vorWand = function (x, z, nx, nz, ab, hoch) {                          // freie Stellen davor, ohne Baum im Bild → [[x, z, Abstand zum nächsten Baum], …]
+P.vorWand = function (x, z, nx, nz, ab, hoch) {                          // freie Stellen davor, ohne Baum im Bild \u2192 [[x, z, Abstand zum nächsten Baum], \u2026]
 var L = this.bau && this.bau.baeumeNah || [], w = this.wirkung.w, F = this.ort.feld, O = [], i, j; for (i = 0; i < 9; i++) { var s = (i - 4) * 1.9 + w.von(-.6, .6), X = x + nx * ab + nz * s, Q = z + nz * ab - nx * s, e = 9; if (X < F.x0 + 2 || X > F.x0 + F.b - 2 || Q < F.z0 + 2 || Q > F.z0 + F.t - 2) continue; for (j = 0; j < L.length; j++) if (L[j][2] > hoch - 1) { var t = VS.klemm(((L[j][0] - X) * (x - X) + (L[j][1] - Q) * (z - Q)) / ((x - X) * (x - X) + (z - Q) * (z - Q)), 0, .92); e = Math.min(e, H2(L[j][0] - X - (x - X) * t, L[j][1] - Q - (z - Q) * t)); } e -= Math.abs(s) < 2.5 ? .8 : 0; if (e > 2.2) O.push([X, Q, e]); } return O.sort(function (p, q) { return q[2] - p[2]; });
 };
 P.freiste = function (L, y, x, hoch, z, fov, ab) { var b = null, bf = ab || 0, n = Math.min(L.length, this.opt.einfach ? 3 : 7), i, f; for (i = 0; i < n; i++) { f = this.sicht(L[i][0], y, L[i][1], x, hoch, z, fov); if (f > bf) { bf = f; b = L[i]; } if (f > .92) break; } return b; };
@@ -4952,7 +4960,7 @@ P.festHub = function (R) { var o = [], q; this.festSuche(R, R.such ? 2 : 4); q =
 P.regieFest = function (R, rest) { var A = this.regie; if (this.ohneNah || this.ende || this.festN >= (this.ort.festMax || 4)) return false; if (A && A.art === 'fest') return A.warte; if (A && !A.warte) return false; this.festN++; this.nahT = this.uhr; this.regie = Object.assign({}, R, { art: 'fest', te: this.kern.zeit + (rest || 0), t: 0, warte: true, o: [] }); return true; };
 P.festMerken = function (art, R, rest) { if (this.ende) return; var L = this.film, i, c = null, t = this.kern.zeit; for (i = L.length - 1; i >= 0 && !c; i--) if (L[i].t < t - .25) c = L[i]; (this.festK[art] = this.festK[art] || []).push(Object.assign({}, R, { te: t + (rest || 0), schnapp: c ? c.s : this.kern.merken(), bo: c ? c.bo : this.boden.nr })); };
 // Wie dicht steht der Staub an einer Stelle? Ab etwa 2 sieht man in der Nahaufnahme nur noch Grau
-/* Wo steht die Wolke c zur Wirkungszeit t, wie dick ist sie? → O = [x, y, z, Halbmesser, Deckung], falsch = zählt nicht */
+/* Wo steht die Wolke c zur Wirkungszeit t, wie dick ist sie? \u2192 O = [x, y, z, Halbmesser, Deckung], falsch = zählt nicht */
 function qualm(c, t, O) {
   if (c.a === 4 || c.a === 6) return false; var al = t - c.t0; if (al < (c.a === 2 ? .1 : .3)) return false; var f = 64 * Math.pow(al * c.tempo / c.n[2], 1 / c.n[3]) - .35; if (f > 60) return false;
   var r = c.br * (1 + c.wachs * al) * .5 * (c.a < 2 ? .10 + .72 * Math.pow(f / 64, .45) : .78); O[0] = c.x; O[1] = c.weise === 0 ? c.y + r * .9 : c.y; O[2] = c.z; O[3] = r; O[4] = c.deck * (1 - VS.weich(38, 60, f)); return r > 1;
@@ -5041,7 +5049,7 @@ else if (R && R.art === 'fest' && !R.warte) { q = R.o; if (!q.length) R.bild(thi
     var u = this.kern.u, i, p; x.fillStyle = 'rgba(255,255,255,.85)'; for (i = 0; i < this.kern.n; i++) if (u.zu[i] && u.leben[i] && u.zu[i] !== Z.faehrt) { p = this.bildOrt(u.x[i], 1, u.z[i]); x.fillRect(p[0] * b - 1, p[1] * h - 1, 2.2, 2.2); } var w = VS.wuerfel(9); for (i = 0; i < b * h / 700; i++) { x.fillStyle = w() < .5 ? 'rgba(255,255,255,.10)' : 'rgba(0,0,0,.16)'; x.fillRect(w() * b, w() * h, 1 + w() * 2, 1); } for (i = 0; i < h; i += 3) { x.fillStyle = 'rgba(0,0,0,.10)'; x.fillRect(0, i, b, 1); } var g = x.createRadialGradient(b / 2, h / 2, h * .3, b / 2, h / 2, b * .68); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.62)'); x.fillStyle = g; x.fillRect(0, 0, b, h);
     (marken || []).forEach(function (m) { aus.push(this.bildOrt(m[0], 2, m[1])); }, this); U.vwNebel.value.w = n; U.vwBodenN.value.x = bn; U.vwSpot.value.w = sw; this.hellF = 1; this.regie = alt[2]; this.groesse(alt[0], alt[1]); return aus;
   };
-  // Bildort (0..1) → Stelle am Boden
+  // Bildort (0..1) \u2192 Stelle am Boden
   P.bodenPunkt = function (x, y) { this.ray.setFromCamera(new T.Vector2(x * 2 - 1, 1 - y * 2), this.kam); var rr = this.ray.ray, wq = this.kern && this.kern.wandStrahl ? this.kern.wandStrahl(rr.origin, rr.direction) : null, p = rr.intersectPlane(this.eb, new T.Vector3()); if (wq && (!p || wq.t < rr.origin.distanceTo(p))) { var wo = new T.Vector3(wq.x, wq.y, wq.z); wo.wand = wq; return wo; } if (this.kern && this.kern.stufe) { var ho = this.kern.stufe, qs = rr.origin.y > ho && rr.direction.y < 0 ? (rr.origin.y - ho) / -rr.direction.y : -1, qx = rr.origin.x + rr.direction.x * qs, qz = rr.origin.z + rr.direction.z * qs; if (qs > 0 && this.kern.grund(qx, qz) > ho - .3) p = new T.Vector3(qx, ho, qz); } if (!p) return null; var F = this.ort.feld; p.x = VS.klemm(p.x, F.x0 + 2, F.x0 + F.b - 2); p.z = VS.klemm(p.z, F.z0 + 2, F.z0 + F.t - 2); return p; };
 
   // Hochkant ist das Bild schmal: Da schwenkt die Kamera fast ganz mit dem Ziel mit, sonst käme man nicht an die Ränder
@@ -5056,7 +5064,7 @@ else if (R && R.art === 'fest' && !R.warte) { q = R.o; if (!q.length) R.bild(thi
   };
 })();
 ;
-/* Vollserie – Spuren: Was kaputt ist, bleibt kaputt.
+/* Vollserie \u2013 Spuren: Was kaputt ist, bleibt kaputt.
    Nach einem Auftrag merkt sich der Spielstand, wo es eingeschlagen hat, wo das Riesenrad liegt und welches Treppenhaus gefallen ist.
    Kommt man an denselben Ort zurück, läuft das alles vor dem Aufbau der Horde noch einmal im Zeitraffer ab, ohne Bild und Ton.
    Danach ist alles kalt: Krater, Ruß, Wracks und Trümmer liegen genau da, wo sie nach der eigenen Salve liegen geblieben sind. */
@@ -5066,7 +5074,7 @@ else if (R && R.art === 'fest' && !R.warte) { q = R.o; if (!q.length) R.bild(thi
   var ART = ['splitter', 'brand', 'vakuum', 'oel'];
   function r1(v) { return Math.round((v || 0) * 10) / 10; } function r2(v) { return Math.round((v || 0) * 100) / 100; }
 
-  // ── Merken: jeder Einschlag zählt mit, solange eine Liste da ist (wird beim Feuern angelegt) ──
+  // \u2500\u2500 Merken: jeder Einschlag zählt mit, solange eine Liste da ist (wird beim Feuern angelegt) \u2500\u2500
   var ein0 = K.einschlag;
   K.einschlag = function (art, x, z, y, nx, nz) { var a = ART.indexOf(art); if (this.spur && a >= 0 && this.spur.length < 48) this.spur.push(y > 0 ? [a, r1(x), r1(z), r1(y), r2(nx), r2(nz)] : [a, r1(x), r1(z)]); return ein0.apply(this, arguments); };
   VS.spurNehmen = function (F) {
@@ -5074,7 +5082,7 @@ else if (R && R.art === 'fest' && !R.warte) { q = R.o; if (!q.length) R.bild(thi
     if (k.platten) s.haus = k.platten.map(function (n) { return k.dinge[n]; }).filter(function (d) { return d.stand > 1; }).map(function (d) { return d.auf; }); return s;
   };
 
-  // ── Das Riesenrad, wie es nach dem Sturz dasteht. o = [Fuß x, Fuß z, Drehung, Stellung, Seite, Neigung, Gondeln (Bitmuster), lehnt] ──
+  // \u2500\u2500 Das Riesenrad, wie es nach dem Sturz dasteht. o = [Fuß x, Fuß z, Drehung, Stellung, Seite, Neigung, Gondeln (Bitmuster), lehnt] \u2500\u2500
   VS.radLegen = function (k, d, o) {
     var R = VS.RAD, w = k.w, i, a, q, x, z; if (d.sperr) k.sperre(d.x, d.z, d.sperr[0], d.sperr[1], d.w, 0); d.w0 = d.w; d.zu = 4; d.cx = o[0]; d.cz = o[1]; d.w = o[2] || 0; d.a = o[3] || 0; d.seit = o[4] || 1; d.kipp = o[5] || PI / 2 - .03; d.gond = o[6] || 0; d.lehnt = -1; d.schutt = 0; d.v = d.va = d.t = 0; d.cy = R.r + .07; d.rest = 1; d.kaputt = true; d.licht = 0; d.fl = 3; d.alt = 1;
     if (d.sperr) k.sperre(d.x, d.z, 3.4, 3, d.w0, 1); k.sperre(d.cx, d.cz, 11.5, 1.6, d.w, 1); d.merk = o[7] ? 1 : 0; q = VS.radMitte(d);
@@ -5083,7 +5091,7 @@ else if (R && R.art === 'fest' && !R.warte) { q = R.o; if (!q.length) R.bild(thi
   // Steht die Wand noch, an der es lehnt? Sonst liegt es auf dem Schutt
   VS.radStuetze = function (k) { k.dinge.forEach(function (d) { if (d.art !== 'riesenrad' || !d.alt || !d.merk) return; var o = VS.radOben(d), h = VS.wandBei && VS.wandBei(k, o[0], o[1], o[2], 1.2); if (h) { d.lehnt = h.nr; VS.wandKracht(k, h, o[0], o[1] - .6, o[2], 5.4); } else { d.kipp = 1.40; d.schutt = 1; d.gond = 0; } }); };
 
-  // ── Der eine große Augenblick: Es bricht aus der Halterung, rollt quer durch die Horde und schlägt hin. Antippen kürzt ab ──
+  // \u2500\u2500 Der eine große Augenblick: Es bricht aus der Halterung, rollt quer durch die Horde und schlägt hin. Antippen kürzt ab \u2500\u2500
   function daRad(k) { return k.dinge.filter(function (q) { return q.art === 'riesenrad' && !q.alt; })[0]; }
   VS.radRegie = function (F) {
     var k = F.kern, d = daRad(k), W = VS.weich, ux, uz, nx, nz, s0 = {}, q, P; if (!d || F.ohneNah || F.ende) return false; ux = C(d.w) * d.ri; uz = -S(d.w) * d.ri; nx = S(d.w); nz = C(d.w);
@@ -5105,7 +5113,7 @@ else if (R && R.art === 'fest' && !R.warte) { q = R.o; if (!q.length) R.bild(thi
   };
   // Birken, die ihm im Weg stehen (und der Kamera): sind danach platt
   VS.radFrei = function (F) { if (F.stadt) [[30, -18, 9], [22.2, -.8, 4.8]].forEach(function (q) { F.stadt.lichten(0, q); }); };
-  // ── Was im Zeitraffer mitspielt. Alles andere bleibt unberührt stehen ──
+  // \u2500\u2500 Was im Zeitraffer mitspielt. Alles andere bleibt unberührt stehen \u2500\u2500
   var GEHT = { auto: 1, tank: 1, kram: 1, zelt: 1, licht: 1, strom: 1, fass: 1, gas: 1, dixi: 1, platte: 1, container: 1 }, RUSS = { einschlag: 1, autoknall: 5.4, tankknall: 11, fassknall: 3.2, gasknall: 2.6 };
   /* a: { e: Einschläge, rad: Lage, haus: gefallene Treppenhäuser, heil: { Art: 1 } bleibt ganz, trumm: so viele Teile bleiben liegen } */
   VS.spurLegen = function (F, a) {
@@ -5131,7 +5139,7 @@ else if (R && R.art === 'fest' && !R.warte) { q = R.o; if (!q.length) R.bild(thi
   };
 })();
 ;
-/* Vollserie – Gerät am Ziel: was man von der Sonder-Munition sieht. Kreissägeblatt, Minen mit Zünder, Sirene mit Warnblitz, dazu die Fahrt hinter der Säge her.
+/* Vollserie \u2013 Gerät am Ziel: was man von der Sonder-Munition sieht. Kreissägeblatt, Minen mit Zünder, Sirene mit Warnblitz, dazu die Fahrt hinter der Säge her.
    Alle Formen werden gerechnet, jedes Gerät kostet nur ein, zwei Zeichen-Aufrufe. */
 (function () {
   'use strict';
@@ -5207,20 +5215,20 @@ else if (R && R.art === 'fest' && !R.warte) { q = R.o; if (!q.length) R.bild(thi
     for (i = 0; i < k.minen.length; i++) if (this.an(k.minen[i], k.zeit)) karte.dazu(k.minen[i].x, k.minen[i].z, 1.5, .55, .012, .006);
   };
 
-  // ── Fahrt hinter der Säge her ──
+  // \u2500\u2500 Fahrt hinter der Säge her \u2500\u2500
   var FP = VS.Feld.prototype;
   FP.saegeFahrt = function (n) { var k = this.kern, s = k.saegen[k.saegen.length - 1]; if (!s || this.ohneNah || this.ende || this.saegeN || n < 7 || this.regie && !this.regie.warte) return; this.saegeN = 1; this.regie = { art: 'saege', s: s, w: s.w, t: 0, y: 3.7 }; };
   FP.saegeSchritt = function (R, dt) { var k = this.kern, kp = this.kam.position; if (R.t > .3 && this.imStaub(kp.x, kp.z, kp.y) > 1.1) { R.zu = (R.zu || 0) + dt; if (R.zu > .45) R.ab = true; } if (k.saegen.indexOf(R.s) < 0 || R.t > (R.nochmal ? 5 : 4.2) || R.ab && R.t > .4) { this.regie = null; if (this.nachNah) this.nachNah(); return 1; } var d = ((R.s.w - R.w) % 6.28319 + 9.42478) % 6.28319 - 3.14159; R.w += d * Math.min(1, dt * 3.2); return R.nochmal ? .40 : R.t < .25 ? .16 : .24; };
   FP.saegeKamera = function (R, c, dt) { var s = R.s, a = C(R.w), b = S(R.w), x = s.x - a * 3.3 - b * 3.0, z = s.z - b * 3.3 + a * 3.0, y = 3.7; R.y += (y - R.y) * Math.min(1, dt * 4); c.fov = this.breite < this.hoehe ? 74 : 60; c.near = .1; c.position.set(x, R.y, z); this.v1.set(s.x + a * .8, .75, s.z + b * .8); };
 })();
 ;
-/* Vollserie – der Werfer: Zusammenbau, Bewegung (Rohre hoch, Drehkranz, Stützen, Räder) und Lack mit freien Farben, Mustern, Glanz, Schmutz, Blut.
+/* Vollserie \u2013 der Werfer: Zusammenbau, Bewegung (Rohre hoch, Drehkranz, Stützen, Räder) und Lack mit freien Farben, Mustern, Glanz, Schmutz, Blut.
    Achsen wie im Film: x = vorn, y = links, z = oben. Die Gruppe ist gedreht, im Spiel ist y oben. */
 (function () {
   'use strict';
   var VS = window.VS, T, K = null;                                   // K = einmal gebaute Netze und Bilder
 
-  // ── Stoffe: Farbe, Rauheit, Metall, Leuchten (Reihenfolge wie in blender/verpacken.py) ──
+  // \u2500\u2500 Stoffe: Farbe, Rauheit, Metall, Leuchten (Reihenfolge wie in blender/verpacken.py) \u2500\u2500
   var STOFF = [
     [0x000000, .5, 0, 0], [0x000000, .6, 0, 0], [0x2b2c2b, .50, .75, 0], [0x17181a, .86, 0, 0], [0x000000, .6, 0, 0], [0x0c1216, .06, .1, 0], [0xf4f1e6, .12, .1, 0], [0x7a0c08, .22, 0, 0], [0xd06a10, .25, 0, 0], [0x030303, .95, 0, 0],
     [0x56584a, .95, 0, 0], [0x5a6152, .45, .35, 0], [0xc9a51c, .5, 0, 0], [0xdadad4, .5, 0, 0], [0x0d0e0f, .5, .1, 0], [0x1c211a, .5, .2, 0], [0x7d6545, .85, 0, 0], [0xe8ebee, .10, 1, 0], [0xe2590c, .42, 0, 0], [0x9ea3a6, .34, .9, 0],
@@ -5300,7 +5308,7 @@ else if (R && R.art === 'fest' && !R.warte) { q = R.o; if (!q.length) R.bild(thi
     return m;
   }
 
-  // ── Musterfeld: vier unabhängige, nahtlose Wolkenfelder (Tarnung groß, Tarnung zweit, Streifen, feines Korn) ──
+  // \u2500\u2500 Musterfeld: vier unabhängige, nahtlose Wolkenfelder (Tarnung groß, Tarnung zweit, Streifen, feines Korn) \u2500\u2500
   function musterfeld() {
     var N = 256, d = new Uint8Array(N * N * 4), w = VS.wuerfel(4711);
     function gitter(g) { var a = new Float32Array(g * g); for (var i = 0; i < a.length; i++) a[i] = w(); return function (x, y) { x = (x % 1 + 1) % 1 * g; y = (y % 1 + 1) % 1 * g; var ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); var x1 = (ix + 1) % g, y1 = (iy + 1) % g; ix %= g; iy %= g; return (a[iy * g + ix] * (1 - fx) + a[iy * g + x1] * fx) * (1 - fy) + (a[y1 * g + ix] * (1 - fx) + a[y1 * g + x1] * fx) * fy; }; }
@@ -5330,7 +5338,7 @@ else if (R && R.art === 'fest' && !R.warte) { q = R.o; if (!q.length) R.bild(thi
   // Rakete fürs Zielgebiet: dasselbe Modell, Spitze nach +z gedreht
   VS.raketeFuerFeld = function (welt) { if (!K) return null; var g = K.G.rakete.clone(); g.rotateY(-Math.PI / 2); var u = lackstoff(); u.uDreck.value = 0; return { netz: g, stoff: welt.an(stoff(u)) }; };
 
-  // ── Ein Werfer ──
+  // \u2500\u2500 Ein Werfer \u2500\u2500
   VS.Werfer = function (welt) {
     this.welt = welt || null; var W = this, L = K.L, G = K.G, u = this.u = lackstoff(), V = function (a) { return new T.Vector3(a[0], a[1], a[2]); }, g = this.g = new T.Group(), inn = this.innen = new T.Group(); inn.rotation.x = -Math.PI / 2; g.add(inn);
     function teil(n, eltern, ort, versatz) { var m = new T.Mesh(G[n], W.neuerStoff(versatz)); if (ort) m.position.copy(ort); m.castShadow = m.receiveShadow = true; eltern.add(m); return m; }
@@ -5360,7 +5368,7 @@ else if (R && R.art === 'fest' && !R.warte) { q = R.o; if (!q.length) R.bild(thi
     });
     this.raeder.instanceMatrix.needsUpdate = this.beineA.instanceMatrix.needsUpdate = this.beineI.instanceMatrix.needsUpdate = this.fuesse.instanceMatrix.needsUpdate = true;
   };
-  // ── Anbauten: alles, was es wirklich gibt (Bundeswehr, Straßenmeisterei, Bauernhof). Je Platz hängt höchstens eins. ──
+  // \u2500\u2500 Anbauten: alles, was es wirklich gibt (Bundeswehr, Straßenmeisterei, Bauernhof). Je Platz hängt höchstens eins. \u2500\u2500
   VS.PLAETZE = {
     front: ['buegel', 'pflug', 'keil', 'fraese', 'flegel'], schutz: ['platten'], rand: ['draht', 'zaun'], arm: ['maeher'], scheiben: ['gitter'], waffe: ['mg', 'zwilling', 'gmw', 'mk20'],
     licht: ['lichtleiste', 'sucher', 'rundum'], ton: ['fanfaren', 'lautsprecher'], becher: ['becher'], kisten: ['kisten'], auspuff: ['rohre'], raeder: ['schneekette', 'radkappe'] };
@@ -5369,7 +5377,7 @@ else if (R && R.art === 'fest' && !R.warte) { q = R.o; if (!q.length) R.bild(thi
     if (K.A) return Promise.resolve(K.A);
     return Promise.all([VS.paket('anbau'), VS.textur(VS.BILD.anbau, { an: 8, halb: 1 })]).then(function (r) { var p = r[0], G = {}; Object.keys(p.kopf.teile).forEach(function (k) { G[k] = VS.netz(p, p.kopf.teile[k]); if (/^(pflug|keil|fraese|flegel)$/.test(k)) { var as = G[k].attributes.aStoff; for (var i = 0; i < as.count; i++) if (Math.round(as.getX(i)) === 21) as.setX(i, 18); } }); K.A = { G: G, O: p.kopf.orte, back: r[1] }; return K.A; });
   };
-  // wahl: { front: 'pflug', rand: 'draht', … } – fehlende Plätze bleiben leer
+  // wahl: { front: 'pflug', rand: 'draht', \u2026 } \u2013 fehlende Plätze bleiben leer
   P.anbauen = function (wahl) {
     var W = this, A = K.A, u = this.u; wahl = wahl || {}; (this.an || []).forEach(function (m) { if (m.parent) m.parent.remove(m); m.material.dispose(); if (m.isInstancedMesh) m.dispose(); }); this.an = []; this.wellen = []; this.wahl = wahl; this.radteil = null; this.waffe = this.mg; this.mg.visible = true; if (!A) return;
     function dran(n, eltern) { var o = A.O[n], v = o ? new T.Vector3(o[0], o[1], o[2]) : null, m = new T.Mesh(A.G[n], W.neuerStoff(v, A.back)); if (v) m.position.copy(v); m.castShadow = m.receiveShadow = true; (eltern || W.auf).add(m); W.an.push(m); return m; }
@@ -5394,9 +5402,9 @@ else if (R && R.art === 'fest' && !R.warte) { q = R.o; if (!q.length) R.bild(thi
     if (a.dreck !== undefined) u.uDreck.value = a.dreck; if (a.blut !== undefined) u.uBlut.value = a.blut; if (a.alt !== undefined) u.uAlt.value = a.alt; if (a.nass !== undefined) u.uNass.value = a.nass; if (a.licht !== undefined) u.uLicht.value = a.licht;
   };
 
-  // ═══ Die Dachwaffe aus der Nähe, für den Blick aus der Luke ═══
+  // \u2550\u2550\u2550 Die Dachwaffe aus der Nähe, für den Blick aus der Luke \u2550\u2550\u2550
   /* Alles aus gefasten Kästen, Drehteilen und Rohren gebaut, die Kanten sind blank gescheuert. Achsen wie am Wagen (x vorn, y links, z oben), Nullpunkt = Drehpunkt auf der Seelenachse.
-     Aufbau: nah (Lukenmitte) → ring (dreht mit dem Schützen) → dreh (Seite) → neig (Höhe) → stoss (Rückstoß). Gurt und Kasten hängen an der Wiege und bleiben beim Schuss ruhig. */
+     Aufbau: nah (Lukenmitte) \u2192 ring (dreht mit dem Schützen) \u2192 dreh (Seite) \u2192 neig (Höhe) \u2192 stoss (Rückstoß). Gurt und Kasten hängen an der Wiege und bleiben beim Schuss ruhig. */
   VS.KRANZ = .34;                                                    // so weit vor der Lukenmitte sitzt die Waffe auf dem Drehkranz
   function Bau() { this.p = []; this.n = []; this.c = []; this.a = []; this.ton([.16, .165, .175], .46, .6, .5); }
   Bau.prototype = {
@@ -5416,14 +5424,14 @@ else if (R && R.art === 'fest' && !R.warte) { q = R.o; if (!q.length) R.bild(thi
       for (s = 0; s < 2; s++) for (t = 0; t < 2; t++) { a = s ? 1 : -1; b = t ? 1 : -1; B.vier(p(s, t, 0, 0), p(s, t, 1, 0), p(s, t, 1, 1), p(s, t, 0, 1), [a, b, 0], 1); B.vier(p(s, 0, t, 0), p(s, 1, t, 0), p(s, 1, t, 2), p(s, 0, t, 2), [a, 0, b], 1); B.vier(p(0, s, t, 1), p(1, s, t, 1), p(1, s, t, 2), p(0, s, t, 2), [0, a, b], 1); for (var k = 0; k < 2; k++) B.drei(p(s, t, k, 0), p(s, t, k, 1), p(s, t, k, 2), [a, b, k ? 1 : -1], 1); }
       return B;
     },
-    // Seitenriss [[x, z], …] quer durchgezogen von y0 bis y1, ringsum gefast
+    // Seitenriss [[x, z], \u2026] quer durchgezogen von y0 bis y1, ringsum gefast
     platte: function (L, y0, y1, f) {
       var B = this, n = L.length, i, fl = 0, I = [], N = [], a, b, l, k, m = (y0 + y1) / 2; f = f === undefined ? .003 : f; for (i = 0; i < n; i++) { a = L[i]; b = L[(i + 1) % n]; fl += a[0] * b[1] - b[0] * a[1]; } if (fl < 0) L = L.slice().reverse(); for (i = 0; i < n; i++) { a = L[i]; b = L[(i + 1) % n]; l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; N.push([(b[1] - a[1]) / l, -(b[0] - a[0]) / l]); }
       for (i = 0; i < n; i++) { a = N[(i + n - 1) % n]; b = N[i]; k = Math.max(.35, 1 + a[0] * b[0] + a[1] * b[1]); I.push([L[i][0] - (a[0] + b[0]) / k * f, L[i][1] - (a[1] + b[1]) / k * f]); }
       for (i = 0; i < n; i++) { k = (i + 1) % n; a = [N[i][0], 0, N[i][1]]; B.vier([L[i][0], y0 + f, L[i][1]], [L[k][0], y0 + f, L[k][1]], [L[k][0], y1 - f, L[k][1]], [L[i][0], y1 - f, L[i][1]], a); B.vier([L[i][0], y0 + f, L[i][1]], [L[k][0], y0 + f, L[k][1]], [I[k][0], y0, I[k][1]], [I[i][0], y0, I[i][1]], [a[0], -1, a[2]], 1); B.vier([L[i][0], y1 - f, L[i][1]], [L[k][0], y1 - f, L[k][1]], [I[k][0], y1, I[k][1]], [I[i][0], y1, I[i][1]], [a[0], 1, a[2]], 1); }
       T.ShapeUtils.triangulateShape(I.map(function (q) { return new T.Vector2(q[0], q[1]); }), []).forEach(function (d) { B.drei([I[d[0]][0], y0, I[d[0]][1]], [I[d[1]][0], y0, I[d[1]][1]], [I[d[2]][0], y0, I[d[2]][1]], [0, -1, 0]); B.drei([I[d[0]][0], y1, I[d[0]][1]], [I[d[1]][0], y1, I[d[1]][1]], [I[d[2]][0], y1, I[d[2]][1]], [0, 1, 0]); }); return B;
     },
-    // Drehteil um die x-Achse: [[x, Radius], …], rundum glatt, längs mit Kanten. innen = zeigt nach innen
+    // Drehteil um die x-Achse: [[x, Radius], \u2026], rundum glatt, längs mit Kanten. innen = zeigt nach innen
     dreh: function (L, seg, innen) {
       var i, j, k, A, B, l, nx, nr, a0, a1, c0, s0, c1, s1, w = innen ? -1 : 1, me = this; seg = seg || 14; function e(P, c, s) { me.ecke([P[0], P[1] * c, P[1] * s], [nx, nr * c, nr * s], k); }
       for (i = 0; i < L.length - 1; i++) { A = L[i]; B = L[i + 1]; l = Math.hypot(B[0] - A[0], B[1] - A[1]); if (l < 1e-9) continue; nx = -(B[1] - A[1]) / l * w; nr = (B[0] - A[0]) / l * w; k = l < .0045 && A[1] > .004; for (j = 0; j < seg; j++) { a0 = j / seg * 6.283185; a1 = (j + 1) / seg * 6.283185; c0 = Math.cos(a0); s0 = Math.sin(a0); c1 = Math.cos(a1); s1 = Math.sin(a1); if (w > 0) { if (A[1] > 0) { e(A, c0, s0); e(A, c1, s1); e(B, c1, s1); } if (B[1] > 0) { e(A, c0, s0); e(B, c1, s1); e(B, c0, s0); } } else { if (A[1] > 0) { e(A, c0, s0); e(B, c1, s1); e(A, c1, s1); } if (B[1] > 0) { e(A, c0, s0); e(B, c0, s0); e(B, c1, s1); } } } } return this;
@@ -5570,7 +5578,7 @@ else if (R && R.art === 'fest' && !R.warte) { q = R.o; if (!q.length) R.bild(thi
   P.weg = function () { this.g.traverse(function (o) { if (o.isMesh) o.material.dispose(); if (o.isInstancedMesh) o.dispose(); }); if (this.g.parent) this.g.parent.remove(this.g); };
 })();
 ;
-/* Vollserie – die Feuerstellung: LARS am Waldrand bei Nacht. Laden, hochkurbeln, feuern.
+/* Vollserie \u2013 die Feuerstellung: LARS am Waldrand bei Nacht. Laden, hochkurbeln, feuern.
    Jede Rakete kommt aus ihrem eigenen Rohr: Feuerstrahl nach hinten, Dreck und Qualm, der Wagen wippt auf den Stützen.
    Achsen im Spiel: x = Schussrichtung, y = oben, z = rechts vom Fahrer. */
 (function () {
@@ -5609,7 +5617,7 @@ nebel: [.105, .115, .116, .0120], nebelS: [.24, .24, .22, .75], nebelH: [0, .030
     this.kern = null; this.fest = { dinge: [], br: { zu: [] }, bn: 0 }; this.trumm = new VS.Truemmer(this); this.kegel = new VS.Kegel(this, 12); this.hand = new T.PointLight(0xffe0b0, 0, 11, 1.5); this.hand.position.set(-7.4, 3.7, 1.5); this.szene.add(this.hand); this.platzBauen(this.opt.platz || 'wald');      // Umgebung: vs-platz.js
   };
 
-  // ── Kameras. t = Sekunden seit dem Schnitt. Ergebnis: Ort, Ziel, Öffnung ──
+  // \u2500\u2500 Kameras. t = Sekunden seit dem Schnitt. Ergebnis: Ort, Ziel, Öffnung \u2500\u2500
   var KAM = VS.STELLKAM = {
     held: function (t) { var a = -.72 + S(t * .07) * .16; return [[C(a) * 10.8, 1.75, -S(a) * 10.8], [-.35, 1.95, 0], 34]; }, heldhoch: function (t) { var a = -.40 + S(t * .07) * .07; return [[C(a) * 14.2, 1.7, -S(a) * 14.2], [1.5, 2.15, -.75], 46]; },
     werk: function () { return this.blickOrt(44); }, werkhoch: function () { return this.blickOrt(62); },
@@ -5622,13 +5630,13 @@ laden: function (t) { return [[-8.9, 3.15 + S(t * .3) * .03, 2.7], [-3.3, 2.42, 
   P.schnitt = function (name, weich) { this.shot = name; this.st0 = this.uhr; this.blend = weich ? 0 : 1; if (weich) { this.k0 = this.kam.position.clone(); this.z0 = (this.zielPunkt || this.v1).clone(); this.f0 = this.kam.fov; } };
 
   var TIEF = -1.50;                                                      // beim Laden stecken sie hinten im Rohr, dort sieht man sie
-  // ── Laden: Rakete k (0…35 in Schussfolge) schiebt sich von hinten ins Rohr ──
+  // \u2500\u2500 Laden: Rakete k (0\u202635 in Schussfolge) schiebt sich von hinten ins Rohr \u2500\u2500
   P.leeren = function () { var W = this.werfer; W.geladen.fill(false); W.schub.fill(0); this.rampe.length = 0; W.raketenZeigen(); };
   P.einlegen = function (k, art, warte) { var i = VS.FOLGE[k], W = this.werfer; W.art[i] = art; W.schub[i] = -3.9; W.geladen[i] = false; this.rampe.push({ i: i, t: -(warte || 0) }); };
   P.rausnehmen = function (k) { var i = VS.FOLGE[k]; this.werfer.geladen[i] = false; this.rampe = this.rampe.filter(function (r) { return r.i !== i; }); this.werfer.raketenZeigen(); };
   P.sofort = function (liste) { var W = this.werfer; this.rampe.length = 0; for (var k = 0; k < 36; k++) { var i = VS.FOLGE[k]; W.schub[i] = 0; W.geladen[i] = !!liste[k]; if (liste[k]) W.art[i] = liste[k]; } W.raketenZeigen(); };
 
-  // ── Start einer Rakete aus Rohr i ──
+  // \u2500\u2500 Start einer Rakete aus Rohr i \u2500\u2500
   P.feuern = function (k, art) {
     var i = VS.FOLGE[k], W = this.werfer, X = this.wirkung, w = X.w, h = W.rohrWelt(i, true, new T.Vector3()), v = W.rohrWelt(i, false, new T.Vector3()), d = W.richtung(new T.Vector3()), g = this.guete, j; if (!W.geladen[i]) return false; W.geladen[i] = false; W.raketenZeigen(); this.nr++;
     this.flug.push({ i: i, t: 0, h: h, d: d, art: art || W.art[i], nr: this.nr, q: W.paket.getWorldQuaternion(new T.Quaternion()) }); this.glutK = 1; this.glutO = h.clone().addScaledVector(d, -1.1);
@@ -5653,7 +5661,7 @@ laden: function (t) { return [[-8.9, 3.15 + S(t * .3) * .03, 2.7], [-3.3, 2.42, 
     for (i = 0; i < this.flug.length; i++) { f = this.flug[i]; f.t += dt; var s = 16 * f.t + 115 * f.t * f.t, x = f.h.x + f.d.x * s, y = f.h.y + f.d.y * s, z = f.h.z + f.d.z * s; f.x = x; f.y = y; f.z = z; f.s = s; if (f.t < 1.3 && s > 4.9) { X.teil(9, x - f.d.x * .2, y - f.d.y * .2, z - f.d.z * .2, 0, 0, 0, .035, .75 + w() * .35, 1, 22, 12, 4.6); if (s > 8.6 && s < 60) X.teil(0, x, y, z, -f.d.x * 14 + w.von(-3, 3), -f.d.y * 14 + w.von(-3, 3), -f.d.z * 14 + w.von(-3, 3), .3, .016, 1, 7, 0, 0); } }
     this.flug = this.flug.filter(function (q) { return q.t < 5.5; }); this.glutK *= Math.exp(-dt * 8.5); if (this.platz.schritt) this.platz.schritt(this, dt); X.schritt(dt, this.kam, this.hoehe || 800, 1); this.kameraStellen(dtE); if (this.wetter) this.wetter.schritt(this);
   };
-  // ── Freie Kamera: kreist um einen Punkt am Wagen. fs = wohin sie soll, fk = wo sie gerade ist (läuft weich nach). Sie bleibt stehen, wo man sie hinstellt ──
+  // \u2500\u2500 Freie Kamera: kreist um einen Punkt am Wagen. fs = wohin sie soll, fk = wo sie gerade ist (läuft weich nach). Sie bleibt stehen, wo man sie hinstellt \u2500\u2500
   P.blickHalten = function () { var s = this.fs, Q = this.platz || {}, w = this.shot === 'werk'; s.b = VS.klemm(s.b, -.42, 1.50); s.r = VS.klemm(s.r, w ? 4.5 : 3.4, w ? 17 : Q.weit || 24); s.x = VS.klemm(s.x, -11, 11); s.z = VS.klemm(s.z, -11, 11); s.y = VS.klemm(s.y, .4, 16); };
   P.blickAuf = function (q, hart) { var s = this.fs, k = this.fk, n; for (n in q) if (s[n] !== undefined) s[n] = q[n]; if (q.a !== undefined) s.a = k.a + Math.atan2(S(q.a - k.a), C(q.a - k.a)); this.rund = 0; this.schwung = null; this.blickHalten(); if (hart) Object.assign(k, s); else this.fkT = 3; };
   P.blickAb = function () { var p = this.kam.position, z = this.zielPunkt, dx = p.x - z.x, dy = p.y - z.y, dz = p.z - z.z, r = H2(dx, dy, dz) || 1; this.fs = { a: Math.atan2(-dz, dx), b: Math.asin(VS.klemm(dy / r, -1, 1)), r: r, x: z.x, y: z.y, z: z.z }; this.fk = Object.assign({}, this.fs); this.fkT = 14; this.rund = 0; this.schwung = null; this.shot = 'serie'; this.blend = 1; this.blickHalten(); };
@@ -5691,10 +5699,10 @@ P.umstimmen = function (st) { st = st || this.opt.stimmung || NACHT; if (st === 
 P.weg = function () { this.platzWeg(); this.wirkung.weg(); this.trumm.weg(); this.kegel.weg(); this.schweif.weg(); this.himmel.weg(); this.boden.ziel.dispose(); this.karte.ziel.dispose(); this.werfer.weg(); };
 })();
 ;
-/* Vollserie – der Marsch: LARS schiebt sich bei Nacht über die Landstraße, mitten durch die Untoten.
+/* Vollserie \u2013 der Marsch: LARS schiebt sich bei Nacht über die Landstraße, mitten durch die Untoten.
    Er fährt von allein, gelenkt wird nur nach links und rechts. Vorn wird überfahren, an der Seite krallen sie sich fest, oben schießt das MG.
    Benutzt Rechenkern, Horde, Wirkung und Boden des Zielgebiets (vs-feld.js); hier kommen Straße, Wagen, Zusammenstöße und Kamera dazu.
-   Achsen: Welt x = Fahrtrichtung, z = rechts. Wagen: la = nach vorn, q = nach rechts. Drehwinkel b wie überall: vorn = (cos b, −sin b). */
+   Achsen: Welt x = Fahrtrichtung, z = rechts. Wagen: la = nach vorn, q = nach rechts. Drehwinkel b wie überall: vorn = (cos b, \u2212sin b). */
 (function () {
   'use strict';
   var VS = window.VS, T, Z = VS.ZUST, V = VS.VERH, S = Math.sin, C = Math.cos, H2 = Math.hypot, PI = Math.PI, KL = VS.klemm, WE = VS.weich, F0 = VS.Feld.prototype;
@@ -5702,7 +5710,7 @@ P.weg = function () { this.platzWeg(); this.wirkung.weg(); this.trumm.weg(); thi
   var GRIFFE = []; [-1, 1].forEach(function (s) { for (var i = 0; i < 6; i++) GRIFFE.push({ la: -.55 - i * .64, q: s * 1.28, n: s }); });
   var HALB = 3.4, RAND = 5.6, TEMPO = 13, SEITE = 1.28, ACHSEN = [2.3, -1.6, -3.0], SPUR = 1.03;
 
-  // ── Die Straße: je Meter Mitte und Steigung. Dieselbe Tabelle liest auch der Boden ──
+  // \u2500\u2500 Die Straße: je Meter Mitte und Steigung. Dieselbe Tabelle liest auch der Boden \u2500\u2500
   VS.Bahn = function (saat, lang, kurvig) {
     var w = VS.wuerfel(saat * 31 + 5), p1 = w() * 6.28, p2 = w() * 6.28; var a1 = w.von(8, 11), a2 = w.von(2.2, 3.4), n = lang + 340, i, x; if (kurvig !== undefined) { a1 *= kurvig; a2 *= kurvig; }
     var bieg = w() < .5 ? -1 : 1; function z(x) { var h = Math.max(0, x - lang - 22); return WE(30, 110, x) * WE(lang, lang - 80, x) * (a1 * S(x * .02513 + p1) + a2 * S(x * .0571 + p2)) + bieg * h * h * (kurvig === undefined ? .0045 : .0045 * kurvig); }
@@ -5726,7 +5734,7 @@ P.weg = function () { this.platzWeg(); this.wirkung.weg(); this.trumm.weg(); thi
   };
   var P = VS.Fahrt.prototype = Object.create(F0); P.constructor = VS.Fahrt;
 
-  // ═══ Strecke laden ═══  a: { saat, teile: [Abschnitte], aussehen, anbau, ladung, leben, dichte }
+  // \u2550\u2550\u2550 Strecke laden \u2550\u2550\u2550  a: { saat, teile: [Abschnitte], aussehen, anbau, ladung, leben, dichte }
   P.laden = function (a) {
     a = Object.assign({ saat: 1, dichte: 1, leben: 100, teile: VS.STRECKEN.erste }, a || {}); var F = this, lang = 0; a.teile.forEach(function (n) { lang += TEILE[n][0]; }); a.lang = lang; this.lang = lang; var LA = this.land = VS.LAND && VS.LAND[a.land] || null; this.halb = LA && LA.halb || HALB; this.randQ = LA && LA.rand || RAND; this.randLi = LA && LA.randL ? -LA.randL : this.randQ; this.tempoZ = LA && LA.tempo || TEMPO; var B = this.bahn = new VS.Bahn(a.saat, lang, LA ? LA.kurvig : undefined); this.anfang(a);
     F0.laden.call(this, {
@@ -5749,11 +5757,11 @@ P.weg = function () { this.platzWeg(); this.wirkung.weg(); this.trumm.weg(); thi
   P.wagenHolen = function (a) {
     if (!this.wagen) { this.wagen = new VS.Werfer(this.welt); this.szene.add(this.wagen.g); } var W = this.wagen, i; W.heb = W.dreh = W.stand = W.roh = W.lenkung = 0; W.radhub.fill(0); W.aussehen(Object.assign({ dreck: .5, nass: .7, alt: .45, blut: 0, licht: .9 }, a.aussehen || {})); W.anbauen(a.anbau || {}); W.schub = new Float32Array(36); W.art = new Array(36).fill('splitter'); W.geladen.fill(true); if (a.ladung) for (i = 0; i < 36; i++) { var r = VS.FOLGE[i]; W.geladen[r] = !!a.ladung[i]; if (a.ladung[i]) W.art[r] = a.ladung[i]; } W.raketenZeigen(); this.wagenBox();
   };
-  // Wie weit ragt der Wagen nach vorn (mit Pflug, Fräse …)?
+  // Wie weit ragt der Wagen nach vorn (mit Pflug, Fräse \u2026)?
   P.wagenBox = function () { var W = this.wagen, v = 3.92; (W.an || []).forEach(function (m) { if (m.isInstancedMesh || m.parent !== W.auf) return; m.geometry.computeBoundingBox(); var bb = m.geometry.boundingBox; if (bb.min.z + m.position.z < 1.1) v = Math.max(v, Math.min(5.4, bb.max.x + m.position.x)); }); this.vorn = v; this.front = W.wahl && W.wahl.front || ''; };
   P.wp = function (la, y, q, v) { var M = this.m; return (v || this.o).set(M.X + la * M.c + q * M.s, y, M.Z - la * M.s + q * M.c); };
 
-  // ═══ Was an der Strecke steht ═══
+  // \u2550\u2550\u2550 Was an der Strecke steht \u2550\u2550\u2550
   var LACK = [0x2a2d31, 0x55595c, 0x6a1712, 0x1c2c44, 0x7d7c76, 0x35322c, 0x173022, 0x8a8880, 0x3a3f45, 0x4c2c20];
   P.bauen = function (a) {
     var F = this, k = this.kern, bahn = this.bahn, B = new VS.OrtBau(this, a), w = B.w, lang = a.lang, r1 = VS.rausch2(a.saat + 5), r2 = VS.rausch2(a.saat + 23), einf = this.opt.einfach, x, i, e = null, X = this.wirkung, ww = VS.wuerfel(a.saat * 17 + 3), KD = VS.KLEIDER, LA = this.land;
@@ -5793,7 +5801,7 @@ P.weg = function () { this.platzWeg(); this.wirkung.weg(); this.trumm.weg(); thi
     var t = new T.CanvasTexture(c); t.wrapS = T.RepeatWrapping; t.anisotropy = 4; this.fernT = t; this.fernW = [[230, 30, .50, 3, 0], [330, 46, .78, 3, .37]].map(function (e, i) { var u = t.clone(); u.repeat.set(e[3], 1); u.offset.x = e[4]; u.needsUpdate = true; var g = new T.CylinderGeometry(e[0], e[0], e[1], 40, 1, true); g.translate(0, e[1] / 2 - e[1] * .165 - 1.5, 0); var m = new T.Mesh(g, new T.MeshBasicMaterial({ alphaMap: u, transparent: true, depthWrite: false, side: T.BackSide, fog: false, color: new T.Color().setRGB(st[0] * e[2], st[1] * e[2], st[2] * e[2]) })); m.renderOrder = -4 - i; m.frustumCulled = false; S0.szene.add(m); return m; });
   };
 
-  // ── Abschnitte: Länge in Metern und was dort los ist. Immer bleibt ein Weg von mindestens 4,6 m frei ──
+  // \u2500\u2500 Abschnitte: Länge in Metern und was dort los ist. Immer bleibt ein Weg von mindestens 4,6 m frei \u2500\u2500
   var TEILE = {
     ruhe: [62, function (H, x) { H.kram('tafel', x + 26, 5.0, -PI / 2 + .1, { v: 0 }); H.kram('bake', x + 28, 4.7, .2); H.schar(x + 56, .2, .4, 1, [[H.KD.buerger, 1]], { verh: V.steht, clip: 'steh1', maske: 2047, b: H.bahn.w(x + 56) }, 12); }],
     einzelne: [70, function (H, x) { H.schar(x + 12, 1.2, 2, 2, [[H.KD.buerger, 1]], {}, 30); H.schar(x + 26, -1.6, 2.2, 2, [[H.KD.buerger, 1]], {}, 34); H.schar(x + 40, .8, 3, 4, [[H.KD.buerger, .8], [H.KD.patient, .2]], {}); H.schar(x + 54, -.6, 3.4, 5, [[H.KD.buerger, 1]], {}); H.schar(x + 34, .4, 3, 1, [[H.KD.buerger, 1]], { kriecht: 1, maske: 2047 & ~320 }); H.schar(x + 47, -1.5, 3, 3, [[H.KD.buerger, 1]], { tot: 1 }); }],
@@ -5812,7 +5820,7 @@ P.weg = function () { this.platzWeg(); this.wirkung.weg(); this.trumm.weg(); thi
   };
   VS.STRECKEN = { erste: ['ruhe', 'einzelne', 'panne', 'wald', 'unfall', 'sperre', 'horde', 'lichtung'] }; VS.STRECKENTEILE = TEILE;
 
-  // ── Leitpfosten: weiß mit schwarzem Band, der Rückstrahler leuchtet nur im Scheinwerferlicht ──
+  // \u2500\u2500 Leitpfosten: weiß mit schwarzem Band, der Rückstrahler leuchtet nur im Scheinwerferlicht \u2500\u2500
   function kasten(o, x0, y0, z0, x1, y1, z1, f) { [[[1, 0, 0], [x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], [[-1, 0, 0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], [[0, 1, 0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], [[0, 0, 1], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], [[0, 0, -1], [x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]]].forEach(function (s) { var b = o.p.length / 3; for (var i = 1; i < 5; i++) { o.p.push.apply(o.p, s[i]); o.n.push.apply(o.n, s[0]); o.f.push.apply(o.f, f); } o.i.push(b, b + 1, b + 2, b, b + 2, b + 3); }); }
   P.pfostenBauen = function () {
     var o = { p: [], n: [], f: [], i: [] }, g = new T.BufferGeometry(), n = this.pfosten.length, WS = [.50, .50, .47], SW = [.012, .012, .012]; kasten(o, -.05, 0, -.06, .05, .72, .06, WS); kasten(o, -.052, .72, -.062, .052, .92, .062, SW); kasten(o, -.05, .92, -.06, .05, 1.03, .06, WS); g.setAttribute('position', new T.Float32BufferAttribute(o.p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(o.n, 3)); g.setAttribute('color', new T.Float32BufferAttribute(o.f, 3)); g.setIndex(o.i);
@@ -5823,14 +5831,14 @@ P.weg = function () { this.platzWeg(); this.wirkung.weg(); this.trumm.weg(); thi
   };
   P.pfostenStellen = function () { var M = new T.Matrix4(), q = new T.Quaternion(), H = new T.Vector3(0, 1, 0), p = new T.Vector3(), g = new T.Vector3(), S0 = this; this.pfosten.forEach(function (e, i) { M.compose(p.set(e.x, 0, e.z), q.setFromAxisAngle(H, e.w), g.setScalar(e.an ? 1 : 0)); S0.pfostenN.setMatrixAt(i, M); S0.strahlN.setMatrixAt(i, M); }); this.pfostenN.instanceMatrix.needsUpdate = this.strahlN.instanceMatrix.needsUpdate = true; };
 
-  // ── Augen: Weit vorn im Dunkeln leuchten sie im Scheinwerfer auf, bevor man den Rest sieht ──
+  // \u2500\u2500 Augen: Weit vorn im Dunkeln leuchten sie im Scheinwerfer auf, bevor man den Rest sieht \u2500\u2500
   P.augenBauen = function () { var n = this.augenMax = this.opt.einfach ? 80 : 180, g = new T.BufferGeometry(); this.augenD = new Float32Array(n * 4); this.augenB = new T.BufferAttribute(this.augenD, 4); this.augenB.setUsage(T.DynamicDrawUsage); g.setAttribute('position', new T.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('aO', this.augenB); this.augenN = new T.Points(g, new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: Object.assign({ uPx: { value: 800 }, uZieh: { value: this.augenZieh || 0 } }, this.welt.u), vertexShader: 'uniform float uZieh; attribute vec4 aO; varying float vK; varying vec3 vP; uniform float uPx; void main(){ vP = aO.xyz; vK = aO.w; vec4 p = viewMatrix * vec4(aO.xyz, 1.); gl_Position = projectionMatrix * p; { vec4 z2 = projectionMatrix * vec4(p.xyz * (1. - uZieh / (length(p.xyz) + .01)), 1.); gl_Position.z = z2.z / z2.w * gl_Position.w; } gl_PointSize = clamp(.050 * uPx * projectionMatrix[1][1] * .5 / -p.z, 1.4, 5.); }', fragmentShader: VS.DUNST_KOPF + 'varying float vK; varying vec3 vP; void main(){ float r = length(gl_PointCoord - .5) * 2.; vec4 n = vwDunstW(vP); gl_FragColor = vec4(vec3(1., .74, .46) * vK * smoothstep(1., .25, r) * (1. - n.a * .75), 1.); }' })); this.augenN.frustumCulled = false; this.augenN.renderOrder = 6; this.szene.add(this.augenN); };
   P.augenMalen = function () {
     var k = this.kern, u = k.u, M = this.m, D = this.augenD, AB = this.augenAb || [20, 34], n = 0, i; for (i = 0; i < k.n && n < this.augenMax - 1; i++) { var zu = u.zu[i]; if ((zu !== Z.lebt && zu !== Z.kriecht) || !(u.maske[i] & 1)) continue; var dx = u.x[i] - M.X, dz = u.z[i] - M.Z, la = dx * M.c - dz * M.s, q = dx * M.s + dz * M.c; if (la < AB[0] || la > 120) continue; var kk = WE(AB[0], AB[1], la) * WE(120, 60, la) * WE(.42, .20, Math.abs(q) / la); if (kk < .02) continue; var bl = -(C(u.b[i]) * M.c + S(u.b[i]) * M.s); if (bl < .15) continue;
       var g = u.gr[i], y = (zu === Z.kriecht ? .34 : 1.60) * g, vx = C(u.b[i]) * .13, vz = -S(u.b[i]) * .13, sx = S(u.b[i]) * .033, sz = C(u.b[i]) * .033; for (var j = -1; j < 2; j += 2) { var o = n++ * 4; D[o] = u.x[i] + vx + sx * j; D[o + 1] = y; D[o + 2] = u.z[i] + vz + sz * j; D[o + 3] = 1.7 * kk * WE(.15, .6, bl); } } this.augenN.geometry.setDrawRange(0, n); this.augenN.visible = n > 0; this.augenN.material.uniforms.uPx.value = this.hoehe; if (n) { this.augenB.clearUpdateRanges(); this.augenB.addUpdateRange(0, n * 4); this.augenB.needsUpdate = true; }
   };
 
-  // ═══ Jeder Schritt ═══
+  // \u2550\u2550\u2550 Jeder Schritt \u2550\u2550\u2550
   P.vorKern = function (ds, e) { this.wagenFahren(ds, e); this.auftreten(ds); this.anfahren(ds); this.dingeRammen(ds); this.haltenSchritt(ds); this.mgSchritt(ds); this.spurenSchritt(ds); };
   P.schritt = function (dt, e) { if (!this.kern) return; this.lupeSchritt(dt); F0.schritt.call(this, dt, e); this.sehen(false); this.fenster(false); };
   /* Zeitlupe vor dem Kühler: Die Kamera steht auf der Straße, der Wagen kommt auf sie zu. Höchstens alle 13 Sekunden, nie kurz vor einem harten Hindernis */
@@ -5848,7 +5856,7 @@ P.weg = function () { this.platzWeg(); this.wirkung.weg(); this.trumm.weg(); thi
     for (i = 0; i < k.n; i++) { if (u.zu[i] !== Z.lebt || (u.verh[i] !== V.steht && u.verh[i] !== V.bummelt)) continue; var dx = u.x[i] - M.X, dz = u.z[i] - M.Z, d = H2(dx, dz); if (d > this.wachR[i] || w() > ds * 6) continue; if (this.laeufer[i] || w() < .30) { u.verh[i] = V.rennt; u.ziel[i] = 0; } else if (w() < .75) { u.verh[i] = V.marsch; u.ziel[i] = 0; u.tempo[i] *= 1.35; } else this.wachR[i] = 0; u.t[i] = 0; }
   };
 
-  // ═══ Der Wagen ═══
+  // \u2550\u2550\u2550 Der Wagen \u2550\u2550\u2550
   P.wagenFahren = function (ds, e) {
     var M = this.m, W = this.wagen, B = this.bahn, wi = this.wipp, X = this.wirkung, w = X.w, lk = 0, soll, ziel = this.tempoZ, i, phi, b0 = M.b; M.t += ds;
     if (M.phase === 'start') { ziel = M.t < 1.5 ? 0 : this.tempoZ; if (M.v > 7) M.phase = 'fahrt'; } if (M.phase === 'fahrt') { lk = KL(e.lenk || 0, -1, 1); if (M.x > this.lang - 38) { M.phase = 'ankunft'; if (this.beiAnkunft) this.beiAnkunft(); } }
@@ -5875,7 +5883,7 @@ P.weg = function () { this.platzWeg(); this.wirkung.weg(); this.trumm.weg(); thi
     var M = this.m, X = this.wirkung, w = X.w, i, s; if (M.x - M.spur < .85) return; M.spur = M.x; for (i = 0; i < 2; i++) { s = i ? 1 : -1; this.wp(-3.0, 0, s * SPUR, this.o); if (this.weich(M.q + s * SPUR) > .70) X.fleck(2, this.o.x, this.o.z, .46, -M.b, .75, 1.6); if (M.reifen[i] > .06 && this.blutAn) { X.fleck(5, this.o.x, this.o.z, .30, -M.b, Math.min(1, M.reifen[i]), 1.9); M.reifen[i] *= .88; } }
   };
 
-  // ═══ Überfahren ═══
+  // \u2550\u2550\u2550 Überfahren \u2550\u2550\u2550
   P.anfahren = function (ds) {
     var k = this.kern, u = k.u, M = this.m, n = k.n, i, vorn = this.vorn, c = M.c, s = M.s, v = M.v, uhr = this.uhr, w = k.w, O = this.oa || (this.oa = [0, 0, 0]);
     for (i = 0; i < n; i++) {
@@ -5914,7 +5922,7 @@ P.weg = function () { this.platzWeg(); this.wirkung.weg(); this.trumm.weg(); thi
   // Fliegende Stücke bleiben nicht im Wagen stecken
   P.stueckeSchieben = function () { var M = this.m, L = [[this.kern.f, this.kern.fn], [this.kern.br, this.kern.bn]], vorn = this.vorn, w = this.kern.w; if (M.v < 1) return; for (var j = 0; j < 2; j++) { var f = L[j][0]; for (var i = 0; i < L[j][1]; i++) { if (!f.zu[i] || f.y[i] < .45 || f.y[i] > 2.7) continue; var dx = f.x[i] - M.X, dz = f.z[i] - M.Z; if (dx > 8 || dx < -8) continue; var la = dx * M.c - dz * M.s, q = dx * M.s + dz * M.c; if (la > vorn || la < 2.2 || Math.abs(q) > SEITE) continue; f.zu[i] = 1; var sei = q < 0 ? -1 : 1, d = vorn + .05 - la; f.x[i] += M.c * d; f.z[i] -= M.s * d; var va = f.vx[i] * M.c - f.vz[i] * M.s; if (va < M.v) { var z = M.v * 1.04 + w() * 1.5 - va, y = sei * w.von(.5, 2.5); f.vx[i] += M.c * z + M.s * y; f.vz[i] += -M.s * z + M.c * y; f.vy[i] = Math.max(f.vy[i], w.von(.2, 2.2)); } } } };
 
-  // ── Gliederpuppen am Wagen: Kein Körper steckt im Blech, und wer sich festkrallt, bleibt mit den Händen dran ──
+  // \u2500\u2500 Gliederpuppen am Wagen: Kein Körper steckt im Blech, und wer sich festkrallt, bleibt mit den Händen dran \u2500\u2500
   function dach(la) { return la > 2.36 ? 2.9 : la > -.05 ? 1.65 : 2.9; }
   P.puppeAmWagen = function (n, P0, b, A, it) {
     var M = this.m, dx = P0[b] - M.X, dz = P0[b + 2] - M.Z; if (dx * dx + dz * dz > 64) return; var c = M.c, s = M.s, X = M.X, Q = M.Z, dt = this.kern.dt, vorn = this.vorn, h = this.halteN[n], j, k, la, q;
@@ -5945,7 +5953,7 @@ P.weg = function () { this.platzWeg(); this.wirkung.weg(); this.trumm.weg(); thi
   };
   P.lassen = function (n, stoss) { var h = this.halten[n], k = this.kern, u = k.u, M = this.m, w = k.w; this.halten.splice(n, 1); this.halteN[h.s] = undefined; this.belegt[h.g] = 0; if (!stoss || u.pup[h.i] !== h.s) return; k.puppen.schub(h.s, M.s * h.sei * w.von(1.5, 3.4), w.von(.2, 1.2), M.c * h.sei * w.von(1.5, 3.4)); u.t[h.i] = 3; if (w() < .30) { k.abreissen(h.i, w() < .5 ? 4 : 16, u.x[h.i], u.z[h.i], 3, 2); k.sterben(h.i, 3); } };
 
-  // ═══ Was im Weg steht ═══
+  // \u2550\u2550\u2550 Was im Weg steht \u2550\u2550\u2550
   P.dingeRammen = function (ds) {
     var k = this.kern, D = k.dinge, M = this.m, c = M.c, s = M.s, vorn = this.vorn, w = k.w, i, d, X = this.wirkung, v = M.v; if (ds <= 0) return;
     for (i = 0; i < this.pfosten.length; i++) { var pf = this.pfosten[i]; if (!pf.an) continue; var px = pf.x - M.X, pz = pf.z - M.Z; if (px > 7 || px < -6) continue; var pl = px * c - pz * s, pq = px * s + pz * c; if (pl > vorn + .1 || pl < -4 || Math.abs(pq) > 1.34) continue; pf.an = 0; this.pfostenStellen(); X.scherben(pf.x, .6, pf.z, 'blech', 7, 8); k.melde('poltert', pf.x, pf.z, 5, VS.BNR.dixi || 0); }
@@ -5968,7 +5976,7 @@ P.weg = function () { this.platzWeg(); this.wirkung.weg(); this.trumm.weg(); thi
     var gx, gz, m = best.m * (best.fr ? 1 : .8); if (best.fr) { gx = c + s * sei * .35; gz = -s + c * sei * .35; } else { gx = s * sei; gz = c * sei; } if (d.sperr && !(d.fx || d.fz)) k.sperre(d.x, d.z, d.sperr[0], d.sperr[1], d.w, 0); d.x += gx * m * .82; d.z += gz * m * .82; var arm = (ax * best.t) * gz - (az * best.t) * gx; d.w -= KL(arm * m * .30, -.12, .12); var vs = best.fr ? M.v * 1.05 : 2.5; if (H2(d.fx || 0, d.fz || 0) < vs) { d.fx = gx * vs; d.fz = gz * vs; d.fw = KL(-arm * 1.4, -2.6, 2.6); } if (best.fr) M.v = Math.max(5, M.v - 5 * ds); this.halten.slice().forEach(function (h) { if (Math.abs(h.la - best.la) < hl && h.sei === sei) { var i = this.halten.indexOf(h); this.lassen(i, 1); k.zerreiss(h.i, best.x, best.z, 5, 3); } }, this);
   };
 
-  // ═══ MG auf dem Dach: schießt von selbst auf alles, was nicht ohnehin unter den Kühler kommt ═══
+  // \u2550\u2550\u2550 MG auf dem Dach: schießt von selbst auf alles, was nicht ohnehin unter den Kühler kommt \u2550\u2550\u2550
   P.mgSchritt = function (ds) {
     var G = this.mg, M = this.m, k = this.kern, u = k.u, w = k.w, W = this.wagen, i, best = 1e9; for (i = this.leucht.length - 1; i >= 0; i--) { this.leucht[i].t += ds; if (this.leucht[i].t * 260 > this.leucht[i].l) this.leucht.splice(i, 1); } if (!G.an || M.phase === 'start' || M.phase === 'steht') return; G.such -= ds; G.pause -= ds;
     if (G.such <= 0 && !G.n) { G.such = .16; G.ziel = -1; for (i = 0; i < k.n; i++) { var zu = u.zu[i]; if (zu !== Z.lebt && zu !== Z.kriecht && zu !== Z.brennt) continue; var dx = u.x[i] - M.X, dz = u.z[i] - M.Z, la = dx * M.c - dz * M.s, q = dx * M.s + dz * M.c, d = H2(la, q); if (d > (this.mgWeit || 38) || d < 4.5 || la < -11 || (la > 0 && Math.abs(q) < 1.9 + la * .022)) continue; if (la < -2 && Math.abs(q) < 3) continue; if (this.mgSieht && !this.mgSieht(i)) continue; var wert = d + (u.verh[i] === V.rennt ? -14 : 0) + (la < 0 ? 9 : 0); if (wert < best) { best = wert; G.ziel = i; } } }
@@ -5985,13 +5993,13 @@ P.weg = function () { this.platzWeg(); this.wirkung.weg(); this.trumm.weg(); thi
   P.scheibe = function (q) { var G = this.glas = this.glas || [], w = this.wirkung.w; if (!this.blutAn) return; for (var i = 0; i < 2 && G.length < 14; i++) G.push({ x: KL(.5 + q * .22 + w.von(-.2, .2), .02, .98), y: w.von(.35, .95), r: .012 + .045 * Math.pow(w(), 2), t: -w() * .1, s: 1 + w.ganz(60), v: .02 }); };
   P.linseSchritt = function (dt) { var G = this.glas, B = this.bild, i; if (!B.glas) return; if (!G || !G.length || (this.sicht !== 'vorn' && !this.lupen.jetzt)) { if (G) G.length = 0; B.glas(null); return; } for (i = G.length - 1; i >= 0; i--) { var g = G[i]; g.t += dt; g.y -= dt * .02; if (g.t > 1.6) g.r *= Math.exp(-dt * 1.8); if (g.t > 4) G.splice(i, 1); } B.glas(G); };
 
-  // ═══ Licht am Wagen ═══
+  // \u2550\u2550\u2550 Licht am Wagen \u2550\u2550\u2550
   P.wagenLicht = function (karte) {
     var M = this.m, K = this.kegelW, G = this.bau.boden, sp = this.strahler, c = M.c, s = M.s, o = this.o, a = this.wipp.a, j, t; K.leer(); [-.92, .92].forEach(function (q) { this.wp(4.0, 1.0, q, o); K.dazu(o.x, o.y, o.z, c, -.030 - a, -s, 30, .13, .19, .165, .12, .12); }, this); K.fertig(); this.wp(3.95, 2.72 + this.wipp.h, 0, sp.position); this.wp(3.95 + 24, .30 - a * 20, 0, sp.target.position); sp.target.updateMatrixWorld();
     for (j = 0; j < 4; j++) { t = 9.5 + j * 8.5; karte.dazu(M.X + c * t, M.Z - s * t, 5.0 + 2.3 * j, .62 - j * .10, .56 - j * .09, .42 - j * .07, 1); } karte.dazu(M.X - c * 5.6, M.Z + s * 5.6, 2.8, .40, .016, .008); karte.dazu(M.X - c * 6.2, M.Z + s * 6.2, 3.8, .30, .33, .38, 1); [-.98, .98].forEach(function (q) { this.wp(-4.38, .98, q, o); G.lampe(o.x, o.y, o.z, .12, 4.2, .12, .05); }, this); G.lampenFertig(); if (this.strahlN) { this.strahlN.material.uniforms.uL.value.set(sp.position.x, sp.position.y, sp.position.z, 1); this.strahlN.material.uniforms.uR.value.set(c, 0, -s); } this.augenMalen();
   };
 
-  // ═══ Kamera ═══
+  // \u2550\u2550\u2550 Kamera \u2550\u2550\u2550
   P.kameraStellen = function (dt) {
     var c = this.kam, M = this.m, hoch = this.breite < this.hoehe, w = this.ruettel, o = this.o, z = this.v1, b, cb, sb, zu, auf, vor; this.kt += dt; this.kb += (M.b - this.kb) * (1 - Math.exp(-dt * 3.4)); this.kq += (M.q - this.kq) * (1 - Math.exp(-dt * 5)); b = this.kb; cb = C(b); sb = S(b);
     var lj = this.lupen.jetzt; if (lj) { c.fov = hoch ? 74 : 50; c.position.set(lj.x, lj.y, lj.z); this.wp(this.vorn - .2, 1.25, 0, z); }
@@ -6004,7 +6012,7 @@ P.weg = function () { this.platzWeg(); this.wirkung.weg(); this.trumm.weg(); thi
   };
 })();
 ;
-/* Vollserie – Pflügen: dichte Horden quer über die ganze Straße, und was jedes Gerät am Wagen mit ihnen anstellt.
+/* Vollserie \u2013 Pflügen: dichte Horden quer über die ganze Straße, und was jedes Gerät am Wagen mit ihnen anstellt.
    Baut auf vs-fahren.js auf (Straße, Wagen, Zusammenstöße) und tauscht dort nur aus, was vorn passiert, dazu Kamera und Zeitlupe.
    Pflug: rollt alles nach rechts ab. Keil: teilt die Menge. Fräse: vorn rein, aus dem Kamin wieder raus. Flegel: Ketten, alles fliegt hoch.
    Bügel und ohne Gerät: Man bleibt fast stecken. Mähausleger: säbelt rechts neben dem Wagen die Beine weg. */
@@ -6019,7 +6027,7 @@ P.weg = function () { this.platzWeg(); this.wirkung.weg(); this.trumm.weg(); thi
   };
   VS.geraetName = { '': 'Parachoques', buegel: 'Defensa', pflug: 'Quitanieves', keil: 'Cuña', fraese: 'Fresadora', flegel: 'Mayal' };
 
-  // ═══ Horden: stehen als Wand über die ganze Straße und kommen einem entgegen ═══
+  // \u2550\u2550\u2550 Horden: stehen als Wand über die ganze Straße und kommen einem entgegen \u2550\u2550\u2550
   function leute(H) { return [[H.KD.buerger, .84], [H.KD.patient, .09], [H.KD.arzt, .05], [H.KD.schutzanzug, .02]]; }
   // x: Anfang, tief: Meter, zahl: Leute, breit: halbe Breite, q: Mitte. Vorn und hinten dünner, in der Mitte Schulter an Schulter
   function masse(H, x, tief, zahl, breit, q, o) {
@@ -6044,7 +6052,7 @@ P.weg = function () { this.platzWeg(); this.wirkung.weg(); this.trumm.weg(); thi
   // Strecken: Flucht vor der Brücke. Erst ruhig, dann die erste Wand, dazwischen Hartes zum Ausweichen, am Ende die ganze Kolonne
   Object.assign(VS.STRECKEN, { flucht: ['ruhe', 'einzelne', 'wand', 'panne', 'keilerei', 'wald', 'engpass', 'unfall', 'bushalt', 'sperre', 'kolonne', 'lichtung'] });
 
-  // ═══ Vorn erwischt ═══
+  // \u2550\u2550\u2550 Vorn erwischt \u2550\u2550\u2550
   var treffen0 = P.treffen;
   P.treffen = function (i, la, q) {
     var k = this.kern, u = k.u, w = k.w, M = this.m, X = this.wirkung, v = M.v, c = M.c, s = M.s, x = u.x[i], z = u.z[i], f = this.front, G = GERAET[f] || GERAET[''], tief = u.zu[i] === Z.kriecht, L = this.dreck || (this.dreck = { t: -9, n: 0 });
@@ -6077,19 +6085,19 @@ P.weg = function () { this.platzWeg(); this.wirkung.weg(); this.trumm.weg(); thi
   // Dreschflegel: Erde und Funken, wenn die Ketten auf den Asphalt schlagen
   P.kettenDreck = function () { var X = this.wirkung, w = X.w, M = this.m, o = this.wp(5.4, .15, w.von(-1.4, 1.4), this.o3 || (this.o3 = new window.THREE.Vector3())); for (var i = 0; i < 5; i++) X.teil(0, o.x, .12, o.z, M.vx + w.von(-3, 3), w.von(2, 6), M.vz + w.von(-3, 3), .35, .012, 1, 7, 3.2, .7); };
 
-  // ═══ Bugwelle: Wer knapp daneben steht, wird von den Weggeschobenen mit umgerissen ═══
+  // \u2550\u2550\u2550 Bugwelle: Wer knapp daneben steht, wird von den Weggeschobenen mit umgerissen \u2550\u2550\u2550
   P.bugwelle = function (ds) {
     var G = GERAET[this.front] || GERAET[''], k = this.kern, u = k.u, w = k.w, M = this.m, i, n = 0; if (!G.welle || M.v < 4 || !(M.last > .12)) return; var vorn = this.vorn, max = this.opt.einfach ? 2 : 4;
     for (i = 0; i < k.n && n < max; i++) { if (u.zu[i] !== Z.lebt && u.zu[i] !== Z.taumelt) continue; var dx = u.x[i] - M.X; if (dx > 14 || dx < -4) continue; var dz = u.z[i] - M.Z, la = dx * M.c - dz * M.s, q = dx * M.s + dz * M.c, aq = Math.abs(q); if (la < vorn - 2.2 || la > vorn + 1.5 || aq < 1.3 || aq > 3.5) continue; if (this.front === 'pflug' && q < 0 && aq > 2.1) continue; if (w() > ds * 13 * G.welle) continue; n++; this.gepfl = (this.gepfl || 0) + 1; M.ueber++; var sei = q < 0 ? -1 : 1, vo = M.v * w.von(.20, .50), se = sei * w.von(2.4, 5.2); k.melde('splitter', u.x[i], 1.1, u.z[i], M.vx * .3, M.vz * .3, .5); k.werfen(i, M.c * vo + M.s * se, -M.s * vo + M.c * se, 1, 1, w.von(.9, 2.6)); if (w() < .55) k.sterben(i, 2); }
   };
-  // ═══ Mähausleger rechts: Beine weg, der Rest kriecht oder liegt ═══
+  // \u2550\u2550\u2550 Mähausleger rechts: Beine weg, der Rest kriecht oder liegt \u2550\u2550\u2550
   P.maehen = function (ds) {
     var W = this.wagen.wahl || {}, k = this.kern, u = k.u, w = k.w, M = this.m, X = this.wirkung, i, n = 0; if (W.arm !== 'maeher' || M.v < 2) return;
     for (i = 0; i < k.n && n < 5; i++) { var zu = u.zu[i]; if (zu !== Z.lebt && zu !== Z.kriecht && zu !== Z.taumelt) continue; var dx = u.x[i] - M.X; if (dx > 5 || dx < -5) continue; var dz = u.z[i] - M.Z, la = dx * M.c - dz * M.s, q = dx * M.s + dz * M.c; if (la < -1.5 || la > .8 || q < 1.95 || q > 3.95) continue; n++; M.ueber++; this.gepfl = (this.gepfl || 0) + 1; M.last = Math.min(1, (M.last || 0) + .06);
       var x = u.x[i], z = u.z[i]; X.blutstoss(x, .5, z, M.vx * .3 + M.s * 3, M.vz * .3 + M.c * 3, 1.0); if (zu === Z.kriecht) { k.zerreiss(i, x - M.s, z - M.c, 7, 3); continue; } k.abreissen(i, w() < .7 ? 480 : w.aus([96, 384, 64 | 256]), x - M.s * 1.5, z - M.c * 1.5, 9, 3.4); k.werfen(i, M.vx * .25 + M.s * w.von(.5, 2.4), M.vz * .25 + M.c * w.von(.5, 2.4), 1, 1, w.von(1.4, 3)); if (w() < .55) k.sterben(i, 2); }
   };
 
-  // ═══ Wie dicht ist es vor uns? Danach richten sich Kamera, Motor und Zeitlupe ═══
+  // \u2550\u2550\u2550 Wie dicht ist es vor uns? Danach richten sich Kamera, Motor und Zeitlupe \u2550\u2550\u2550
   P.dichte = function (ds) {
     var M = this.m, k = this.kern, u = k.u, i, n = 0, nah = 0; this.dichtT = (this.dichtT || 0) - ds; M.last = Math.max(0, (M.last || 0) - ds * .55); if (this.dichtT > 0) return; this.dichtT = .1;
     for (i = 0; i < k.n; i++) { var zu = u.zu[i]; if (zu !== Z.lebt && zu !== Z.kriecht && zu !== Z.taumelt && zu !== Z.puppe) continue; var dx = u.x[i] - M.X, dz = u.z[i] - M.Z, la = dx * M.c - dz * M.s, q = Math.abs(dx * M.s + dz * M.c); if (la < -7 || la > 44 || q > 9) continue; if (zu !== Z.puppe) n++; if (la < 12) nah++; } M.dicht = n; M.drin = nah;
@@ -6102,7 +6110,7 @@ P.weg = function () { this.platzWeg(); this.wirkung.weg(); this.trumm.weg(); thi
   var vor0 = P.vorKern; P.vorKern = function (ds, e) { this.dichte(ds); this.notlauf(ds); vor0.call(this, ds, e); if (this.m.phase === 'fahrt' || this.m.phase === 'ankunft') { this.bugwelle(ds); this.maehen(ds); } this.kaminSchritt(ds); };
   var anfang0 = P.anfang; P.anfang = function (a) { anfang0.call(this, a); this.gepfl = 0; this.kaminT = 0; this.kb2 = 0; this.m.last = 0; this.m.dicht = 0; this.m.drin = 0; };
 
-  // ═══ Kamera von hinten: steigt vor einer Horde wie an einem Kran, damit man sieht, was vorn passiert ═══
+  // \u2550\u2550\u2550 Kamera von hinten: steigt vor einer Horde wie an einem Kran, damit man sieht, was vorn passiert \u2550\u2550\u2550
   var kam0 = P.kameraStellen;
   P.kameraStellen = function (dt) {
     var M = this.m, c = this.kam, frei = this.sicht === 'hinten' && !this.lupen.jetzt && M.phase === 'fahrt' && this.kt >= 4.2, ziel = frei ? WE(6, 40, M.dicht || 0) : 0; this.kb2 += (ziel - this.kb2) * (1 - Math.exp(-dt / (ziel > this.kb2 ? .75 : 1.5))); kam0.call(this, dt); var du = frei && this.land && this.land.ducken ? this.land.ducken(this) : 0; if (!frei || (this.kb2 < .004 && du < .004)) return;
@@ -6111,7 +6119,7 @@ P.weg = function () { this.platzWeg(); this.wirkung.weg(); this.trumm.weg(); thi
     c.fov = fo; c.position.set(M.X - cb * zu + sb * sq + w[0] * .22, auf + w[1] * .22, M.Z + sb * zu + cb * sq); z.set(M.X + cb * vor, .9, M.Z - sb * vor); c.up.set(0, 1, 0); c.lookAt(z); c.rotateZ(w[2] * .010); c.updateProjectionMatrix(); c.updateMatrixWorld();
   };
 
-  // ═══ Licht: Arbeitsscheinwerfer zur Seite (hat jeder Räumwagen) und die Rundumleuchte ═══
+  // \u2550\u2550\u2550 Licht: Arbeitsscheinwerfer zur Seite (hat jeder Räumwagen) und die Rundumleuchte \u2550\u2550\u2550
   var licht0 = P.wagenLicht;
   P.wagenLicht = function (karte, uhr) {
     var n0 = karte.n; licht0.call(this, karte, uhr); if (this.constructor !== VS.Fahrt) return; var M = this.m, W = this.wagen.wahl || {}, o = this.o, t, a, i, k, d = WE(4, 30, M.dicht || 0), sp = this.strahler; sp.decay = .55; sp.intensity = 88 - 50 * d; for (i = n0; i < karte.n; i++) if (karte.d[i * 8 + 3] && karte.d[i * 8 + 4] > .28) for (k = 4; k < 7; k++) karte.d[i * 8 + k] *= 1 - .46 * d;
@@ -6122,7 +6130,7 @@ P.weg = function () { this.platzWeg(); this.wirkung.weg(); this.trumm.weg(); thi
       kx = this.kam.position.x - o.x; kz = this.kam.position.z - o.z; l = H2(kx, kz) || 1; k = Math.pow(KL((cx * kx - sx * kz) / l, 0, 1), 6); this.wirkung.teil(9, o.x, o.y, o.z, M.vx, 0, M.vz, .03, .06 + .20 * k, 1, 2.4 + 9 * k, .9 + 3.6 * k, .05); }
   };
 
-  // ═══ Zeitlupe: mitten in der Horde von schräg oben auf das Gerät, sonst wie bisher von der Straße aus ═══
+  // \u2550\u2550\u2550 Zeitlupe: mitten in der Horde von schräg oben auf das Gerät, sonst wie bisher von der Straße aus \u2550\u2550\u2550
   var lupe0 = P.lupeAn;
   P.lupeAn = function (lang, wie) {
     var vorher = this.lupen.jetzt; if (wie !== 'sperre' && this.m.dicht > 26 && this.m.serie < 7) return; lupe0.call(this, lang, wie); var j = this.lupen.jetzt; if (!j || j === vorher || !(this.m.dicht > 14)) return;
@@ -6130,8 +6138,8 @@ P.weg = function () { this.platzWeg(); this.wirkung.weg(); this.trumm.weg(); thi
   };
 })();
 ;
-/* Vollserie – Ton: Geräusche aus vs-daten-ton.js, Musik aus vs-daten-musik-*.js.
-   Startet erst nach dem ersten Tippen (wecken). VS.STUMM = true → es wird überhaupt kein Tongerät geöffnet (Testseiten).
+/* Vollserie \u2013 Ton: Geräusche aus vs-daten-ton.js, Musik aus vs-daten-musik-*.js.
+   Startet erst nach dem ersten Tippen (wecken). VS.STUMM = true \u2192 es wird überhaupt kein Tongerät geöffnet (Testseiten).
    Zeitlupe macht alles am Ziel tiefer und dumpfer, Entfernung macht leiser und dumpfer, ein Begrenzer hält alles zusammen. */
 (function () {
   'use strict';
@@ -6159,7 +6167,7 @@ P.weg = function () { this.platzWeg(); this.wirkung.weg(); this.trumm.weg(); thi
     var L = Math.floor(c.sampleRate * 1.7), ir = c.createBuffer(2, L, c.sampleRate), k, i; for (k = 0; k < 2; k++) { var d = ir.getChannelData(k), z = 0, w = VS.wuerfel ? VS.wuerfel(41 + k) : Math.random; for (i = 0; i < L; i++) { var t = i / c.sampleRate, a = t < .045 ? 0 : Math.exp(-t / .42) * Math.min(1, (t - .045) / .03); if (t > .19 && t < .215) a += .5; if (t > .37 + k * .02 && t < .40 + k * .02) a += .32; var q = (w() * 2 - 1) * a, m = .30 - .22 * Math.min(1, t / 1.1); z += (q - z) * m; d[i] = z * .55; } }   // Freiluft: Rückwurf vom Waldrand, dumpf ausrollend
     this.hall = c.createConvolver(); this.hall.normalize = false; this.hall.buffer = ir; var hg = g(.10, this.effekt); this.hall.connect(hg); this.zielBus.connect(this.hall); this.nahBus.connect(this.hall); this.wach = true; this.laden(); return this.bereit;
   };
-  // Töne nacheinander entpacken, das Wichtigste zuerst – das Bild ruckelt dabei nicht
+  // Töne nacheinander entpacken, das Wichtigste zuerst \u2013 das Bild ruckelt dabei nicht
   P.laden = function () {
     var s = this, L = ['start', 'rumms', 'matsch', 'klick', 'laden', 'riss', 'klatsch', 'funkspruch', 'funkauf', 'funkab', 'anflug', 'oel', 'brand', 'pfeif', 'wind', 'grund', 'horde', 'stoehn']; Object.keys(VS.TON || {}).forEach(function (k) { if (L.indexOf(k) < 0) L.push(k); }); L = L.filter(function (k) { return VS.TON && VS.TON[k]; }); var i = 0;
     function weiter() { if (i >= L.length) return Promise.resolve(); var k = L[i++], q = VS.TON[k]; return Promise.all(q.v.map(function (d) { return s.entpacken(bytes(d)); })).then(function (p) { s.puffer[k] = p; if (s.wartet && s.wartet[k]) { var f = s.wartet[k]; delete s.wartet[k]; f(); } return weiter(); }); }
@@ -6184,13 +6192,13 @@ P.weg = function () { this.platzWeg(); this.wirkung.weg(); this.trumm.weg(); thi
   // Zeitlupe: laufende Stimmen am Ziel mitziehen
   P.zeit = function (zf) { if (!this.wach) return; if (Math.abs(zf - this.zf) < .004) return; this.zf = zf; var t = this.ctx.currentTime, d = this.dehn(), i; for (i = 0; i < this.stimmen.length; i++) { var v = this.stimmen[i]; if (v.ziel) v.q.playbackRate.setTargetAtTime(v.tempo * d, t, .03); } for (var k in this.schleifen) { var l = this.schleifen[k]; if (l.ziel) l.q.playbackRate.setTargetAtTime(l.tempo * d, t, .04); } this.zeitF.frequency.setTargetAtTime(zf > .95 ? 19000 : 480 + 15000 * Math.pow(zf, 1.25), t, .04); };
 
-  // Schleifen (Feuer, Horde, Motor …): laut = 0 schaltet ab
+  // Schleifen (Feuer, Horde, Motor \u2026): laut = 0 schaltet ab
   P.schleife = function (name, laut, tempo, o) {
     if (!this.wach) return; o = o || {}; var k = o.als || name, l = this.schleifen[k], c = this.ctx, t = c.currentTime; if (!l) { if (laut <= .001) return; var p = this.puffer[name], D = VS.TON[name]; if (!p || !D.s) return; l = this.schleifen[k] = { q: c.createBufferSource(), g: c.createGain(), f: c.createBiquadFilter(), tempo: tempo || 1, ziel: o.bus !== 'nah', aus: 0 }; l.q.buffer = p[0]; l.q.loop = true; l.q.loopStart = D.s[0]; l.q.loopEnd = D.s[1]; l.g.gain.value = 0; l.f.type = 'lowpass'; l.f.frequency.value = 18000; l.q.connect(l.f); l.f.connect(l.g); if (c.createStereoPanner) { l.p = c.createStereoPanner(); l.g.connect(l.p); l.p.connect(l.ziel ? this.unten : this.nahBus); } else l.g.connect(l.ziel ? this.unten : this.nahBus); l.q.start(t, D.s[0] + Math.random() * (D.s[1] - D.s[0]) * .8); }
     if (tempo) { l.tempo = tempo; l.q.playbackRate.setTargetAtTime(tempo * (l.ziel ? this.dehn() : 1), t, .05); } if (o.dumpf) l.f.frequency.setTargetAtTime(o.dumpf, t, .08); if (l.p && o.seite !== undefined) l.p.pan.setTargetAtTime(o.seite, t, .08); l.g.gain.setTargetAtTime(laut, t, o.traege || .12); if (laut <= .001) { l.q.stop(t + 1); delete this.schleifen[k]; }
   };
 
-  // ── Musik ──
+  // \u2500\u2500 Musik \u2500\u2500
   P.liedLaden = function (name, zwei) { var s = this, M = VS.MUSIK && VS.MUSIK[name]; if (!M) return VS.holen && !zwei ? VS.nach('musik-' + name).then(function () { return s.liedLaden(name, 1); }) : Promise.reject(); if (!this.liedPuffer[name]) this.liedPuffer[name] = M.spuren ? Promise.all(Object.keys(M.spuren).map(function (k) { return s.entpacken(bytes(M.spuren[k])).then(function (b) { return [k, b]; }); })) : this.entpacken(bytes(M.d)); return this.liedPuffer[name]; };
   P.musik = function (name, laut) {
     if (!this.wach && VS.VORTON && !this.stumm) this.wecken(); if (!this.wach) { this.wunsch = name; return; } if (this.lied && this.lied.name === name) { this.lied.g.gain.setTargetAtTime(laut === undefined ? 1 : laut, this.ctx.currentTime, .3); return; } var s = this, c = this.ctx, alt = this.lied; this.lied = null; if (alt) { alt.g.gain.setTargetAtTime(0, c.currentTime, .45); if (alt.q) alt.q.stop(c.currentTime + 2.5); alt.weg = true; delete this.liedPuffer[alt.name]; } if (!name) return; var l = this.lied = { name: name, g: c.createGain() }; l.g.gain.value = 0; l.g.connect(this.musikBus);
@@ -6199,7 +6207,7 @@ P.weg = function () { this.platzWeg(); this.wirkung.weg(); this.trumm.weg(); thi
   // Alles, was gerade am Ziel klingt, ausblenden (Szenenwechsel)
   P.zielStill = function (s) { if (!this.wach) return; var i, k; for (i = this.stimmen.length - 1; i >= 0; i--) if (this.stimmen[i].ziel) this.still(this.stimmen[i], s || .12); for (k in this.schleifen) if (this.schleifen[k].ziel) this.schleife('', 0, 0, { als: k }); };
   function weite(ab) { return [1.7 / (1 + Math.pow(ab / 30, 1.25)), 17000 / (1 + Math.pow(ab / 34, 1.5))]; }
-  // Autoalarm: die drei nächsten hört man, der Rest geht unter. A = {nr: {x, z}}, hoer(x, z) → [Abstand, Seite]
+  // Autoalarm: die drei nächsten hört man, der Rest geht unter. A = {nr: {x, z}}, hoer(x, z) \u2192 [Abstand, Seite]
   var ALARM = ['hupe', 'heuler', 'hupe', 'hilo'];
   P.alarme = function (A, hoer) {
     if (!this.wach) return; var L = [], da = {}, k, i; for (k in A) { var h = hoer(A[k].x, A[k].z); L.push([h[0], +k, h[1]]); } L.sort(function (a, b) { return a[0] - b[0]; });
@@ -6208,9 +6216,9 @@ P.weg = function () { this.platzWeg(); this.wirkung.weg(); this.trumm.weg(); thi
   };
   // Dauergeräusch an einer Stelle (Säge, rollendes Rad)
   P.laeuft = function (name, laut, ab, seite, tempo) { var w = weite(ab); this.schleife(name, laut * w[0], tempo || 1, { dumpf: w[1], seite: seite * .75, traege: .06 }); };
-  // ── Am Werfer (ganz nah) ──
+  // \u2500\u2500 Am Werfer (ganz nah) \u2500\u2500
   P.nah = function (was, laut, seite, hoch, nr) { return this.spiel(was, { bus: 'nah', laut: laut, seite: seite, hoch: hoch, nr: nr }); };
-  // ── Am Ziel: Meldung des Zielgebiets → Klänge ──
+  // \u2500\u2500 Am Ziel: Meldung des Zielgebiets \u2192 Klänge \u2500\u2500
   P.im = function (was, ab, a, b, zf, seite) {
     if (!this.wach) return; this.zeit(zf); this.ereignis = (this.ereignis || 0) + 1; var s = this, l = 1 / (1 + Math.pow(ab / 30, 1.25)), d = 17000 / (1 + Math.pow(ab / 34, 1.5)), r = Math.random; function p(n, laut, o) { o = o || {}; o.laut = (laut === undefined ? 1 : laut) * l * 1.7; o.dumpf = d * (o.d || 1); o.seite = (seite || 0) * .75; return s.spiel(n, o); }
     switch (was) {
@@ -6247,7 +6255,7 @@ case 'alarm': case 'alarmaus': case 'saege': break; default: p(was, a === undefi
   };
 })();
 ;
-/* Vollserie – Lack für den Werfer: fertige Vorlagen, Vereinsfarben (nur Städte und Farben, keine Wappen, keine Vereinsnamen) und die Farbtafel zum Selbermischen.
+/* Vollserie \u2013 Lack für den Werfer: fertige Vorlagen, Vereinsfarben (nur Städte und Farben, keine Wappen, keine Vereinsnamen) und die Farbtafel zum Selbermischen.
    Eintrag: [Name, Farbe 1, Farbe 2, Farbe 3, Felge, Muster, Glanz] */
 (function () {
   'use strict';
@@ -6291,7 +6299,7 @@ case 'alarm': case 'alarmaus': case 'saege': break; default: p(was, a === undefi
   VS.lackVon = function (e) { return { name: e[0], f1: e[1], f2: e[2], f3: e[3], felge: e[4], muster: e[5], glanz: e[6] }; };
 })();
 ;
-/* Vollserie – Oberfläche: Stahl und Nacht, wenig Knöpfe, alles beschriftet. Linien-Symbole, keine bunten Bildchen.
+/* Vollserie \u2013 Oberfläche: Stahl und Nacht, wenig Knöpfe, alles beschriftet. Linien-Symbole, keine bunten Bildchen.
    Reine Anzeige: Der Spielablauf (vs-spiel.js) sagt, was zu sehen ist, und bekommt Klicks zurück. */
 (function () {
   'use strict';
@@ -6374,7 +6382,7 @@ case 'alarm': case 'alarmaus': case 'saege': break; default: p(was, a === undefi
 .vs-lade{flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:20px;background:radial-gradient(90% 70% at 50% 42%,#141b22,#07090c 72%);z-index:60;animation:none}.vs-lade .vs-ue{font-size:14.5px;letter-spacing:.15em;color:var(--t2);text-align:center}.vs-lade .alt{position:absolute;left:0;right:0;bottom:calc(20px + env(safe-area-inset-bottom));text-align:center;font-size:14px;color:var(--t3)}.vs-lade .logo{width:min(520px,82vw)}.vs-lade .b{width:min(300px,64vw);height:4px;background:#1a222b;overflow:hidden}.vs-lade .b i{display:block;height:100%;background:linear-gradient(90deg,#8f170c,#e8432f);transform-origin:0 50%;transition:transform .25s}
 .flach .vs-titel p{display:none}.flach .vs-titel .logo{width:min(400px,50vw)}.flach .vs-titel .box{gap:7px;padding-bottom:12px}.flach .vs-titel .vs-k{min-height:40px}.flach .vs-titel .vs-k.haupt{min-height:50px;font-size:18px}.flach .vs-laden .unten{padding-top:16px;padding-bottom:8px}.flach .vs-laden .mitte{gap:7px}.flach .vs-paket{padding:4px 7px 5px;gap:3px}.vs-mu em{white-space:nowrap}.flach .vs-muni{grid-auto-columns:minmax(120px,1fr)}.flach .vs-mu{padding:5px 10px;column-gap:9px;grid-template-columns:auto 1fr}.flach .vs-mu em{grid-row:2;grid-column:2;font-size:12.5px;line-height:1.15}.flach .vs-mu em:empty{display:none}.flach .vs-mu b:has(~em:empty){grid-row:span 2}.flach .vs-mu{padding:4px 9px}.flach .vs-mu small{display:none}.flach .vs-mu .ra{height:26px}.vs-text.eng,.flach .vs-text.eng{gap:7px;padding-top:11px}.vs-text.eng h2,.flach .vs-text.eng h2{font-size:18.5px}.vs-text.eng .vs-funk,.flach .vs-text.eng .vs-funk{font-size:14px;line-height:1.33;padding:6px 11px}.vs-text.eng .vs-punkte{gap:5px}.vs-text.eng .vs-punkte li,.flach .vs-text.eng .vs-punkte li{font-size:13.6px;line-height:1.25;gap:8px}.vs-text.eng .fuss{padding-top:6px}.vs-text.enger,.flach .vs-text.enger{gap:5px;padding-top:9px}.vs-text.enger .vs-funk,.flach .vs-text.enger .vs-funk{font-size:13.2px;line-height:1.27;padding:5px 10px}.flach .vs-text.enger>.vs-ue{flex:none;font-size:10.6px;letter-spacing:.02em;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.vs-text.enger .vs-punkte{gap:4px}.vs-text.enger .vs-punkte li,.flach .vs-text.enger .vs-punkte li{font-size:13px;line-height:1.2}.flach .vs-muni.viele{gap:4px}.flach .vs-muni.viele .vs-mu{padding:4px 5px;column-gap:4px}.flach .vs-muni.viele .vs-mu .ra{width:8px;height:22px}.flach .vs-muni.viele .vs-mu b{font-size:12.8px}.flach .vs-muni.viele .vs-mu em{font-size:11.5px}.flach .vs-muhilf{display:none}.flach .vs-kopf{padding-top:6px;padding-bottom:6px}.flach .vs-k{min-height:40px}.flach .vs-blatt{padding:12px 18px;font-size:13px}.flach .vs-blatt table{margin:6px 0}.flach .vs-blatt td{padding:3px 0 2px}.flach .vs-stempelplatz{height:36px}.flach .vs-neben .gross svg{width:38px;height:38px}.flach .vs-neben{gap:7px}.flach .vs-neben .haupt{min-height:44px}.flach .vs-text{padding:12px 16px 0;gap:8px}.flach .vs-text .fuss{margin:auto -16px 0;padding:8px 16px 11px}.flach .vs-punkte{gap:4px}.flach .vs-punkte li{font-size:14px}.flach .vs-feuer{left:auto;right:calc(6vw + env(safe-area-inset-right));bottom:50%;transform:translateY(50%);width:clamp(110px,34vh,150px)}.flach .vs-spruch{top:calc(max(11vh + 8px,55px) + env(safe-area-inset-top))}.flach .vs-text h2{font-size:20px}.flach .vs-funk{font-size:14.5px;padding:7px 11px}
 `;
-  // ── Linien-Symbole ──
+  // \u2500\u2500 Linien-Symbole \u2500\u2500
   var SYM = {
     ziel: '<circle cx="12" cy="12" r="7.5"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/>', liste: '<path d="M4 6h16M4 12h16M4 18h10"/>', rohre: '<circle cx="5.300" cy="8.200" r="2.600"/><circle cx="12" cy="8.200" r="2.600"/><circle cx="18.700" cy="8.200" r="2.600"/><circle cx="5.300" cy="15.800" r="2.600"/><circle cx="12" cy="15.800" r="2.600"/><circle cx="18.700" cy="15.800" r="2.600"/>', werk: '<path d="M14.5 6.2a4.3 4.3 0 0 0-5.6 5.4L3.6 17a2 2 0 1 0 2.9 2.9l5.3-5.3a4.3 4.3 0 0 0 5.5-5.6l-2.7 2.7-2.4-.5-.5-2.4z"/>', rad: '<circle cx="12" cy="12" r="3.1"/><path d="M12 3v2.6M12 18.4V21M3 12h2.6M18.4 12H21M5.6 5.6l1.9 1.9M16.5 16.5l1.9 1.9M5.6 18.4l1.9-1.9M16.5 7.5l1.9-1.9"/>',
     zurueck: '<path d="M14.5 5 8 12l6.5 7"/>', weiter: '<path d="M9.5 5 16 12l-6.5 7"/>', pause: '<path d="M8.5 5v14M15.5 5v14"/>', los: '<path d="M7.5 5v14l11-7z"/>', nochmal: '<path d="M4.5 12a7.5 7.5 0 1 1 2.3 5.4M4.5 12V7M4.5 12h5"/>', rakete: '<path d="M12 2.5c1.8 2 2.4 4.2 2.4 6.5v8H9.600V9c0-2.300.6-4.500 2.400-6.500zM9.600 14l-2.900 3.500V21l2.900-1.700M14.400 14l2.900 3.500V21l-2.900-1.700M12 19.500V22"/>', leer: '<path d="M5 7h14M10 7V4.500h4V7M7 7l.8 12.500h8.400L17 7"/>', passt: '<path d="m4.500 12.500 5 5 10-11"/>', film: '<rect x="3.500" y="5" width="17" height="14" rx="1.500"/><path d="M8 5v14M16 5v14M3.500 9.700H8M3.500 14.300H8M16 9.700h4.500M16 14.300h4.500"/>',
@@ -6387,7 +6395,7 @@ case 'alarm': case 'alarmaus': case 'saege': break; default: p(was, a === undefi
   // Rakete als kleines Bild mit Farbring
   VS.raketenBild = function (f) { return '<svg class="ra" viewBox="0 0 13 38"><defs><linearGradient id="rg" x1="0" x2="1"><stop offset="0" stop-color="#2d3322"/><stop offset=".38" stop-color="#7b8562"/><stop offset="1" stop-color="#23281b"/></linearGradient></defs><path d="M6.500 0C8.300 3.200 9 6 9 9v21H4V9c0-3 .7-5.800 2.500-9z" fill="url(#rg)"/><path d="M4 11h5v5H4z" fill="' + f + '"/><path d="M4 11h1.400v5H4z" fill="rgba(0,0,0,.35)"/><path d="M4 27 .5 32.500V37L4 34zM9 27l3.500 5.500V37L9 34z" fill="#39402b"/><path d="M4.500 30h4v4h-4z" fill="#14160f"/></svg>'; };
 
-  // ── Schriftzug: Stahl mit Schablonen-Schnitten, abgewetzt, ein Wischer Blut ──
+  // \u2500\u2500 Schriftzug: Stahl mit Schablonen-Schnitten, abgewetzt, ein Wischer Blut \u2500\u2500
   VS.logo = function (b) {
     var c = document.createElement('canvas'), B = 1120, H = 250, x; c.width = B; c.height = H; c.className = 'logo'; c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'Salva Total'); x = c.getContext('2d', { willReadFrequently: true }); var F = '700 196px "Bahnschrift Condensed","Bahnschrift","DIN Condensed","Roboto Condensed","Arial Narrow",sans-serif', w = VS.wuerfel ? VS.wuerfel(5) : Math.random; x.font = F; x.textBaseline = 'alphabetic'; try { x.letterSpacing = '7px'; } catch (e) { } var br = x.measureText('SALVA TOTAL').width, sk = (B - 40) / br; x.save(); x.translate(16, 196); x.scale(sk, 1);
     var g = x.createLinearGradient(0, -150, 0, 8); g.addColorStop(0, '#f2f6f9'); g.addColorStop(.46, '#aab6c1'); g.addColorStop(.5, '#7c8995'); g.addColorStop(1, '#c9d3dc'); x.shadowColor = 'rgba(0,0,0,.85)'; x.shadowBlur = 22; x.shadowOffsetY = 7; x.fillStyle = g; x.fillText('SALVA TOTAL', 0, 0); x.shadowColor = 'transparent'; x.restore();
@@ -6415,13 +6423,13 @@ case 'alarm': case 'alarmaus': case 'saege': break; default: p(was, a === undefi
   VS.zahl = function (n) { return Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.'); };
 })();
 ;
-/* Vollserie – Spielablauf: Startbild → Lage (Funk und Luftbild) → Rohre laden → richten → FEUER am Werfer → Umschnitt aufs Ziel → Wiederholung → Schadensmeldung.
+/* Vollserie \u2013 Spielablauf: Startbild \u2192 Lage (Funk und Luftbild) \u2192 Rohre laden \u2192 richten \u2192 FEUER am Werfer \u2192 Umschnitt aufs Ziel \u2192 Wiederholung \u2192 Schadensmeldung.
    Dazu Auftragsübersicht, Werkstatt (Lack, Anbauten, Ausbau), Einstellungen und Spielstand. */
 (function () {
   'use strict';
   var VS = window.VS, KEY = 'ab18-vollserie-stand', H2 = Math.hypot, sym = VS.sym, zahl = VS.zahl;
 
-  // ── Munition: Kurztext, Preis im Vorrat ──
+  // \u2500\u2500 Munition: Kurztext, Preis im Vorrat \u2500\u2500
   var MU = VS.MUTEXT = {
     splitter: ['Metralla', 'Destroza todo alrededor', 36], brand: ['Incendio', 'Arde y se propaga', 12], oel: ['Aceite', 'Todos resbalan. Arde a lo bestia', 12], sirene: ['Sirena', 'Los junta a todos en un montón', 6], stickstoff: ['Nitrógeno', 'Los congela. Después: Metralla', 6],
     minen: ['Minas', 'Se quedan ahí esperando', 12], nebel: ['Humo', 'No ven nada y dan vueltas', 6], saege: ['Sierra', 'Abre un pasillo', 6], vakuum: ['Vacío', 'Lo absorbe todo y luego estalla', 6]
@@ -6429,7 +6437,7 @@ case 'alarm': case 'alarmaus': case 'saege': break; default: p(was, a === undefi
   var WEITER = { splitter: 1, brand: 1, vakuum: 1, stickstoff: 1, saege: 1 };   // damit zielt der Richtschütze nach dem Antippen von allein weiter
   var REIHE = ['splitter', 'brand', 'oel', 'sirene', 'stickstoff', 'minen', 'nebel', 'saege', 'vakuum'];
 
-  // ── Aufträge ──
+  // \u2500\u2500 Aufträge \u2500\u2500
   VS.AUFTRAG = [
     { id: 'l1', ort: 'lazarett', name: 'Primer golpe', n: 260, saat: 3, muni: ['splitter', 'brand', 'oel'], funk: 'Trueno Uno, aquí Foxtrot. El hospital de campaña de las afueras ha caído. Unos 300 siguen dando vueltas por ahí, y ninguno está vivo. En el patio hay un camión cisterna, lleno hasta arriba. Fuego a discreción.' },
     { id: 'l2', ort: 'lazarett', name: 'Canto de sirena', uhr: '03:12', n: 280, saat: 11, lage: 'verteilt', muni: ['splitter', 'brand', 'oel', 'sirene'], funk: 'Trueno Uno, aquí Foxtrot. Se han repartido por todo el recinto. Les hemos puesto sirenas en el paquete. Las oyen hasta en la última carpa y vienen corriendo.' },
@@ -6460,7 +6468,7 @@ VS.nummer = function (A) { var n = 0, g = VS.gruppe(A); VS.AUFTRAG.some(function
 VS.auftragsTitel = function (A) { return 'Misión ' + VS.nummer(A); }; VS.ortInfo = function (A) { return VS.ORTINFO[A.ort]; };
 VS.auftrag = function (id) { return VS.AUFTRAG.filter(function (q) { return q.id === id; })[0]; };
 
-// ── Ausbau: endlos, jede Stufe ein bisschen mehr ──
+// \u2500\u2500 Ausbau: endlos, jede Stufe ein bisschen mehr \u2500\u2500
   VS.AUSBAU = [
     ['splitter', 'Metralla', 'Mayor radio de impacto', 120], ['brand', 'Carga incendiaria', 'Arde más lejos y más tiempo', 140], ['oel', 'Bidón de aceite', 'Charco más grande', 110], ['sonder', 'Carga especial', 'Sirena, Nitrógeno, Minas y las demás pegan más fuerte', 180], ['vorrat', 'Camión de munición', 'Más reserva de cada munición especial', 160], ['richt', 'Círculo de puntería', 'Los cohetes son más precisos', 130], ['sold', 'Rango', 'Más créditos por misión', 200]
   ];
@@ -6471,11 +6479,11 @@ VS.auftrag = function (id) { return VS.AUFTRAG.filter(function (q) { return q.id
     licht: ['Luces', { lichtleiste: ['Barra de luces', 'Convierte la noche en día', 450], sucher: ['Reflector', 'Gira contigo', 520], rundum: ['Luz giratoria', 'Naranja, como debe ser', 200] }], ton: ['Sonido', { fanfaren: ['Bocinas de aire', 'Se oyen hasta en el valle', 380], lautsprecher: ['Altavoz', 'Los atrae', 480] }], becher: ['Humo', { becher: ['Lanzahumos', 'Para emergencias', 650] }], kisten: ['Carga', { kisten: ['Cajas de herramientas', 'Todo en su sitio', 150] }], auspuff: ['Escape', { rohre: ['Escapes verticales', 'Más ruidosos y más bonitos', 420] }], raeder: ['Ruedas', { schneekette: ['Cadenas', 'También agarran en el barro', 500], radkappe: ['Cubrerruedas', 'Acero sobre los bujes', 330] }]
   };
 
-  // ── Spielstand ──
+  // \u2500\u2500 Spielstand \u2500\u2500
   function frisch() { return { v: 1, sold: 0, auf: {}, lack: VS.lackVon(VS.LACK[0]), an: {}, hat: {}, ausbau: {}, lade: null, einst: { ton: 1, laut: .9, musik: .55, blut: 1, kamera: 'lang', guete: 'auto', vib: 1, lupe: 1 }, dreck: .4 }; }
   VS.Stand = { laden: function () { var s; try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) { } var f = frisch(); if (!s || s.v !== 1) return f; for (var k in f) if (s[k] === undefined || s[k] === null && k !== 'lade') s[k] = f[k]; for (k in f.einst) if (s.einst[k] === undefined) s.einst[k] = f.einst[k]; return s; }, sichern: function (s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { } }, vorher: function (s) { try { if (s) localStorage.setItem(KEY + '-vorher', JSON.stringify(s)); else return JSON.parse(localStorage.getItem(KEY + '-vorher')); } catch (e) { } return null; }, frisch: frisch };
 
-  // ═══ Spiel ═══
+  // \u2550\u2550\u2550 Spiel \u2550\u2550\u2550
   VS.Spiel = function (wurzel, o) {
     this.o = o = o || {}; var S0 = this, a = this.a = new VS.Anzeige(wurzel); this.wurzel = wurzel; this.st = VS.Stand.laden(); this.zust = 'lade'; this.szene = null; this.pausiert = false; this.zeiger = null; this.uhr = 0; this.skala = 1; this.mess = [];
     var c = this.c = a.el('canvas', 'vs-bild'); a.w.appendChild(c); this.kino = a.el('div', 'vs-kino vs-ui', '<i></i><i></i>', a.w); this.kino.style.pointerEvents = 'none'; a.w.appendChild(a.ui); this.schnittW = a.el('div', 'vs-schnitt', '', a.w); this.schnittW.style.pointerEvents = 'none';
@@ -6504,8 +6512,8 @@ VS.auftrag = function (id) { return VS.AUFTRAG.filter(function (q) { return q.id
     k = [].filter.call(this.a.w.querySelectorAll('button[aria-label="Atrás"]'), function (b) { return b.offsetParent; })[0]; if (k) k.click(); else if (/^(meldung|richten|bereit)$/.test(z)) { this.auf('S'); this.titel(); } return true;
   };
 
-  // ── Laden der Bausteine mit Balken ──
-  P.ladebild = function () { var s = this.a.neu('vs-lade'); s.appendChild(VS.logo()); var b = this.a.el('div', 'b', '<i style="transform:scaleX(' + (this.o.ladeAb || .03) + ')"></i>', s); this.ladeB = b.firstChild; this.ladeT = this.a.el('div', 'vs-ue', 'Calentando el motor', s); this.a.el('div', 'alt', '+18 – solo para adultos', s); };
+  // \u2500\u2500 Laden der Bausteine mit Balken \u2500\u2500
+  P.ladebild = function () { var s = this.a.neu('vs-lade'); s.appendChild(VS.logo()); var b = this.a.el('div', 'b', '<i style="transform:scaleX(' + (this.o.ladeAb || .03) + ')"></i>', s); this.ladeB = b.firstChild; this.ladeT = this.a.el('div', 'vs-ue', 'Calentando el motor', s); this.a.el('div', 'alt', '+18 \u2013 solo para adultos', s); };
   P.vorbereiten = function () {
     var S0 = this, spar = this.sparsam, t = spar ? 2 : 1, n = 0, ab = this.o.ladeAb || 0, alle = [['Llega el lanzador', function () { return VS.werferLaden().then(VS.anbauLaden); }], ['Ya se oyen gemidos', VS.hordeLaden], ['Secando la pólvora', function () { return VS.wirkungLaden(t); }], ['El barro se hace más hondo', function () { return VS.bodenLaden(t); }], ['Estacionando los autos', VS.bauLaden], ['El bosque se oscurece', VS.natur], ['El maíz susurra', function () { return VS.BILD.mais ? VS.maisLaden() : null; }], ['Registrando la plaza', function () { var Q = VS.PLATZ && VS.PLATZ[S0.st.platz]; return Q && Q.laden ? Promise.resolve().then(function () { return Q.laden(spar); }).catch(function (e) { if (window.console) console.error(e); }) : null; }], ['Tomando posición de tiro', function () { S0.bild = new VS.Bild(S0.r, { proben: spar ? 2 : 4 }); S0.S = new VS.Stellung(S0.r, { bild: S0.bild, einfach: spar, guete: spar ? .5 : 1, schattenBild: spar ? 1024 : 2048, proben: spar ? 2 : 4, wolken: spar ? 130 : 260, blut: !!S0.st.einst.blut, platz: S0.st.platz }); S0.S.ton = S0.ton; S0.S.wirkung.aufRuck = function (k) { S0.vib(k); }; S0.lackieren(); S0.szene = 'S'; S0.groesse(); S0.S.schritt(.016); S0.S.malen(); }],
       ['Explorando la zona', function () { S0.F = new VS.Feld(S0.r, Object.assign({ bild: S0.bild, blut: !!S0.st.einst.blut }, spar ? { einfach: true, guete: .5, schattenBild: 1024, schattenWeite: 40, puppen: 220, fragmente: 380, brocken: 320, wolken: 150, teilchen: 2048, bodenBild: 1024, proben: 2 } : { schattenWeite: 46 })); S0.F.ton = S0.ton; S0.verdrahten(); }]];
@@ -6517,7 +6525,7 @@ VS.auftrag = function (id) { return VS.AUFTRAG.filter(function (q) { return q.id
   P.lackAngaben = function () { var s = this.st, L = s.lack; return { f1: L.f1, f2: L.f2, f3: L.f3, felge: L.felge, muster: L.muster, glanz: L.glanz, dreck: s.dreck, nass: .45, alt: L.muster === 'ratte' ? 1 : .42, blut: s.einst.blut ? Math.min(.6, s.wagenblut || 0) : 0 }; };
   P.lackieren = function () { var W = this.S.werfer; W.aussehen(Object.assign(this.lackAngaben(), { licht: this.S.scheinwerfer ? 1 : .0 })); W.anbauen(this.st.an); };
 
-  // ── Taktgeber ──
+  // \u2500\u2500 Taktgeber \u2500\u2500
   P.schleife = function () { var S0 = this; function f(t) { if (S0.weg_) return; S0.raf = requestAnimationFrame(f); if (document.hidden) { S0.letzt = 0; return; } if (S0.letzt && t - S0.letzt < 14.2) return; var dt = S0.letzt ? Math.min(.05, (t - S0.letzt) / 1000) : .016; if (S0.letzt) S0.anpassen(t - S0.letzt); S0.letzt = t; S0.takt(dt); } this.raf = requestAnimationFrame(f); };
   P.anpassen = function (ms) { if (this.st.einst.guete === 'hoch' || this.pausiert || !this.szene) return; var m = this.mess; m.push(ms); if (m.length < 45) return; m.sort(function (a, b) { return a - b; }); var q = m[30]; m.length = 0; var alt = this.skala, A = this.anp || (this.anp = { umsonst: 0, grenze: 27, q: 0, dach: 1, ruhe: 0 });
     var g = this.gpu && this.gpu.ms; if (q > A.grenze && g && g < Math.max(9, q * .45)) { if (alt < 1) { this.skala = 1; A.dach = 1; if (this.zust !== 'lage') this.groesse(); } A.umsonst = A.q = 0; return; }   // die Grafikkarte langweilt sich: kleiner zeichnen würde nichts bringen
@@ -6538,7 +6546,7 @@ VS.auftrag = function (id) { return VS.AUFTRAG.filter(function (q) { return q.id
   // Umschnitt: kurz schwarz, dann die andere Szene
   P.schwarz = function (f, t) { var S0 = this; this.schnittW.classList.add('an'); this.a.spaeter(t || .17, function () { f(); S0.schnittW.classList.remove('an'); }); };
 
-  // ── Zeiger: Finger oder Maus zeigt, wo es einschlägt ──
+  // \u2500\u2500 Zeiger: Finger oder Maus zeigt, wo es einschlägt \u2500\u2500
   P.eingaben = function () {
     var S0 = this, w = this.a.w; function ort(e) { var r = w.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height, maus: e.pointerType === 'mouse', finger: e.pointerType !== 'mouse', id: e.pointerId, t: S0.uhr }; }
     this.hoere(w, 'pointerdown', function (e) { if (S0.zust === 'wieder') { S0.F.regie && (S0.F.regie.ab = true); return; } if (S0.zust === 'start') return; if (S0.zust === 'stuetzen') { S0.kurzAb = true; return; } if (S0.zust === 'fahren' && !e.target.closest('button')) { S0.druck.push({ id: e.pointerId, s: ort(e).x < .5 ? -1 : 1 }); return; } if (S0.zust !== 'ziel' || e.target.closest('button')) return; var R = S0.F.regie, n; if (R && !R.warte && R.t > .5) R.ab = true; if (S0.such) S0.such.tipp(e, R); if (R && !R.warte && e.pointerType !== 'mouse') { S0.wisch = ort(e); return; } n = S0.zeiger = ort(e); n.unten = true; n.t0 = S0.uhr; n.x0 = n.x; n.y0 = n.y; S0.hand = true; S0.tippWeg(); });
@@ -6555,7 +6563,7 @@ VS.auftrag = function (id) { return VS.AUFTRAG.filter(function (q) { return q.id
     this.flachEingaben(); this.hoere(w, 'contextmenu', function (e) { e.preventDefault(); });
   };
 
-  // ═══ Startbild ═══
+  // \u2550\u2550\u2550 Startbild \u2550\u2550\u2550
   P.geschafft = function (A) { return !!A && (this.st.auf[A.id] || {}).s > 0; };
 P.fertigZahl = function () { var S0 = this; return VS.AUFTRAG.filter(function (A) { return S0.geschafft(A); }).length; };
 // Ein Ort geht auf, sobald genug andere Aufträge erledigt sind. Dort kommt dann einer nach dem anderen dran
@@ -6573,7 +6581,7 @@ this.S.zeit = 1; this.S.platzSetzen(this.st.platz, this.titelLicht && (this.st.p
     var S0 = this, a = this.a, s = a.neu('vs-liste'); this.zust = 'liste'; this.haupt = null; this.kopf(s, 'Misiones', function () { S0.titel(); }); var r = a.el('div', 'vs-roll', '', s), orte = {}, letzter = null; var dran = this.naechster(), BI = VS.BILDCHEN && VS.BILDCHEN.auf || {}; VS.AUFTRAG.forEach(function (A) { var frei = S0.istFrei(A), e = S0.st.auf[A.id] || {}, g = VS.gruppe(A), o = orte[g], bi = BI[A.id]; if (!o) { var h = a.el('section', 'vs-ort', '<header><b>' + VS.ORTINFO[g].name + '</b><span class="vs-t2"></span></header>', r); o = orte[g] = { g: a.el('div', 'vs-raster', '', h), t: h.querySelector('span'), n: 0, m: 0 }; } o.n += e.s || 0; o.m += 3; if (!o.erst) { o.erst = A; o.frei = frei; } var b = a.el('button', 'vs-auf' + (bi ? ' b' : '') + (frei ? '' : ' zu') + (A === dran && !e.s ? ' neu' : ''), (bi ? '<span class="vb" style="background-image:url(' + bi + ')"></span><span class="tx">' : '') + '<i>Misión ' + VS.nummer(A) + (g === A.ort ? '' : '<u>' + VS.ORTINFO[A.ort].name + '</u>') + '</i><b>' + A.name + '</b><span class="u"><span class="vs-st">' + VS.sterne(e.s || 0) + '</span><span>' + (frei ? e.p ? 'Récord ' + e.p + ' %' : 'Nuevo' : sym('schloss')) + '</span></span>' + (bi ? '</span>' : ''), o.g); if (A === dran) letzter = b; b.type = 'button'; if (frei) b.onclick = function () { a.klick(); S0.lage(A); }; else b.title = 'Primero completa la misión anterior'; }); for (var k in orte) { var fehlt = (VS.ORTINFO[k].ab || 0) - this.fertigZahl(); orte[k].t.textContent = orte[k].frei ? orte[k].n + ' de ' + orte[k].m + ' estrellas' : 'Completa ' + (fehlt === 1 ? 'una misión más' : fehlt + ' misiones') + ' para abrir esto'; } if (letzter && letzter.scrollIntoView) letzter.scrollIntoView({ block: 'nearest' });
   };
 
-  // ═══ Lage: Funk und Luftbild ═══
+  // \u2550\u2550\u2550 Lage: Funk und Luftbild \u2550\u2550\u2550
   // Wirkung der Munition nach Ausbau
   P.staerken = function () { var w = {}, L = this.st.ausbau; ['splitter', 'brand', 'oel'].forEach(function (n) { w[n] = 1 + .06 * Math.pow(L[n] || 0, .8); }); REIHE.slice(3).forEach(function (n) { w[n] = 1 + .05 * Math.pow(L.sonder || 0, .8); }); return w; };
   P.zielLaden = function (A) { if (this.geladen === A.id && !this.verbraucht) return; var w = this.staerken(), k; this.F.blutAn = !!this.st.einst.blut; this.F.laden(VS.ORTE[A.ort], { saat: A.saat, n: A.n, lage: A.lage, bewohner: A.bewohner, werte: w, licht: A.licht, kamera: A.kamera, id: A.id, rad: A.rad, spuren: VS.spurenFuer ? VS.spurenFuer(this, A) : null }); this.F.groesse(this.S.breite, this.S.hoehe); this.geladen = A.id; this.verbraucht = false; for (k = 0; k < 12; k++) this.F.schritt(.03, {}); this.gesamt = this.F.kern.lebende() + this.innen(); };
@@ -6588,7 +6596,7 @@ var orte = Z.luftbild(cv, Math.round(b * k), Math.round(h * k), O.marken); O.mar
     var dran = function () { if (S0.zust !== 'lage' || S0.A !== A) return; S0.platzHer(A); if (tour) { S0.fahrtVor(); S0.gesamt = Math.floor(S0.M.geplant / 10) * 10; } else if (nah) { S0.flachVor(); S0.gesamt = S0.M.gesamt; } else S0.zielLaden(A); u.innerHTML = '<li>' + sym('koepfe') + '<span><b>' + zahl(S0.gesamt) + '</b> no muertos ' + (O.wo || 'en la zona') + '</span></li>' + (tour ? '<li>' + sym('ziel') + '<span>Tu objetivo: arrollar a <b>' + zahl(S0.tourSoll()) + '</b> y llegar de una pieza</span></li>' : '') + (S0.folge()[0] === 'fahrt' ? '<li>' + sym('strasse') + '<span>' + (VS.fahrtZeile && VS.fahrtZeile(S0, A) || A.fahrtText || 'Antes: marcha por el bosque') + '</span></li>' : '') + (VS.gabenText ? VS.gabenText(S0, A) : '') + O.punkte.map(function (q) { return '<li>' + sym(q[0]) + '<span>' + q[1] + '</span></li>'; }).join(''); S0.lagePassen(); while (VS.neueBilder && VS.neueBilder.length) S0.r.initTexture(VS.neueBilder.pop()); S0.luftNeu(); if (!S0.warmS) { S0.warmS = 1; S0.bild.alles(S0.S.szene, S0.S.kam); } if (!nah && S0.F) S0.F.vorab(); los.disabled = false; S0.haupt = los; if (!nah && S0.mitFahrt()) S0.fahrtVor(); if (S0.o.nachLage) S0.o.nachLage(); };
 var fehlt = function (e) { if (window.console) console.error(e); if (S0.zust !== 'lage' || S0.A !== A) return; u.innerHTML = '<li>' + sym('auge') + '<span>El dron no responde. ¿Tienes conexión? Entonces inténtalo otra vez.</span></li>'; los.remove(); S0.haupt = a.knopf('haupt', 'nochmal', 'Reintentar', function () { S0.neuLaden(A); }, f); };
 // Manche Orte werden erst beim ersten Besuch gemalt
-a.spaeter(S0.o.zuruf ? 0 : .06, function () { var O0 = VS.ORTE[A.ort], LA = tour && VS.LAND && VS.LAND[(A.weg || {}).land], v = LA ? LA.fertig && !LA.fertig() ? LA.laden(S0.sparsam) : null : nah && !VS.maisLaden.fertig ? VS.maisLaden() : O0 && O0.vorher ? O0.vorher(S0.sparsam) : null; if (v) { u.innerHTML = '<li>' + sym('auge') + '<span>El dron todavía está en camino …</span></li>'; v.then(dran).catch(fehlt); } else dran(); }); this.ton.nah('funkauf', .30); this.ton.musik('menue', .55);
+a.spaeter(S0.o.zuruf ? 0 : .06, function () { var O0 = VS.ORTE[A.ort], LA = tour && VS.LAND && VS.LAND[(A.weg || {}).land], v = LA ? LA.fertig && !LA.fertig() ? LA.laden(S0.sparsam) : null : nah && !VS.maisLaden.fertig ? VS.maisLaden() : O0 && O0.vorher ? O0.vorher(S0.sparsam) : null; if (v) { u.innerHTML = '<li>' + sym('auge') + '<span>El dron todavía está en camino \u2026</span></li>'; v.then(dran).catch(fehlt); } else dran(); }); this.ton.nah('funkauf', .30); this.ton.musik('menue', .55);
   };
 
   P.lagePassen = function () {
@@ -6596,7 +6604,7 @@ a.spaeter(S0.o.zuruf ? 0 : .06, function () { var O0 = VS.ORTE[A.ort], LA = tour
     x.classList.remove('eng', 'enger'); L = Array.prototype.slice.call(x.querySelectorAll('.vs-punkte li')); L.forEach(function (l) { l.style.display = ''; }); if (zu()) x.classList.add('eng'); if (zu()) x.classList.add('enger'); for (i = L.length - 1; i > 1 && zu(); i--) L[i].style.display = 'none';
   };
 
-  // ═══ Rohre laden ═══
+  // \u2550\u2550\u2550 Rohre laden \u2550\u2550\u2550
   P.vorrat = function (m) { return m === 'splitter' ? 36 : MU[m][2] + 6 * Math.floor((this.st.ausbau.vorrat || 0) / 3); };
   P.laden = function () {
     var S0 = this, a = this.a, S = this.S, A = this.A; this.zust = 'laden'; this.auf('S'); this.werkBild(); S.scheinwerfer = false; S.werfer.aussehen({ licht: .35 }); S.zielHeb = 0; S.zielDreh = 0; S.leeren(); S.schnitt('laden'); this.pak = [null, null, null, null, null, null]; this.wahl = 0; this.stelle = null; this.fahrErg = null; var s = a.neu('vs-laden'), o = a.el('div', 'oben', '', s); this.kopf(o, 'Cargar tubos', function () { S0.lage(A); }, false); var u = a.el('div', 'unten', '', s), m = a.el('div', 'mitte', '', u); a.el('div', 'vs-t2', 'Toca una munición para llenar el siguiente paquete. <b style="color:#e6ebf0">' + (this.folge()[0] === 'flach' ? 'El paquete 1 sale primero. En combate estás en la ametralladora.' : 'El paquete 1 sale primero.') + '</b>', m); var pk = a.el('div', 'vs-pakete', '', m), mu = a.el('div', 'vs-muni', '', m), z = a.el('div', 'vs-zeile', '', m);
@@ -6611,7 +6619,7 @@ a.spaeter(S0.o.zuruf ? 0 : .06, function () { var O0 = VS.ORTE[A.ort], LA = tour
   P.passend = function () { var p = this.plan(this.A), S0 = this; this.pak.fill(null); this.S.leeren(); p.forEach(function (n, i) { S0.wahl = i; S0.packen(i, n, true); }); this.S.rampe.forEach(function (r, i) { r.t = -i * .045; }); this.wahl = 5; this.ladenZeigen(); };
   P.ladenZeigen = function () { var S0 = this, voll = 0; this.pak.forEach(function (p, i) { var t = '<span class="n"><b>' + (p ? MU[p][0] : 'Vacío') + '</b><span>' + (i + 1) + '</span></span><span class="vs-rohre">'; for (var k = 0; k < 6; k++) t += p ? '<i class="voll" style="--f:' + VS.MFARBE[p] + '"></i>' : '<i></i>'; S0.pakK[i].innerHTML = t + '</span>'; S0.pakK[i].classList.toggle('an', i === S0.wahl); if (p) voll++; }); this.muK.forEach(function (b) { var u = S0.uebrig(b.art); b.disabled = u < 6; b.querySelector('em').textContent = b.art === 'splitter' ? '' : 'quedan ' + Math.max(0, u - (S0.pak[S0.wahl] === b.art ? 6 : 0)); }); this.losK.disabled = !voll; this.losK.querySelector('span').textContent = this.losText(voll === 6 || !voll ? 0 : voll * 6); };
 
-  // ═══ Richten und Feuern ═══
+  // \u2550\u2550\u2550 Richten und Feuern \u2550\u2550\u2550
   P.richten = function (schon) {
     var S0 = this, a = this.a, S = this.S; if (!schon) { this.ladung = []; this.pak.forEach(function (p) { if (p) for (var k = 0; k < 6; k++) S0.ladung.push(p); }); } S.sofort(this.ladung.concat(new Array(36 - this.ladung.length).fill(null))); if (schon) { this.auf('S'); this.werkBild(); S.scheinwerfer = false; S.werfer.aussehen({ licht: .35 }); S.werfer.heb = S.zielHeb = 41; S.werfer.dreh = S.zielDreh = 0; this.ton.musik(null); this.bereit(); return; } this.zust = 'richten'; this.haupt = null; a.neu('vs-hud'); S.schnitt('bock'); S.kurbel = 19; S.zielHeb = 41; S.zielDreh = 0; this.ton.musik(null); this.ton.schleife('kurbel', .7, 1, { bus: 'nah' }); var t = 0; this.ablauf = function (dt) { t += dt; if (t > .5 && !S.kurbelt) { S0.ton.schleife('kurbel', 0); S0.ton.nah('relais', .9); S0.ablauf = null; S0.bereit(); } };
   };
@@ -6626,7 +6634,7 @@ a.spaeter(S0.o.zuruf ? 0 : .06, function () { var O0 = VS.ORTE[A.ort], LA = tour
   };
   P.kinoAn = function (an) { this.kino.classList.toggle('an', !!an); if (this.a.seite) this.a.seite.classList.toggle('kino', !!an); };
 
-  // ═══ Am Ziel ═══
+  // \u2550\u2550\u2550 Am Ziel \u2550\u2550\u2550
   P.verdrahten = function () {
     var S0 = this, F = this.F; F.beiBilanz = function (n, x, z, art) { if (F.ende || art === 'kessel') return; if (n >= 12) S0.melden('<b>' + n + '</b> ' + (art === 'saege' ? 'aserrados' : art === 'besen' ? 'barridos' : art === 'hmsturz' || art === 'hmtod' || art === 'decke' ? 'aplastados' : 'de una vez')); S0.bestN = Math.max(S0.bestN || 0, n); }; F.beiKaputt = function (art) { if (F.ende) return; S0.kaputt[art] = (S0.kaputt[art] || 0) + 1; }; F.beiGross = function (was) { if (F.ende) return; var ow = F.ort.worte && F.ort.worte[was]; if (ow) { S0.kaputt[was] = (S0.kaputt[was] || 0) + 1; if (ow[0]) S0.melden(ow[0], ow[1]); return; } if (was !== 'tank') S0.kaputt[was] = (S0.kaputt[was] || 0) + 1; S0.melden(was === 'tank' ? '<b>Cisterna</b> por los aires' : was === 'radlos' ? '<b>La noria</b> rueda' : was === 'radlehnt' ? '<b>La noria</b> se incrustó en el bloque' : was === 'haus' ? '<b>Escalera</b> derrumbada' : was === 'glasfront' ? '<b>Fachada de cristal</b> reventada' : was === 'beckenvoll' ? '<b>Piscina llena</b>. ¡Préndele fuego!' : was === 'beckenbrand' ? '<b>La piscina está ardiendo</b>' : was === 'traeger' ? '<b>Viga del techo</b> rota' : was === 'turm' ? '<b>Torre</b> derribada' : was === 'domino' ? '<b>Dominó.</b> Tres de un golpe' : was === 'pfeiler' ? '<b>Pilar</b> roto' : was === 'falschrum' ? '<b>Pie equivocado.</b> Se inclina a la derecha, dale a la derecha' : was === 'fuenfer' ? '<b>Desde los cinco metros.</b> Nota de estilo: aprobado' : 'Noria en el suelo', was === 'traeger' ? ['Soportes del techo', 'rotos'] : was === 'turm' ? ['Torres', 'derribadas'] : was === 'pfeiler' ? ['Pilares', 'rotos'] : null); }; F.treffer = function (art, x, z) { S0.vib(art === 'splitter' ? .9 : .5); if (!S0.erster) { S0.erster = 1; F.klang('kraehe', x * .4 - 8, z - 24); F.klang('kraehe', x * .4 + 12, z - 30); } }; F.beiDurch = function () { S0.durchT = S0.uhr; S0.durchN = (S0.durchN || 0) + 1; S0.melden('<b>' + S0.durchN + '</b> escaparon'); };
   };
@@ -6686,23 +6694,23 @@ a.spaeter(S0.o.zuruf ? 0 : .06, function () { var O0 = VS.ORTE[A.ort], LA = tour
     var S0 = this, a = this.a, F = this.F; this.zust = 'wieder'; this.schwarz(function () { a.neu('vs-hud'); a.el('div', 'tipp', F.best.schluss ? F.ort.schlussText : 'Mejor impacto: <b class="vs-am">' + F.best.n + '</b> ' + (F.best.art === 'saege' ? 'con una hoja de sierra' : 'de una vez'), a.seite).style.bottom = 'calc(11vh + 6px)'; S0.kinoAn(true); S0.ausR = function () { if (S0.zust !== 'wieder') return; S0.zust = 'nach'; S0.schwarz(function () { F.wiederholungAus(); S0.kinoAn(false); nach(); }); }; if (!F.wiederholen(S0.ausR)) { S0.zust = 'nach'; S0.kinoAn(false); nach(); } }, .2);
   };
 
-  // ═══ Schadensmeldung ═══
+  // \u2550\u2550\u2550 Schadensmeldung \u2550\u2550\u2550
   P.meldung = function () {
     var S0 = this, a = this.a, E = this.erg, A = this.A, st = this.st, z = E.zahl, alt = st.auf[A.id] || { s: 0, p: 0 }, m = 1 + .10 * (st.ausbau.sold || 0), lohn = Math.round((E.tot * (E.tour ? .55 : 1.2) + E.s * 60 + (E.kaputt.tank ? 60 : 0) + (E.kaputt.haus || 0) * 40 + (E.kaputt.glasfront ? 25 : 0) + (E.kaputt.turm || 0) * 50 + (E.kaputt.hausmeister ? 120 : 0) + (E.kaputt.nest || 0) * 40 + (E.kaputt.bus || 0) * 25 + (E.kaputt.auto || 0) * 6 + E.best + (E.extra || 0) + (E.fahr ? (E.fahr.ueber + E.fahr.mg) * .5 : 0)) * m * (alt.s && !E.gebucht ? .6 : 1)); this.zust = 'meldung'; this.stillZiel(); this.kinoAn(false); if (!E.gebucht) { E.gebucht = lohn; st.sold += lohn; st.auf[A.id] = { s: Math.max(alt.s || 0, E.s), p: Math.max(alt.p || 0, E.p) }; st.dreck = Math.min(.8, st.dreck + .05); E.neu = E.p > (alt.p || 0) && alt.p; this.sichern(); this.lackieren(); } else lohn = E.gebucht;
     var s = a.neu('vs-meld'), b = a.el('div', 'vs-blatt', '', s), n = E.kaputt, u = E.p >= 98 ? 'No hace falta repasar. Se avisó al personal de limpieza, que presentó su renuncia.' : E.p >= 95 ? 'Misión cumplida. Se ha avisado al personal de limpieza.' : E.p >= 80 ? 'El resto se marcha cojeando y consta como resuelto.' : E.p >= 60 ? 'Misión cumplida. De las sobras ya hablaremos.' : 'Misión fallida. El resto está ahora ante el cuartel y quiere entrar.'; if (VS.ORTINFO[A.ort].urteil) u = VS.ORTINFO[A.ort].urteil(E, u); if (E.chef) u = E.chef === 1 ? 'Misión fallida. Sigue en pie. Y apuntó la matrícula.' : E.p >= 95 ? 'El puesto de conserje queda vacante. Solicitudes por escrito, por favor.' : E.p >= 80 ? 'El Conserje se fue sin previo aviso. De barrer se encarga la lluvia.' : 'El Conserje está acabado. La plaza sigue igual que antes.'; var zeilen = [['No muertos eliminados', E.tot + ' de ' + E.ges], ['Escaparon', E.ent], ['Brazos sueltos', z.arme], ['Piernas sueltas', z.beine], ['Cabezas sueltas', z.koepfe], ['Cabeza más lejana', Math.round(z.weit) + ' m'], ['Vehículos, siniestro total', (n.auto || 0) + (n.tank || 0)], ['Mejor impacto', E.best], [E.salven > 1 ? 'Munición' : 'Munición gastada', E.rak + ' cohetes' + (E.salven > 1 ? ', ' + E.salven + ' salvas' : '')]]; var oz = VS.ORTINFO[A.ort].zeilen; if (oz) { var fz = (n.auto || 0) + (n.tank || 0); zeilen.splice.apply(zeilen, [6, fz && !n.busan ? 0 : 1].concat(oz(n))); } if (!st.einst.blut) zeilen.splice(2, 4); if (!E.ent) zeilen.splice(1, 1); if (E.flach) { zeilen = this.flachZeilen(E); u = this.flachUrteil(E); } if (E.tour) { zeilen = this.tourZeilen(E); u = this.tourUrteil(E); } else if (E.fahr) zeilen.splice(1, 0, [E.fahr.geraet ? 'Arrollados en ruta' : 'Atropellados en ruta', E.fahr.ueber], ['Abatidos en ruta', E.fahr.mg], E.fahr.zwei === undefined ? ['Estado del camión', E.fahr.wagen + ' %'] : ['Estado Trueno Uno / Dos', E.fahr.wagen + ' % / ' + E.fahr.zwei + ' %']); if (zeilen.length > 10) for (var zq = 0; zq < zeilen.length - 2; zq++) if (zeilen[zq][0] === 'Brazos sueltos') { zeilen.splice(zq, 3, ['Brazos, piernas, cabezas', z.arme + ' / ' + z.beine + ' / ' + z.koepfe]); break; }
-    b.innerHTML = '<div class="kl">Unidad: Trueno 1<br>' + VS.auftragsTitel(A) + ' “' + A.name + '”, ' + VS.ORTINFO[A.ort].name + '</div><h3>PARTE DE DAÑOS</h3><table></table><p class="urteil"></p><div class="vs-stempelplatz"><div class="vs-stempel">' + (E.s ? E.s === 3 ? 'CERRADO' : 'APROBADO' : 'RECHAZADO') + '</div></div>'; var t = b.querySelector('table'), i = 0, T0 = this.o.zuruf ? 0 : .16; function zeile() { if (i < zeilen.length) { var q = zeilen[i++], tr = document.createElement('tr'); tr.innerHTML = '<td>' + q[0] + '</td><td>' + q[1] + '</td>'; t.appendChild(tr); S0.ton.nah('papier', .25); a.spaeter(T0, zeile); } else { b.querySelector('.urteil').textContent = u; a.spaeter(T0 * 3, function () { var zl = b.scrollHeight - b.clientHeight; if (zl > 6) b.scrollTop = zl; b.querySelector('.vs-stempel').classList.add('an'); S0.ton.nah('stempel', 1); sterne(0); }); } }
+    b.innerHTML = '<div class="kl">Unidad: Trueno 1<br>' + VS.auftragsTitel(A) + ' \u201c' + A.name + '\u201d, ' + VS.ORTINFO[A.ort].name + '</div><h3>PARTE DE DAÑOS</h3><table></table><p class="urteil"></p><div class="vs-stempelplatz"><div class="vs-stempel">' + (E.s ? E.s === 3 ? 'CERRADO' : 'APROBADO' : 'RECHAZADO') + '</div></div>'; var t = b.querySelector('table'), i = 0, T0 = this.o.zuruf ? 0 : .16; function zeile() { if (i < zeilen.length) { var q = zeilen[i++], tr = document.createElement('tr'); tr.innerHTML = '<td>' + q[0] + '</td><td>' + q[1] + '</td>'; t.appendChild(tr); S0.ton.nah('papier', .25); a.spaeter(T0, zeile); } else { b.querySelector('.urteil').textContent = u; a.spaeter(T0 * 3, function () { var zl = b.scrollHeight - b.clientHeight; if (zl > 6) b.scrollTop = zl; b.querySelector('.vs-stempel').classList.add('an'); S0.ton.nah('stempel', 1); sterne(0); }); } }
     b.vorab = function () { var h = t.innerHTML, p = b.querySelector('.urteil'), q = p.textContent; t.innerHTML = zeilen.map(function (z) { return '<tr><td>' + z[0] + '</td><td>' + z[1] + '</td></tr>'; }).join(''); p.textContent = u; return function () { t.innerHTML = h; p.textContent = q; }; };
     var ne = a.el('div', 'vs-neben', '<div class="gross">' + VS.sterne(0) + '</div><div class="lohn"></div>', s), g = ne.querySelectorAll('.gross svg'), lo = ne.querySelector('.lohn'); lo.style.visibility = 'hidden'; lo.innerHTML = '+ ' + zahl(lohn) + ' créditos' + (E.neu ? '<div class="vs-ue vs-am">Nuevo récord</div>' : ''); if (zeilen.length > 6) { b.classList.add('viel'); s.classList.add('viel'); } function sterne(k) { if (k < E.s) { g[k].classList.add('an'); S0.ton.nah('klick', .7, 0, 1 + k * .12); a.spaeter(T0 * 2.2, function () { sterne(k + 1); }); } else { ne.querySelector('.lohn').style.visibility = 'visible'; if (S0.o.beiMeldung) S0.o.beiMeldung(E); } }
     var w = this.danach(A), frei = st.auf[A.id].s > 0, gut = frei && w && E.s > 0; if (gut) this.haupt = a.knopf('haupt', 'rakete', 'Siguiente misión', function () { S0.lage(w); }, ne); else this.haupt = a.knopf('haupt', 'nochmal', E.tour ? 'Conducir otra vez' : 'Disparar otra vez', function () { S0.verbraucht = true; S0.lage(A); }, ne); if (gut) a.knopf('', 'nochmal', 'Otra vez', function () { S0.verbraucht = true; S0.lage(A); }, ne); else if (frei && w) a.knopf('', 'rakete', 'Siguiente misión', function () { S0.lage(w); }, ne); a.knopf('', 'werk', 'Taller', function () { S0.auf('S'); S0.werkstatt(); }, ne); if (!E.flach && !E.tour && this.F.best && this.F.best.n >= 6) a.knopf('leise klein', 'film', 'Ver mejor impacto', function () { S0.wiederholung(function () { S0.meldung(); }); }, ne); a.knopf('leise klein', 'zurueck', 'Menú principal', function () { S0.titel(); }, ne); zeile(); this.ton.musik('menue', .6);
   };
 
-  // ═══ Pause ═══
+  // \u2550\u2550\u2550 Pause \u2550\u2550\u2550
   P.pause = function () { var S0 = this; if (this.pausiert) return; this.pausiert = true; this.druck = []; this.tasten = {}; this.ton.pause(true); var d = this.dialog('Pausa', ''); this.a.knopf('haupt', 'los', 'Continuar', function () { S0.weiterspielen(); }, d); this.a.knopf('', 'nochmal', 'Reiniciar misión', function () { S0.weiterspielen(); S0.stillZiel(); S0.verbraucht = true; S0.fahrtFuer = null; S0.kinoAn(false); S0.lage(S0.A); }, d); this.a.knopf('', this.st.einst.ton ? 'ton' : 'stumm', this.st.einst.ton ? 'Sonido activado' : 'Sonido apagado', function (e) { S0.st.einst.ton = S0.st.einst.ton ? 0 : 1; S0.ton.schalten(!!S0.st.einst.ton); S0.sichern(); e.currentTarget.innerHTML = sym(S0.st.einst.ton ? 'ton' : 'stumm') + '<span>' + (S0.st.einst.ton ? 'Sonido activado' : 'Sonido apagado') + '</span>'; }, d); this.a.knopf('leise', 'zurueck', 'Salir al menú principal', function () { S0.weiterspielen(); S0.stillZiel(); S0.titel(); }, d); };
   P.weiterspielen = function () { this.pausiert = false; this.letzt = 0; this.ton.pause(false); if (this.dia) { this.dia.remove(); this.dia = null; } };
   P.dialog = function (titel, text) { if (this.dia) this.dia.remove(); var s = this.dia = this.a.el('div', 'vs-seite vs-dia', '', this.a.ui), p = this.a.el('div', 'vs-pl', '<h2>' + titel + '</h2>' + (text ? '<p>' + text + '</p>' : ''), s); return p; };
   P.dialogZu = function () { if (this.dia) this.dia.remove(); this.dia = null; };
 
-  // ═══ Einstellungen ═══
+  // \u2550\u2550\u2550 Einstellungen \u2550\u2550\u2550
   P.einstellungen = function () {
     var S0 = this, a = this.a, E = this.st.einst, d = this.dialog('Ajustes', ''); function regler(t, n, f) { var r = a.el('div', 'vs-reg', '<span>' + t + '</span>', d), i = document.createElement('input'); i.type = 'range'; i.min = 0; i.max = 1; i.step = .05; i.value = E[n]; i.setAttribute('aria-label', t); i.oninput = function () { E[n] = +i.value; f(+i.value); S0.sichern(); }; r.appendChild(i); } function wahl(t, n, L, f) { var r = a.el('div', 'vs-reg', '<span>' + t + '</span>', d), w = a.el('div', 'vs-wahl', '', r); L.forEach(function (q) { var b = a.el('button', E[n] === q[0] ? 'an' : '', q[1], w); b.type = 'button'; b.onclick = function () { a.klick(); E[n] = q[0]; S0.sichern(); w.querySelectorAll('button').forEach(function (x) { x.classList.toggle('an', x === b); }); if (f) f(q[0]); }; }); }
     wahl('Sonido', 'ton', [[1, 'Sí'], [0, 'No']], function (v) { S0.ton.schalten(!!v); }); regler('Volumen', 'laut', function (v) { S0.ton.stellen({ alles: v }); }); regler('Música', 'musik', function (v) { S0.ton.stellen({ musik: v }); }); wahl('Sangre y restos', 'blut', [[1, 'Sí'], [0, 'No']], function (v) { S0.F.blutAn = S0.F.wirkung ? !!v : S0.F.blutAn; S0.geladen = null; S0.lackieren(); }); wahl('En el lanzador', 'kamera', [['kurz', 'Corto'], ['lang', 'Largo'], ['ganz', 'Salva entera']]); wahl('Ralentí', 'lupe', [[1, 'Sí'], [0, 'No']]); wahl('Vibración', 'vib', [[1, 'Sí'], [0, 'No']]); wahl('Gráficos', 'guete', [['auto', 'Automático'], ['hoch', 'Altos'], ['sparsam', 'Bajos']], function () { S0.hinweis('Se aplica al reiniciar el juego.'); });
@@ -6715,7 +6723,7 @@ a.spaeter(S0.o.zuruf ? 0 : .06, function () { var O0 = VS.ORTE[A.ort], LA = tour
 
   // Ganze Serie ansehen: vs-blick.js
 
-// ═══ Werkstatt ═══
+// \u2550\u2550\u2550 Werkstatt \u2550\u2550\u2550
   P.werkstatt = function (reiter) {
 this.S.platzSetzen(this.st.platz);
     var S0 = this, a = this.a, S = this.S; this.zust = 'werk'; this.haupt = null; this.auf('S'); this.ablauf = null; S.scheinwerfer = true; S.werfer.aussehen({ licht: 1 }); S.zielHeb = 0; S.zielDreh = 0; if (S.shot !== 'werk') { var bl = { a: -.80, b: .097, r: this.h > this.b ? 11.1 : 11.9, x: -.1, y: 1.35, z: 0 }; S.shot = 'werk'; S.blickAuf(bl, true); S.rund = .11; S.shot = null; } S.schnitt('werk', true); this.werkBild(); var s = a.neu('vs-werk'); a.el('div', 'dreh', 'Arrastra para girarlo', s); this.kopf(s, 'Taller', function () { if (S0.probeAus) S0.probeAus(); S0.titel(); }); var p = a.el('div', 'vs-pl platte', '', s), r = a.el('div', 'vs-reiter', '', p), i = a.el('div', 'inhalt', '', p), L = [['lack', 'Pintura'], ['verein', 'Clubes'], ['selbst', 'Mezclar'], ['teile', 'Accesorios'], ['ausbau', 'Mejoras']]; function zeig(n) { if (S0.probeAus) S0.probeAus(); S0.reiter = n; [].forEach.call(r.children, function (b, j) { b.classList.toggle('an', L[j][0] === n); }); i.innerHTML = ''; i.scrollTop = 0; S0['werk_' + (n === 'verein' ? 'lack' : n)](i, n); } L.forEach(function (q) { var b = a.el('button', '', q[1], r); b.type = 'button'; b.onclick = function () { a.klick(); zeig(q[0]); }; }); zeig(reiter || this.reiter || 'lack');
@@ -6748,9 +6756,9 @@ P.preis = function (q) { return Math.round(q[3] * Math.pow(1.32, this.st.ausbau[
   P.weg = function () { this.weg_ = true; cancelAnimationFrame(this.raf); this.a.leeren(); this.hoerer.forEach(function (h) { h[0].removeEventListener(h[1], h[2], h[3]); }); this.ton.musik(null); this.stillZiel(); if (this.ton.ctx && this.ton.ctx.close) this.ton.ctx.close(); if (this.F && this.F.kern) this.F.raeumen(); if (this.M && this.M.kern) this.M.raeumen(); if (this.S) this.S.weg(); this.r.dispose(); this.a.w.remove(); };
 })();
 ;
-/* Vollserie – das Maisfeld: Tausende Halme als stehende Karten. Eine kleine Karte (Raster) sagt jedem Halm, ob gerade jemand an ihm vorbeistreift,
+/* Vollserie \u2013 das Maisfeld: Tausende Halme als stehende Karten. Eine kleine Karte (Raster) sagt jedem Halm, ob gerade jemand an ihm vorbeistreift,
    ob er umgelegt ist (und wohin) und ob er verbrannt ist. Darum bewegt sich der Mais, bevor man sie sieht.
-   Raster: zittert (0…1, klingt ab), liegt (0…1, bleibt), Richtung, und im vierten Wert unten verbrannt, oben blutig. */
+   Raster: zittert (0\u20261, klingt ab), liegt (0\u20261, bleibt), Richtung, und im vierten Wert unten verbrannt, oben blutig. */
 (function () {
   'use strict';
   var VS = window.VS, T, S = Math.sin, C = Math.cos, H2 = Math.hypot, PI = Math.PI, KL = VS.klemm;
@@ -6758,7 +6766,7 @@ P.preis = function (q) { return Math.round(q[3] * Math.pow(1.32, this.st.ausbau[
 
   var KOPF = 'attribute vec4 aO, aV; uniform sampler2D uMais; uniform vec4 uMF; uniform vec2 uMN, uMW; uniform float vwZeit; varying vec4 vM; varying float vG; vec3 mP, mN;\n';
   var RUMPF = ['{ vec2 b0 = aO.xy; ivec2 zi = ivec2(floor((b0 - uMF.xy) * uMF.z)); vec4 mk = vec4(0.); if (zi.x >= 0 && zi.y >= 0 && zi.x < int(uMN.x) && zi.y < int(uMN.y)) mk = texelFetch(uMais, zi, 0); float blu = max(0., mk.a - .5) * 2.; mk.a = mk.a > .5 ? 0. : mk.a * 2.;',
-    // ganz unten zeigt die Karte das Bild „niedergewalzt“
+    // ganz unten zeigt die Karte das Bild \u201eniedergewalzt\u201c
     'float liegt = step(.88, mk.g), w = smoothstep(0., .88, mk.g) * 1.42 * (1. - liegt), h = position.y, hr = h / 2.4, zu = aV.z, fetz = liegt * step(mk.g, .96), gr = aO.w * (1. - .30 * mk.a) * (1. - fetz * (.35 + .4 * fract(zu * 13.7)));',
     'float ph = dot(b0, vec2(.21, .16)), boe = .5 + .5 * sin(vwZeit * .85 + ph + sin(ph * 2.1 + vwZeit * .33) * 1.3);',
     'vec2 wi = (uMW * (.10 + .42 * boe) + vec2(sin(vwZeit * (2.1 + zu) + zu * 40.), cos(vwZeit * (1.8 + zu) + zu * 23.)) * .045) * hr * hr;',
@@ -6844,7 +6852,7 @@ P.preis = function (q) { return Math.round(q[3] * Math.pow(1.32, this.st.ausbau[
   };
   P.weg = function () { var F = this.F; this.netze.forEach(function (m) { F.szene.remove(m); m.geometry.dispose(); }); this.stoff.dispose(); this.tief.dispose(); this.tex.dispose(); };
 
-  // ═══ Krähen: Sie fliegen auf, bevor man sieht, was da kommt. Ein einziges Netz, die Grafikkarte schlägt mit den Flügeln ═══
+  // \u2550\u2550\u2550 Krähen: Sie fliegen auf, bevor man sieht, was da kommt. Ein einziges Netz, die Grafikkarte schlägt mit den Flügeln \u2550\u2550\u2550
   VS.Kraehen = function (F, max) {
     T = window.THREE; this.F = F; this.n = max || 40; this.k = 0; var g = new T.InstancedBufferGeometry(), p = [], ix = [], n = this.n, i; function e(x, z) { p.push(x, 0, z); return p.length / 3 - 1; } function v(a, b, c, d) { ix.push(a, b, c, a, c, d); }
     v(e(.27, 0), e(.10, .055), e(-.16, .045), e(-.30, 0)); v(e(.27, 0), e(-.30, 0), e(-.16, -.045), e(.10, -.055)); v(e(-.26, 0), e(-.16, .045), e(-.40, .075), e(-.40, 0)); v(e(-.26, 0), e(-.40, 0), e(-.40, -.075), e(-.16, -.045));   // Rumpf, Schwanz
@@ -6862,11 +6870,11 @@ P.preis = function (q) { return Math.round(q[3] * Math.pow(1.32, this.st.ausbau[
   VS.Kraehen.prototype.weg = function () { this.F.szene.remove(this.m); this.m.geometry.dispose(); this.m.material.dispose(); };
 })();
 ;
-/* Vollserie – am Maisfeld: LARS steht quer davor, die Rohre waagerecht zur Seite gedreht. Links hat er die Stützen eingezogen, darum neigt er sich zum Feld.
+/* Vollserie \u2013 am Maisfeld: LARS steht quer davor, die Rohre waagerecht zur Seite gedreht. Links hat er die Stützen eingezogen, darum neigt er sich zum Feld.
    Man steht selbst am MG in der Dachluke. Die Raketen fliegen von allein, in der geladenen Reihenfolge, immer in den dicksten Haufen.
    Sie kommen auf drei Trampelpfaden und quer durch den Mais, dort bewegen sich nur die Halme. Die Garbe mäht den Mais um.
    Benutzt Wagen, Festkrallen und Licht der Fahrt (vs-fahren.js) und das Maisfeld (vs-mais.js). Die Dachwaffe aus der Nähe steht in vs-werfer.js.
-   Achsen: Der Wagen zeigt nach +x, das Feld liegt nach −z. Winkel: 0 = geradeaus ins Feld, positiv = im Bild nach rechts; Neigung positiv = nach oben. */
+   Achsen: Der Wagen zeigt nach +x, das Feld liegt nach \u2212z. Winkel: 0 = geradeaus ins Feld, positiv = im Bild nach rechts; Neigung positiv = nach oben. */
 (function () {
   'use strict';
   var VS = window.VS, T, Z = VS.ZUST, V = VS.VERH, S = Math.sin, C = Math.cos, H2 = Math.hypot, PI = Math.PI, KL = VS.klemm, WE = VS.weich, MI = VS.misch, F0 = VS.Feld.prototype, R0 = VS.Fahrt.prototype;
@@ -6899,7 +6907,7 @@ P.preis = function (q) { return Math.round(q[3] * Math.pow(1.32, this.st.ausbau[
   VS.Flach = function (rnd, opt) { T = window.THREE; VS.Fahrt.call(this, rnd, opt); var sp = this.strahler; sp.angle = .235; sp.penumbra = .85; sp.decay = .4; sp.intensity = 62; this.flug = []; this.rk = []; this.gran = []; this.augenZieh = 4; this.augeP = new T.Vector3(); this.muP = new T.Vector3(); this.weltQ = new T.Quaternion(); this.visier = { x: .5, y: .5, da: false }; };
   var P = VS.Flach.prototype = Object.create(R0); P.constructor = VS.Flach;
 
-  // ═══ Wellen: [Sekunde, x, z, Radius, Anzahl, Art, Pfad]   Art: '' = kommen im Marsch, 'r' = rennen, 'd' = Aufgedunsene, 's' = steht schon da. Pfad: 1 links, 2 vorn, 3 rechts, fehlt = quer durch den Mais ═══
+  // \u2550\u2550\u2550 Wellen: [Sekunde, x, z, Radius, Anzahl, Art, Pfad]   Art: '' = kommen im Marsch, 'r' = rennen, 'd' = Aufgedunsene, 's' = steht schon da. Pfad: 1 links, 2 vorn, 3 rechts, fehlt = quer durch den Mais \u2550\u2550\u2550
   VS.WELLEN = {
     erste: [[0, 1.4, -17.6, .05, 1, 's'],
       [1, 0, -20, 0, 6, '', 2], [3, 6, -20, 2.2, 5, ''], [4.5, 0, -21, 0, 6, '', 1], [5, -4, -42, 4.5, 13, ''], [8, 0, -46, 0, 3, 'r', 2], [9, -6, -20.5, 2.4, 7, ''], [10, 0, -21, 0, 7, '', 3], [11, 9, -42, 4.5, 14, ''], [13, 2, -20.5, 2.4, 7, ''], [14, 0, -44, 0, 4, 'r', 1], [15, 0, -20.5, 0, 7, '', 2],
@@ -6911,7 +6919,7 @@ P.preis = function (q) { return Math.round(q[3] * Math.pow(1.32, this.st.ausbau[
   // Am Handy hochkant ist der Blick eng: Dort kommt jeder Schub nur von vorn und von einer Seite, erst links, dann rechts, und so weiter
   function eineSeite(e) { var t = e[0], s = t < 22 || t >= 46 && t < 66 ? 1 : 3; if (e[6]) { if (e[6] === 4 - s) e[6] = Math.floor(t) % 2 ? 2 : s; } else if ((s === 1 ? e[1] : -e[1]) > 2) e[1] *= -.55; return e; }
 
-  // ═══ Laden ═══  a: { saat, wellen, leben, dichte, aussehen, anbau, ladung }
+  // \u2550\u2550\u2550 Laden \u2550\u2550\u2550  a: { saat, wellen, leben, dichte, aussehen, anbau, ladung }
   P.laden = function (a) {
     a = Object.assign({ saat: 1, dichte: 1, leben: 100, wellen: 'erste' }, a || {}); var F = this, nm = this.opt.max || 460; this.schmal = a.schmal === undefined ? this.breite < this.hoehe : a.schmal; this.lang = 1; this.anfang(a); this.m.phase = 'stellung'; this.zi = { a: 0, d: 34, wa: 0, wd: 34, x: DX, z: -34, fertig: false }; this.sl = { x: DX, y: 1.2, z: -30 }; this.flug.length = 0; this.gran.length = 0; this.glas = []; this.takt = 0; this.vor = null; this.ab = null; this.neig = 0; this.schuesse = 0; this.raus = new Uint8Array(nm); this.wund = new Float32Array(nm); this.blechT = new Float32Array(nm); this.pist = 2; this.m.pist = 0; this.schuetze(); this.erster = 0; this.letzt = 0; this.sturm = false; this.nachT = 3; this.nachR = Math.round(VS.HOF.reserve * a.dichte); this.dicht = a.dichte; this.eng = false; this.wt = 0; this.dran = 0; this.voll = 0; this.fin = null; this.sauberT = 0; this.genau = a.genau || 1; this.scheu = 0; this.ras = [0, 0]; this.strahler.intensity = 62;
     F0.laden.call(this, { name: 'Maizal', feld: { x0: -62, z0: -88, b: 124, t: 112 }, fenster: { x0: -52, z0: -66, b: 104, t: 80 }, stimmung: nacht(a), kamera: { x: 0, z: -30 }, boden: function (x, z) { return z < VORN ? { erde: [.062, .046, .031] } : { erde: [.050, .042, .031] }; }, bauen: function (f, au) { return F.bauen(au); } }, a);
@@ -6953,7 +6961,7 @@ P.preis = function (q) { return Math.round(q[3] * Math.pow(1.32, this.st.ausbau[
     var licht0 = B.licht; B.licht = function (karte, uhr) { licht0.call(B, karte, uhr); F.wagenLicht(karte, uhr); }; this.augenBauen(); return B;
   };
 
-  // ── Der Hof hinter dem Feld: Scheune mit offenem Dachstuhl, Silos, Wohnhaus mit zwei hellen Fenstern, Strommasten ──
+  // \u2500\u2500 Der Hof hinter dem Feld: Scheune mit offenem Dachstuhl, Silos, Wohnhaus mit zwei hellen Fenstern, Strommasten \u2500\u2500
   P.hofBauen = function (w) {
     var o = { p: [], n: [], f: [], i: [] }, e = { p: [], f: [], i: [] }, S0 = this, i, j;
     function seite(L, f) { var b = o.p.length / 3, u = [L[1][0] - L[0][0], L[1][1] - L[0][1], L[1][2] - L[0][2]], v = [L[2][0] - L[0][0], L[2][1] - L[0][1], L[2][2] - L[0][2]], n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = H2(n[0], n[1], n[2]) || 1; L.forEach(function (q) { o.p.push(q[0], q[1], q[2]); o.n.push(n[0] / l, n[1] / l, n[2] / l); o.f.push(f[0], f[1], f[2]); }); for (var q = 2; q < L.length; q++) o.i.push(b, b + q - 1, b + q); }
@@ -6986,7 +6994,7 @@ P.preis = function (q) { return Math.round(q[3] * Math.pow(1.32, this.st.ausbau[
     m.onBeforeCompile = function (s) { s.fragmentShader = s.fragmentShader.replace('#include <alphatest_fragment>', '{ float a0 = diffuseColor.a, fw = clamp(fwidth(a0) * 1.3, .30, 1.); a0 = clamp((a0 - .36) / fw + .5, 0., 1.); if (a0 < ' + (gestreut ? '.5' : '.03') + ') discard; diffuseColor.a = ' + (gestreut ? '1.' : 'a0') + '; }'); }; m.customProgramCacheKey = function () { return 'horizont' + (gestreut ? 1 : 0); }; var N = new T.Mesh(g, this.welt.an(m, true)); N.frustumCulled = false; this.szene.add(N); this.hofN.push(N);
   };
 
-  // ═══ Jeder Schritt ═══
+  // \u2550\u2550\u2550 Jeder Schritt \u2550\u2550\u2550
   P.sehen = function () { if (this.fernW) this.fernW.forEach(function (m) { m.position.set(0, 0, 0); }); };
   P.fenster = function () { };
   P.vorKern = function (ds, e, dt) { this.wagenSteht(ds); this.zielSchritt(dt || ds, e); this.wellenSchritt(ds); this.raketenAuto(ds); this.flugSchritt(ds); this.granatSchritt(ds); this.naheSchritt(ds); this.haltenSchritt(ds); this.mgSchritt(ds, e); this.maisSchritt(ds); this.schlussSchritt(ds); };
@@ -7003,7 +7011,7 @@ P.preis = function (q) { return Math.round(q[3] * Math.pow(1.32, this.st.ausbau[
     f = 1 - Math.exp(-ds * 5); L.x += (Q[0] - L.x) * f; L.z += (Math.min(Q[2], -8) - L.z) * f; L.y = 1.2; this.takt -= ds;
   };
 
-  // ═══ Schluss: Feld sauber, Abfahrt oder überrannt ═══
+  // \u2550\u2550\u2550 Schluss: Feld sauber, Abfahrt oder überrannt \u2550\u2550\u2550
   P.schlussSchritt = function (ds) {
     var M = this.m, k = this.kern, e = this.fin, leb; if (this.vor) return; if (e) { e.t += ds; if (!e.raus && e.t > (e.art === 'liegt' ? 3.6 : e.art === 'weg' ? 6.5 : 2.4)) { e.raus = 1; if (this.beiEnde) this.beiEnde(e.art); } return; }
     if (M.phase === 'liegt') { this.fin = { art: 'liegt', t: 0 }; if (this.beiLiegt) this.beiLiegt(); return; }
@@ -7019,7 +7027,7 @@ P.preis = function (q) { return Math.round(q[3] * Math.pow(1.32, this.st.ausbau[
   // Wie viel Strom ist noch da? Wird der Wagen überrannt, flackert das Licht und geht aus
   P.strom = function () { var e = this.fin; if (!e || e.art !== 'liegt') return 1; return e.t > 1.7 ? 0 : (S(e.t * 47) * S(e.t * 31) > -.15 ? 1 : .12) * (1 - e.t / 2.2); };
 
-  // ═══ Eine Rakete: aus ihrem eigenen Rohr, flach übers Feld ═══
+  // \u2550\u2550\u2550 Eine Rakete: aus ihrem eigenen Rohr, flach übers Feld \u2550\u2550\u2550
   P.naechste = function () { var W = this.wagen, k; for (k = 0; k < 36; k++) if (W.geladen[VS.FOLGE[k]]) return VS.FOLGE[k]; return -1; };
   // Der dickste Haufen hinten im Mais, nicht gleich zweimal in dasselbe Loch. Wird es am Wagen eng, geht es bis an den Rand des Feldes heran, näher nie
   P.haufen = function () {
@@ -7074,7 +7082,7 @@ P.preis = function (q) { return Math.round(q[3] * Math.pow(1.32, this.st.ausbau[
     var n = Math.round((art === 'splitter' ? 44 : 20) * this.guete); for (i = 0; i < n; i++) { var a = w() * 6.283, d = Math.sqrt(w()) * 3.4, v = w.von(2, 9), h = .7 + w() * .7; X.teil(6, x + C(a) * d, w.von(.4, 2.2), z + S(a) * d, C(a) * v, w.von(3, 10), S(a) * v, w.von(2, 4.5), w.von(.05, .17), w.von(.9, 1.7), .42 * h, .34 * h, .17 * h, 1); }
   };
 
-  // ═══ Wer kommt wann ═══
+  // \u2550\u2550\u2550 Wer kommt wann \u2550\u2550\u2550
   P.wellenSchritt = function (ds) {
     var A = this.plan; if (this.vor || this.ab) return; this.wt = (this.wt || 0) + ds; this.nachschub(ds); while (A.length && A[0][0] <= this.wt) this.welleRaus(A.shift());
     // Im Wohnhaus flackert das Licht und geht aus
@@ -7136,7 +7144,7 @@ P.preis = function (q) { return Math.round(q[3] * Math.pow(1.32, this.st.ausbau[
   // Wie laut raschelt es, und von welcher Seite?
   P.raschelt = function () { return this.ras; };
 
-  // ═══ Zeichnen: Raketen, Schweife, Leuchtspur ═══
+  // \u2550\u2550\u2550 Zeichnen: Raketen, Schweife, Leuchtspur \u2550\u2550\u2550
   P.raketenMalen = function () {
     var Q = this.schweif, L = this.leucht, i, f, m, n = 0; if (Q) { Q.leer(); for (i = this.flug.length - 1; i >= 0; i--) { f = this.flug[i]; var al = f.aus ? f.t : f.t, d = f.d; Q.dazu(f.h.x + d.x * 5, f.h.y + d.y * 5, f.h.z + d.z * 5, d.x, d.y, d.z, Math.max(.2, f.s - 5), al, { v: 30, a: 105, saat: (f.nr * .371) % 1, dicht: .50, breit: .16, wachs: .72, weg: 1.15, glut: f.aus ? 0 : 1.1 }); if (!f.aus && f.x !== undefined) { Q.strahl(f.x, f.y, f.z, -d.x, -d.y, -d.z, 2.2 + Math.min(3.4, f.s * .12), .16, 1, f.nr * .37); if (f.t < .30) Q.strahl(f.h.x, f.h.y, f.h.z, -d.x, -d.y, -d.z, 5.0, .42, 1.0 * (1 - f.t / .30), f.nr * .61); } } for (i = 0; i < L.length; i++) { var e = L[i], s = e.t * 260; Q.strahl(e.x + e.dx * s, e.y + e.dy * s, e.z + e.dz * s, -e.dx, -e.dy, -e.dz, Math.min(e.g ? 5 : 3.4, s + .3), e.g ? .045 : .024, e.g ? 1 : .9, i * .37); } for (i = 0; i < this.gran.length; i++) { e = this.gran[i]; s = H2(e.vx, e.vy, e.vz); Q.strahl(e.x, e.y, e.z, -e.vx / s, -e.vy / s, -e.vz / s, .9, .05, .8, i * .37); } Q.fertig(this.uhr); }
     for (i = this.flug.length - 1; i >= 0; i--) { f = this.flug[i]; if (f.aus || f.x === undefined || n > 3) continue; m = this.rk[n]; if (!m) { m = this.rk[n] = this.wagen.raketeNetz(); this.szene.add(m); } n++; m.visible = true; m.position.set(f.x, f.y, f.z); m.quaternion.copy(f.q); m.rotateX(f.t * 38); } for (; n < this.rk.length; n++) this.rk[n].visible = false;
@@ -7147,13 +7155,13 @@ P.preis = function (q) { return Math.round(q[3] * Math.pow(1.32, this.st.ausbau[
     for (i = 0; i < this.flug.length; i++) { var f = this.flug[i]; if (!f.aus && f.x !== undefined) { karte.dazu(f.x, f.z, 10, 2.8, 1.35, .45); G.lampe(f.x, f.y, f.z, .45, 24, 12, 4.6); } } G.lampenFertig(); var m = this.m; this.m = { X: px, Z: pz, c: dx / fl, s: -dz / fl }; this.augenMalen(); this.m = m;
   };
 
-  // ═══ Am MG ═══  sc: b = Blickrichtung, w/n = wohin man zielt, gw/gn = wohin der Lauf zeigt, P = die Stelle dort, hitze 0…1, selbst = der Beifahrer hilft
+  // \u2550\u2550\u2550 Am MG \u2550\u2550\u2550  sc: b = Blickrichtung, w/n = wohin man zielt, gw/gn = wohin der Lauf zeigt, P = die Stelle dort, hitze 0\u20261, selbst = der Beifahrer hilft
   P.schuetze = function () { var a = this.sc; this.sc = { b: 0, bv: 0, w: 0, n: -.12, gw: 0, gn: -.12, weit: 17, hitze: 0, heiss: false, takt: 0, ruh: 0, selbst: false, feuer: false, bereit: true, finger: 0, fx: 0, fy: 0, opfer: -1, such: 0, salve: 0, pause: 1, stoss: 0, sv: 0, band: 0, tonT: 0, rauchT: 0, schuss: 0, treffer: 0, traf: -9, tat: -9, lauf: 0, gx: 2.95, gy: 3.3, gz: .1, gl: 17, P: [1.5, 1.1, -15.6] }; if (a && a.stimme) this.mgStille(a); };
   // Der Schütze steht mitten in der Luke, die Waffe fährt vor ihm auf dem Drehkranz herum
   P.augeOrt = function (v, b) { var L = this.wagen.lage.mg, A = this.dachW.auge, ho = this.breite < this.hoehe, f = VS.KRANZ - A[0] - (ho ? .16 : 0), q = A[1] * (ho ? .4 : 1); v.set(L[0] + S(b) * f + C(b) * q, L[1] + C(b) * f - S(b) * q, L[2] + A[2] + (ho ? .21 : 0)); return this.wagen.auf.localToWorld(v); };
   // Senkrechter Bildwinkel und Neigung des Blicks: quer höchstens rund 85 Grad breit, hochkant steht das Auge höher und weiter hinten
   P.blickMass = function () { var a = this.breite / this.hoehe; return a < 1 ? [60, -.175] : [Math.min(54, 2 * Math.atan(.93 / a) * 180 / PI), -.165]; };
-  // Eine Stelle im Bild (0…1) → Zielrichtung
+  // Eine Stelle im Bild (0\u20261) \u2192 Zielrichtung
   P.blickDahin = function (px, py) { var s = this.sc, g = this.blickMass(), tv = Math.tan(g[0] * PI / 360), x = (px * 2 - 1) * tv * this.breite / this.hoehe, y = (1 - py * 2) * tv, cn = C(g[1]), sn = S(g[1]), vor = cn - sn * y, hoch = sn + cn * y; s.w = s.b + Math.atan2(x, vor); s.n = Math.atan2(hoch, H2(x, vor)); };
   P.zielSchritt = function (dt, e) {
     var s = this.sc, hoch = this.breite < this.hoehe, W = this.wagen, A = this.dachW, L = W.lage.mg, E = this.augeP, G = this.muP, g = this.blickMass(), tv = Math.tan(g[0] * PI / 360), th = tv * this.breite / this.hoehe, v, zo, soll, li, h, l, dx, dy, dz, f, dw; if (this.vor || this.regie) return; this.augeOrt(E, s.b);
@@ -7190,7 +7198,7 @@ P.preis = function (q) { return Math.round(q[3] * Math.pow(1.32, this.st.ausbau[
     s.hitze = KL(s.hitze + (an ? A.heiss * (s.heiss ? .4 : 1) : -.27) * ds, 0, 1); if (s.hitze > .93) s.heiss = true; else if (s.hitze < .58) s.heiss = false; s.takt -= ds; if (!an) s.takt = Math.max(0, s.takt); else while (s.takt <= 0) { s.takt += A.takt * (s.heiss ? 2.1 : 1); this.schuss(A, s.selbst); }
     if (s.hitze > .45 && !an && (s.rauchT -= ds) <= 0) { s.rauchT = .16; X.rauchBallen(s.mx, s.my + .05, s.mz, .35, { f: [.30, .30, .31], deck: .10 + .16 * s.hitze, tempo: .7, ein: .1, vy: .5, wachs: 1.2, wind: .5 }); }
     this.mgTon(ds, A);
-    // Rückstoß federt nach, dann die sichtbare Waffe ausrichten: Welt-Richtung → Lage am geneigten Dach
+    // Rückstoß federt nach, dann die sichtbare Waffe ausrichten: Welt-Richtung \u2192 Lage am geneigten Dach
     s.sv += (-s.stoss * 1500 - s.sv * 44) * ds; s.stoss = KL(s.stoss + s.sv * ds, -.5, 2.4); D.set(S(s.gw) * C(s.gn), S(s.gn), -C(s.gw) * C(s.gn)).applyQuaternion(W.auf.getWorldQuaternion(this.weltQ).invert()); var lw = Math.atan2(D.y, D.x), ln = Math.asin(KL(D.z, -1, 1)), tief = MI(-.21, -.40, WE(.62, 1.0, Math.abs(PI / 2 - lw))); s.ln = Math.max(ln, tief); s.lw = lw;
     W.nahStellen(PI / 2 - s.b, lw, s.ln, s, ds); if (W.waffe) W.waffe.rotation.set(0, -s.ln, lw, 'ZYX');
   };
@@ -7258,7 +7266,7 @@ P.preis = function (q) { return Math.round(q[3] * Math.pow(1.32, this.st.ausbau[
     R0.leuteMalen.call(this);
   };
 
-  // ═══ Kamera: aus der Dachluke über das MG ins Feld ═══
+  // \u2550\u2550\u2550 Kamera: aus der Dachluke über das MG ins Feld \u2550\u2550\u2550
   P.kameraStellen = function (dt) {
     var c = this.kam, hoch = this.breite < this.hoehe, w = this.ruettel, z = this.v1, v = this.vor, t, rg = this.ring, s = this.sc, E = this.augeP, D = this.o2, g, n, fi = this.fin, V = this.visier, frei = this.regie && this.regie.art === 'frei', nah = !v && !frei; if (nah !== this.nahAn) { this.nahAn = nah; this.wagen.nahZeigen(nah); } this.weitSicht = nah;
     if (frei) { c.fov = hoch ? 60 : 42; c.near = 1; c.position.set(-3, 43, 33); c.up.set(0, 1, 0); z.set(-3, 0, -32); c.lookAt(z); c.updateProjectionMatrix(); c.updateMatrixWorld(); return; } this.kt += dt;
@@ -7282,20 +7290,20 @@ P.preis = function (q) { return Math.round(q[3] * Math.pow(1.32, this.st.ausbau[
   };
 })();
 ;
-/* Vollserie – Marsch im Spielablauf: Losfahren, lenken, ankommen, Stützen runter, Rohre hoch. Anzeige, Ton und Eingabe zur Fahrt aus vs-fahren.js.
-   Ein Auftrag besteht aus einer Folge von Schritten: 'fahrt', 'feuer' … Ohne Angabe gibt es nur 'feuer'. */
+/* Vollserie \u2013 Marsch im Spielablauf: Losfahren, lenken, ankommen, Stützen runter, Rohre hoch. Anzeige, Ton und Eingabe zur Fahrt aus vs-fahren.js.
+   Ein Auftrag besteht aus einer Folge von Schritten: 'fahrt', 'feuer' \u2026 Ohne Angabe gibt es nur 'feuer'. */
 (function () {
   'use strict';
   var VS = window.VS, P = VS.Spiel.prototype, KL = VS.klemm, WE = VS.weich, sym = VS.sym, zahl = VS.zahl;
 
-  // ═══ Folge der Schritte ═══
+  // \u2550\u2550\u2550 Folge der Schritte \u2550\u2550\u2550
   P.folge = function () { return this.A && this.A.folge || ['feuer']; };
   P.mitFahrt = function () { return this.folge().some(function (n) { return n !== 'feuer'; }); };
   P.losText = function (raketen) { var n = this.folge()[0], m = raketen; return n === 'fahrt' ? m ? `Salir con ${m} cohetes` : 'En marcha' : n === 'flach' ? m ? `A posición con ${m} cohetes` : 'A posición' : m ? `Disparar ${m} cohetes` : 'Apuntar tubos'; };
   P.losGehts = function () { var S0 = this; this.ladung = []; this.pak.forEach(function (p) { if (p) for (var k = 0; k < 6; k++) S0.ladung.push(p); }); this.stelle = 0; this.fahrErg = null; this.erg = null; this.weiterMit(); };
   P.weiterMit = function () { var n = this.folge()[this.stelle++]; if (n === 'fahrt') this.fahren(); else if (n === 'feuer') this.richten(this.stelle > 1); else if (n === 'flach') this.flachen(); else this.abrechnen(); };
 
-  // ═══ Strecke vorbereiten: geschieht im Hintergrund, während man die Lage liest ═══
+  // \u2550\u2550\u2550 Strecke vorbereiten: geschieht im Hintergrund, während man die Lage liest \u2550\u2550\u2550
   P.fahrtAngaben = function () { var A = this.A, s = this.st, w = A.weg || {}; return { saat: w.saat || A.saat, teile: VS.STRECKEN[w.teile] || w.teile || VS.STRECKEN.erste, dichte: (w.dichte || 1) * (this.sparsam ? .75 : 1), leben: 100, lupe: !!s.einst.lupe, land: w.land, licht: w.licht, aussehen: Object.assign(this.lackAngaben(), { licht: .9 }), anbau: s.an, ladung: this.ladung }; };
   P.fahrtVor = function () {
     var S0 = this, A = this.A, F = this.M, LA = VS.LAND && VS.LAND[(A.weg || {}).land]; if (LA && LA.fertig && !LA.fertig()) return LA.laden(this.sparsam).then(function () { return S0.A === A ? S0.fahrtVor() : null; }); if (F && F.kern && this.fahrtFuer === A.id) return Promise.resolve(); if (F && F instanceof VS.Flach) { F.weg(); F = this.M = null; }
@@ -7308,7 +7316,7 @@ P.preis = function (q) { return Math.round(q[3] * Math.pow(1.32, this.st.ausbau[
     F.beiAb = function () { S0.melden('<b>Sacudido</b>', ['sacudidos', '']); }; F.beiSagen = function (wer, t) { if (S0.zust !== 'fahren' || F.lupen.jetzt) return; S0.sagen.zuletzt = S0.fahrT; S0.spruch(wer, t, 2.8); }; F.beiNot = function () { S0.spruch('Conductor', 'Ya solo va con tres cilindros. Pero va.', 3); }; F.beiRammen = function (d, vorn) { var T = S0.ton; if (T.wach) { T.spiel('stahl', { laut: vorn ? 1 : .6, hoch: .8 }); T.spiel('blech', { laut: 1, hoch: .75, spaeter: .03 }); } S0.vib(vorn ? 1.6 : .8); S0.gerammt = (S0.gerammt || 0) + 1; };
   };
 
-  // ═══ Fahren ═══
+  // \u2550\u2550\u2550 Fahren \u2550\u2550\u2550
   P.fahren = function () {
     var S0 = this, a = this.a; this.zust = 'umschnitt'; this.haupt = null; this.ablauf = null; this.eing = {}; a.neu('vs-hud'); this.ton.wecken(); this.ton.nah('anlasser', .8); this.ton.musik('jagd', .60);
     this.schwarz(function () { S0.fahrtVor(); S0.M.wagenHolen(S0.fahrtAngaben()); S0.fahrtFuer = null; S0.auf('M'); S0.zust = 'fahren'; S0.fahrT = 0; S0.lenkZeit = 0; S0.lenkAlt = 0; S0.hingen = 0; S0.gerammt = 0; S0.um = 620; S0.gang = 1; S0.druck = []; S0.tasten = {}; S0.sagen = {}; S0.fahrHud(); S0.sichtSetzen(S0.st.einst.sicht || 'hinten'); S0.ablauf = function (dt) { S0.fahrTakt(dt); }; S0.M.schritt(.016, {}); S0.M.malen(); }, .22);
@@ -7334,7 +7342,7 @@ P.preis = function (q) { return Math.round(q[3] * Math.pow(1.32, this.st.ausbau[
     var pf = this.M.gepfl || 0, ge = this.M.front && this.M.front !== 'buegel'; if (M.dicht > 60 && pf < 40) sag('wand', 'Conductor', ge ? 'Está lleno. Agárrense, no pienso frenar.' : 'Está lleno. Esto va a costar.'); if (M.serie >= 12) sag('viele', 'Copiloto', 'Limpiaparabrisas.'); if (pf > 150) sag('p150', 'Conductor', 'Limpiaparabrisas al dos.'); if (pf > 320) sag('p320', 'Copiloto', 'He dejado de contar.'); if (pf > 520) sag('p520', 'Conductor', 'Hoy el camión lo lava otro.'); if (R && R.mehr) R.mehr.forEach(function (q) { if (pf > q[0]) sag('m' + q[0], q[1], q[2]); }); if (M.v < 7.4 && M.dicht > 40 && pf > 20) sag('last', 'Conductor', 'Vamos, grandote.');
   };
 
-  // ═══ Am Platz: Stützen runter, Rohre hoch, dann Umschnitt in die Feuerstellung ═══
+  // \u2550\u2550\u2550 Am Platz: Stützen runter, Rohre hoch, dann Umschnitt in die Feuerstellung \u2550\u2550\u2550
   P.abstuetzen = function () {
     var S0 = this, F = this.M, W = F.wagen, T = this.ton, t = 0, ph = 0, ende = 0; this.zust = 'stuetzen'; this.eing = {}; this.kurzAb = false; this.pads.forEach(function (p) { p.classList.remove('an'); p.style.opacity = 0; }); this.sichtK.style.visibility = 'hidden'; this.tippWeg(); F.sicht = 'hinten'; this.spruch('Conductor', 'Abajo los apoyos. Arriba los tubos.', 3); T.nah('bremse', .7);
     this.ablauf = function (dt) {
@@ -7357,7 +7365,7 @@ P.preis = function (q) { return Math.round(q[3] * Math.pow(1.32, this.st.ausbau[
   P.tourUrteil = function (E) { var t = this.A.urteil || ['Camino despejado. El servicio de nieve da las gracias y no quiere que le devuelvan el equipo.', 'Pasaron. Detrás del camión ahora hay silencio.', 'Llegaron. Por el camino quedan bastantes en pie.', 'Misión fallida. La mayoría solo saludó.']; return E.p >= 95 ? t[0] : E.p >= 80 ? t[1] : E.p >= 60 ? E.tour && E.tot >= E.tour.soll ? 'Objetivo cumplido. El taller pregunta cuál de estas piezas es el camión.' : t[2] : t[3]; };
   P.fahrtEnde = function () { var M = this.M.m; this.bild.mEnde.uniforms.rot.value = 0; this.stillZiel(); this.kinoAn(false); this.fahrErg = { geraet: this.M.front && this.M.front !== 'buegel' ? 1 : 0, ueber: M.ueber, mg: M.mgt, wagen: Math.max(0, Math.ceil(M.leben / M.voll * 100)), ab: M.ab, best: M.best, gerammt: this.gerammt }; if (this.reineFahrt()) this.erg = this.tourErg(this.fahrErg); this.st.wagenblut = Math.min(1, (this.st.wagenblut || 0) * .5 + M.blut); this.lackieren(); this.fahrtFuer = null; };
 
-  // ═══ Motor, Fahrtwind, Horde ═══
+  // \u2550\u2550\u2550 Motor, Fahrtwind, Horde \u2550\u2550\u2550
   var GANG = [0, 2.5, 4.6, 7.2, 10.2, 15];
   P.fahrTon = function (dt) {
     var T = this.ton, F = this.M, M = F && F.m, w = Math.random, v, g, soll, u; if (!T.wach || !M || !F.kern) return; T.zeit(F.zf); v = M.v; g = this.gang || 1; while (g < 5 && v > GANG[g]) g++; while (g > 1 && v < GANG[g - 1] * .80) g--; this.gang = g; var lo = g > 1 ? GANG[g - 1] * .62 : 0; soll = v < .35 ? M.phase === 'start' && M.t > .7 ? 1300 : 620 : 780 + 1040 * KL((v - lo) / (GANG[g] - lo), 0, 1); soll -= 230 * Math.min(1, M.last || 0); this.um += (soll - this.um) * (1 - Math.exp(-dt / .17)); u = this.um;
@@ -7367,13 +7375,13 @@ P.preis = function (q) { return Math.round(q[3] * Math.pow(1.32, this.st.ausbau[
   };
 })();
 ;
-/* Vollserie – am MG im Spielablauf: zielen und halten, die Raketen fliegen von allein. Anzeige, Ton, Eingabe und Schadensmeldung zur Szene aus vs-flach.js.
+/* Vollserie \u2013 am MG im Spielablauf: zielen und halten, die Raketen fliegen von allein. Anzeige, Ton, Eingabe und Schadensmeldung zur Szene aus vs-flach.js.
    Der Schritt heißt 'flach' und kann wie 'fahrt' und 'feuer' in der Folge eines Auftrags stehen. */
 (function () {
   'use strict';
   var VS = window.VS, P = VS.Spiel.prototype, KL = VS.klemm, WE = VS.weich;
 
-  // ═══ Vorbereiten: geschieht im Hintergrund, während man die Lage liest ═══
+  // \u2550\u2550\u2550 Vorbereiten: geschieht im Hintergrund, während man die Lage liest \u2550\u2550\u2550
   P.flachAngaben = function () { var A = this.A, s = this.st, w = A.feld || {}, g = this.staerken(); g.splitter *= 1.15; g.brand *= 1.1; return { werte: g, genau: 1 / (1 + .10 * (s.ausbau.richt || 0)), saat: w.saat || A.saat, wellen: w.wellen || 'erste', dichte: (w.dichte || 1) * (this.sparsam ? .85 : 1), schmal: this.S.breite < this.S.hoehe, leben: 100, lupe: !!s.einst.lupe, aussehen: Object.assign(this.lackAngaben(), { licht: .9 }), anbau: s.an, ladung: this.ladung }; };
   // Szene aufbauen
   P.flachVor = function () {
@@ -7391,7 +7399,7 @@ P.preis = function (q) { return Math.round(q[3] * Math.pow(1.32, this.st.ausbau[
     F.beiLiegt = function () { S0.spruch('Radio', '¿Trueno Uno? Trueno Uno, responda.', 3); S0.ton.musik(null); };
   };
 
-  // ═══ Los: ein kurzer Blick aus dem Mais auf den Wagen, dann harter Schnitt nach oben in die Luke ═══
+  // \u2550\u2550\u2550 Los: ein kurzer Blick aus dem Mais auf den Wagen, dann harter Schnitt nach oben in die Luke \u2550\u2550\u2550
   P.flachen = function () {
     var S0 = this, a = this.a; this.zust = 'umschnitt'; this.haupt = null; this.ablauf = null; this.eing = {}; a.neu('vs-hud'); this.ton.wecken(); this.ton.musik(null);
     this.schwarz(function () {
@@ -7430,7 +7438,7 @@ P.preis = function (q) { return Math.round(q[3] * Math.pow(1.32, this.st.ausbau[
     if (e[5] === 'r') this.flachSagt('rennt', 'Copiloto', 'Algo corre por el maíz.'); else this.flachSagt(wo, 'Conductor', wo === 'li' ? 'Se mueve el maíz a la izquierda.' : wo === 're' ? 'Algo pasa a la derecha.' : 'Justo delante. Ojo con los tallos.');
   };
 
-  // ═══ Ende ═══
+  // \u2550\u2550\u2550 Ende \u2550\u2550\u2550
   P.flachEnde = function (art) { var S0 = this; if (this.zust !== 'flach') return; this.zust = 'umschnitt'; this.ablauf = null; this.eing = {}; this.zeiger = null; this.a.w.classList.remove('vs-ziel'); this.tippWeg(); this.M.zielring(null); this.M.mgStille(this.M.sc); this.schwarz(function () { S0.flachAb(art); S0.weiterMit(); }, art === 'liegt' ? .6 : .3); };
   // Wie viel Prozent? Erledigte und der Zustand des Wagens zählen zusammen
   VS.flachProzent = function (art, pr, wa) { return art === 'liegt' ? Math.min(59, Math.floor(pr * .6)) : Math.min(100, Math.floor(pr * .6 + wa * .4)); };
@@ -7439,7 +7447,7 @@ P.preis = function (q) { return Math.round(q[3] * Math.pow(1.32, this.st.ausbau[
     this.erg = { tot: ges - leb, ges: ges, ent: 0, p: p, s: art === 'liegt' ? 0 : this.sterneVon(p), zahl: z, kaputt: {}, best: z.best, rak: F.schuesse, flach: { art: art, wagen: wa, mg: M.mgt, pist: M.pist, pat: F.sc.schuss, waffe: F.dachArt, mais: Math.round(F.mais.weg_ / 5) * 5 } }; this.st.wagenblut = Math.min(1, (this.st.wagenblut || 0) * .5 + Math.min(.5, M.mgt * .003 + F.voll * .008)); this.lackieren();
   };
 
-  // ═══ Ton: Motor im Leerlauf, Wind im Mais, Rascheln wo sich etwas bewegt, Rohre schwenken ═══
+  // \u2550\u2550\u2550 Ton: Motor im Leerlauf, Wind im Mais, Rascheln wo sich etwas bewegt, Rohre schwenken \u2550\u2550\u2550
   P.flachTon = function (dt) {
     var T = this.ton, F = this.M, k = F && F.kern, w = Math.random; if (!T.wach || !k) return; T.zeit(F.zf); var M = F.m, u = k.u;
     this.redeT = (this.redeT === undefined ? 1 : this.redeT) - dt * (.3 + .7 * F.zf); if (this.redeT <= 0) { this.redeT = .5 + w() * 1.3; var best = -1, bd = 46, i, j, c = F.kam.position; for (j = 0; j < 14; j++) { i = Math.floor(w() * k.n); if (!u.zu[i] || !u.leben[i]) continue; var d = Math.hypot(u.x[i] - c.x, u.z[i] - c.z); if (d < bd) { bd = d; best = i; } } if (best >= 0) F.klang(u.verh[best] === VS.VERH.rennt && w() < .35 ? 'schrei' : bd < 15 && w() < .5 ? 'roechel' : 'stoehn', u.x[best], u.z[best]); }
@@ -7449,7 +7457,7 @@ P.preis = function (q) { return Math.round(q[3] * Math.pow(1.32, this.st.ausbau[
     T.schleife('kurbel', F.vor || F.fin ? 0 : .20 * KL(Math.abs(F.zi.v || 0) / .6 - .08, 0, 1), .92 + .2 * Math.abs(F.zi.v || 0), { bus: 'nah', traege: .05 });
   };
 
-  // ═══ Eingabe: Maus zielt genau, der Finger verdeckt das Ziel und zielt darum ein Stück darüber ═══
+  // \u2550\u2550\u2550 Eingabe: Maus zielt genau, der Finger verdeckt das Ziel und zielt darum ein Stück darüber \u2550\u2550\u2550
   P.flachEingaben = function () {
     var S0 = this, w = this.a.w, TA = { ArrowLeft: 'li', KeyA: 'li', ArrowRight: 're', KeyD: 're', ArrowUp: 'ho', KeyW: 'ho', ArrowDown: 'ru', KeyS: 'ru', Space: 'f' }; function hier() { return S0.zust === 'flach' && !S0.pausiert; } function setzen(z, e) { var r = w.getBoundingClientRect(); z.x = KL((e.clientX - r.left) / r.width, 0, 1); z.y = KL((e.clientY - r.top - (z.maus ? 0 : 58)) / r.height, 0, 1); z.zuckt = S0.flachT; return z; }
     this.hoere(w, 'pointerdown', function (e) { if (!hier() || e.target.closest('button')) return; if (S0.M.vor) { S0.kurzAb = true; return; } var m = e.pointerType === 'mouse', z = S0.zeiger; if (!m && z && !z.maus && z.unten) return; S0.zeiger = setzen({ id: e.pointerId, maus: m, unten: true, nr: S0.fingerNr = (S0.fingerNr || 0) + 1 }, e); });
@@ -7458,13 +7466,13 @@ P.preis = function (q) { return Math.round(q[3] * Math.pow(1.32, this.st.ausbau[
     this.hoere(window, 'keydown', function (e) { var n = TA[e.code]; if (!n || !hier() || e.ctrlKey || e.metaKey || e.altKey) return; e.preventDefault(); if (S0.M.vor) { if (n === 'f') S0.kurzAb = true; return; } S0.tasten[n] = true; if (n !== 'f' && S0.zeiger && S0.zeiger.maus && !S0.zeiger.unten) S0.zeiger = null; }); this.hoere(window, 'keyup', function (e) { var n = TA[e.code]; if (n && S0.zust === 'flach' && S0.tasten) S0.tasten[n] = false; });
   };
 
-  // ═══ Schadensmeldung: eigene Zeilen ═══
+  // \u2550\u2550\u2550 Schadensmeldung: eigene Zeilen \u2550\u2550\u2550
   var WOMIT = { mg: 'Con la ametralladora', zwilling: 'Con la ametralladora doble', gmw: 'Con el lanzagranadas', mk20: 'Con el cañón' };
   P.flachZeilen = function (E) { var z = E.zahl, f = E.flach, L = [['No muertos eliminados', E.tot + ' de ' + E.ges], [WOMIT[f.waffe] || WOMIT.mg, f.mg], ['Con cohetes', Math.max(0, E.tot - f.mg - f.pist)]]; if (f.pist) L.push(['Desde la ventanilla', f.pist]); if (this.st.einst.blut) L.push(['Cabezas, brazos, piernas', z.koepfe + ' / ' + z.arme + ' / ' + z.beine]); L.push(['Mejor impacto de cohete', E.best], ['Cohetes / disparos', E.rak + ' / ' + VS.zahl(f.pat)], ['Estado del camión', f.art === 'liegt' ? 'siniestro total' : f.wagen + ' %'], ['Cosecha perdida', VS.zahl(f.mais) + ' m²']); return L; };
   P.flachUrteil = function (E) { var f = E.flach; return f.art === 'liegt' ? 'Camión perdido. La tripulación volvió a pie y no quiere hablar del tema.' : E.p >= 95 ? 'Campo despejado, camión casi limpio. El granjero recibirá un formulario.' : E.p >= 80 ? 'Campo despejado. El maíz se perdió, pero en octubre se habría perdido igual.' : E.p >= 60 ? 'Retirada ordenada por el jardín. Ahora el camión hace ruido en sitios que antes callaban.' : 'Retirada desordenada. La próxima vez, dispara primero a los que ya están junto al camión.'; };
 })();
 ;
-/* Vollserie – Es knackt, Teil 3: Suchen nach Gehör. Geigerzähler am Rand, Zielkreuz mit Herzschlag, Feuer auf Knopfdruck.
+/* Vollserie \u2013 Es knackt, Teil 3: Suchen nach Gehör. Geigerzähler am Rand, Zielkreuz mit Herzschlag, Feuer auf Knopfdruck.
    Geht auch ohne Ton: Die Nadel schlägt aus, das Zielkreuz wird rot, am Handy tickt die Vibration mit. */
 (function () {
 'use strict';
@@ -7528,8 +7536,8 @@ P.takt = function (dt, e) {
 };
 })();
 ;
-/* Vollserie – Gelände für die Fahrten (VS.LAND). Ohne Angabe fährt er die Landstraße im Wald (vs-fahren.js).
-   Hier: das Maisfeld. Ein Feldweg, links und rechts steht der Mais zwei Meter vierzig hoch. Man sieht sie erst, wenn sie herauskommen –
+/* Vollserie \u2013 Gelände für die Fahrten (VS.LAND). Ohne Angabe fährt er die Landstraße im Wald (vs-fahren.js).
+   Hier: das Maisfeld. Ein Feldweg, links und rechts steht der Mais zwei Meter vierzig hoch. Man sieht sie erst, wenn sie herauskommen \u2013
    vorher zittern nur die Halme. Der Wagen darf vom Weg herunter: Dann bleibt eine Schneise stehen.
    Angaben je Gelände: halb (halbe Wegbreite), rand (so weit darf er zur Seite), tempo, kurvig, stimmung, erde, boden, kulisse, schritt, neben, ton, weg.
    Achsen wie in vs-fahren.js: Welt x = Fahrtrichtung, z = rechts. Wagen: la = nach vorn, q = nach rechts. */
@@ -7537,7 +7545,7 @@ P.takt = function (dt, e) {
   'use strict';
   var VS = window.VS, T, S = Math.sin, C = Math.cos, H2 = Math.hypot, PI = Math.PI, KL = VS.klemm, WE = VS.weich, P = VS.Fahrt.prototype, TE = VS.STRECKENTEILE, V = VS.VERH, Z = VS.ZUST, LAND = VS.LAND = VS.LAND || {};
 
-  // ═══ Mais, der mitwandert: Es gibt immer nur das Stück Feld rund um den Wagen. Welcher Halm wo steht, rechnet die Grafikkarte aus der Stelle aus ═══
+  // \u2550\u2550\u2550 Mais, der mitwandert: Es gibt immer nur das Stück Feld rund um den Wagen. Welcher Halm wo steht, rechnet die Grafikkarte aus der Stelle aus \u2550\u2550\u2550
   var KOPF = 'attribute vec2 aI; uniform sampler2D uMais; uniform vec4 uMF, uGit, uMass, uSicht, uKiste; uniform vec2 uMN, uMW; uniform float vwZeit; varying vec4 vM; varying float vG; vec3 mP, mN;\nuvec4 mHash(uvec4 v) { v = v * 1664525u + 1013904223u; v.x += v.y * v.w; v.y += v.z * v.x; v.z += v.x * v.y; v.w += v.y * v.z; v ^= v >> 16u; v.x += v.y * v.w; v.y += v.z * v.x; v.z += v.x * v.y; v.w += v.y * v.z; return v; }\n';
   var RUMPF = ['{ vec2 ze = aI + uGit.zw; vec4 hh = vec4(mHash(uvec4(uint(int(ze.x) + 40000), uint(int(ze.y) + 40000), uint(uMass.y), 7u)) >> 8u) / 16777216.; vec2 b0 = (ze + .5 + (hh.xy - .5) * vec2(.40, .16)) * uGit.xy;',
     'float zu = fract(hh.z * 41.), wi0 = 1.5708 + (hh.w - .5) * .90 + step(.5, fract(hh.w * 9.)) * 3.14159, gro = mix(.86, 1.10, fract(hh.z * 13.)), bre = mix(1., 1.26, fract(hh.x * 17.)) * uMass.x, hel = mix(.70, 1.14, fract(hh.y * 29.)), bild = uMass.z > .5 ? 10. + floor(fract(hh.y * 23.) * 2.999) : floor(fract(hh.y * 23.) * 5.999);',
@@ -7565,7 +7573,7 @@ P.takt = function (dt, e) {
     var ab = dj >= 0, j = ab ? 0 : m - 1, je = ab ? m : -1, s = ab ? 1 : -1; for (; j !== je; j += s) { var q = j + dj, o = j * n; if (q < 0 || q >= m || Math.abs(di) >= n) { A.fill(0, o, o + n); continue; } A.copyWithin(o + Math.max(0, -di), q * n + Math.max(0, di), q * n + Math.min(n, n + di)); if (di > 0) A.fill(0, o + n - di, o + n); else if (di < 0) A.fill(0, o, o - di); }
   }
 
-  /* o: { saat, wind, mond, mondF, wachs(x, z) → 0 nichts, 1 Mais, 0…1 dazwischen lückig } */
+  /* o: { saat, wind, mond, mondF, wachs(x, z) \u2192 0 nichts, 1 Mais, 0\u20261 dazwischen lückig } */
   var MF = VS.MaisFeld = function (F, o) {
     T = window.THREE; var S0 = this, einf = F.opt.einfach, B = VS.maisLaden.fertig, i; this.F = F; this.w = VS.wuerfel((o.saat || 5) * 13 + 1); this.o = { x0: 1e6, z0: 0, vorn: 1e9, fern: -1e9, wind: o.wind }; this.wachs = o.wachs; this.zg = einf ? .8 : .5; this.n = einf ? 150 : 240; this.m = einf ? 70 : 112; var N = this.n * this.m;
     this.d = new Uint8Array(N * 4); this.ri = new Uint8Array(N); this.pf = new Uint8Array(N); this.zahl = ['r', 'u', 'uz', 'v', 'br', 'bl']; this.zahl.forEach(function (k) { S0[k] = new Float32Array(N); }); this.weg_ = 0; this.stoesse = []; this.feuer = []; this.feuerT = 0; this.unruhe = 0;
@@ -7615,7 +7623,7 @@ P.takt = function (dt, e) {
   };
   MP.weg = function () { var F = this.F; this.netze.forEach(function (m) { F.szene.remove(m); m.geometry.dispose(); m.vsMat.dispose(); if (m.vsTief) m.vsTief.dispose(); }); if (this.netzD) { F.szene.remove(this.netzD); this.netzD.geometry.dispose(); this.netzD.vsMat.dispose(); this.netzD.vsTex.dispose(); } this.tex.dispose(); };
 
-  // ═══ Strohballen: Wer einen anfährt, schickt ihn als Walze voraus ═══
+  // \u2550\u2550\u2550 Strohballen: Wer einen anfährt, schickt ihn als Walze voraus \u2550\u2550\u2550
   function strohBild() {
     var c = document.createElement('canvas'), x, i, w = VS.wuerfel(4711); c.width = 512; c.height = 256; x = c.getContext('2d'); x.fillStyle = '#8d7647'; x.fillRect(0, 0, 512, 256);
     for (i = 0; i < 5200; i++) { var a = w() < .5, X = w() * 256, Y = w() * 256, l = w.von(5, 26), h = w.von(-.35, .35) + (a ? 0 : 0), g = w(); x.strokeStyle = g < .34 ? 'rgba(54,42,22,.55)' : g < .75 ? 'rgba(164,140,86,.55)' : 'rgba(206,184,126,.5)'; x.lineWidth = w.von(.7, 1.8); x.beginPath(); x.moveTo(X, Y); x.lineTo(Math.min(255, X + C(h) * l), Y + S(h) * l); x.stroke(); }
@@ -7643,7 +7651,7 @@ P.takt = function (dt, e) {
   };
   BA.weg = function () { this.F.szene.remove(this.netz); this.netz.geometry.dispose(); this.netz.dispose(); this.mat.dispose(); this.tex.dispose(); };
 
-  // ═══ Das Maisfeld ═══
+  // \u2550\u2550\u2550 Das Maisfeld \u2550\u2550\u2550
   var MOND = [.88, .15, -.44];
   LAND.mais = {
     halb: 2.5, rand: 6.6, tempo: 12.6, kurvig: .85, luftHell: 1.4, laden: function () { return VS.maisLaden(); }, fertig: function () { return !!VS.maisLaden.fertig; },
@@ -7675,7 +7683,7 @@ P.takt = function (dt, e) {
     weg: function (F) { ['mais', 'ballen', 'vogel'].forEach(function (n) { if (F[n]) { F[n].weg(); F[n] = null; } }); F.lichtungen = null; F.landFertig = null; }
   };
 
-  // ── Anschluss an die Fahrt ──
+  // \u2500\u2500 Anschluss an die Fahrt \u2500\u2500
   // Für jede Strecke: etwas ab einer Stelle geschehen lassen, jemanden im Wagen etwas sagen lassen
   VS.landHilfe = function (F, H) { F.landT = []; H.spaeter = function (x, f) { F.landT.push({ x: x, f: f }); }; H.sag = function (x, wer, t) { H.spaeter(x, function () { if (F.beiSagen) F.beiSagen(wer, t); }); }; };
   var bauen0 = P.bauen; P.bauen = function (a) { if (this.constructor === VS.Fahrt) { var F = this, k = this.kern, da0 = k.dazu; F.bestand = 0; k.dazu = function (e) { var n = da0.call(k, e); if (n >= 0 && !(e && e.tot)) F.bestand++; return n; }; } var B = bauen0.call(this, a); if (this.landT) this.landT.sort(function (p, q) { return p.x - q.x; }); if (this.constructor === VS.Fahrt && this.landFertig) { this.maisU = 0; this.m.mais = 0; this.landFertig(); } return B; };
@@ -7684,14 +7692,14 @@ P.takt = function (dt, e) {
 
   var lupe0 = P.lupeAn; P.lupeAn = function (lang, wie) { var vor = this.lupen.jetzt; lupe0.call(this, lang, wie); var j = this.lupen.jetzt, M = this.m; if (j && j !== vor && this.land && this.land.platz) this.land.platz(this, j); if (j && j !== vor && this.mais) { this.wp(this.vorn + 1, 0, 0, this.o); if (!j.oben) j.y = Math.max(j.y, 1.25); this.mais.gasse(j.x, j.z, this.o.x, this.o.z, 1.9); this.mais.gasse(j.x, j.z, j.x + M.c * 3, j.z - M.s * 3, 2.2); } };
 
-  // ═══ Drohnenbild: senkrecht über dem Anfang der Strecke ═══
+  // \u2550\u2550\u2550 Drohnenbild: senkrecht über dem Anfang der Strecke \u2550\u2550\u2550
   var kam0 = P.kameraStellen; P.kameraStellen = function (dt) { var R = this.regie, c = this.kam; if (!R || R.art !== 'frei' || this.constructor !== VS.Fahrt) return kam0.call(this, dt); c.fov = R.fov || 45; c.position.fromArray(R.kam); c.up.set(0, 1, 0); c.lookAt(R.ziel[0], R.ziel[1], R.ziel[2]); c.updateProjectionMatrix(); c.updateMatrixWorld(); };
   var luft0 = P.luftbild; P.luftbild = function (ziel, b, h, marken) {
     if (this.constructor !== VS.Fahrt) return luft0.call(this, ziel, b, h, marken); var M = this.m, x = M.X, z = M.Z, S0 = this, D = this.kern.dinge, alt = D.map(function (d) { return d.fern; }), G = this.mais; this.auftreten(.001); D.forEach(function (d) { d.fern = d.x > 170; }); this.waelder.forEach(function (s) { s.m.forEach(function (m) { m.visible = s.x0 < 170; }); });
     if (G) { M.X = 40; M.x = 40; G.mit(); G.schritt(.001); } var aus = luft0.call(this, ziel, b, h, marken); if (G) { M.X = x; M.x = 0; G.mit(); } D.forEach(function (d, i) { d.fern = alt[i]; }); this.waelder.forEach(function (s) { s.an = undefined; }); this.sichtT = 0; this.sehen(true); this.kt = 0; return aus;
   };
 
-  // ═══ Streckenteile im Mais ═══
+  // \u2550\u2550\u2550 Streckenteile im Mais \u2550\u2550\u2550
   function rand(H, x, l, n, s, weit) { for (var i = 0; i < n; i++) { var se = s || (i % 2 ? 1 : -1); H.schar(x + l * (i + .5) / n, se * H.w.von(6.5, weit || 13), 2.2, 2, [[H.KD.buerger, 1]], { verh: V.steht, tempo: 1.12 }, H.w.von(38, 60), 1); } }
   function auf(H, x, q, n) { H.spaeter(x - 46, function () { var F = H.F, p = H.bahn.ort(x, q); if (!F.vogel) return; F.vogel.auf(p[0], p[1], n, 5); F.klang('kraehe', p[0], p[1]); }); }
   Object.assign(TE, {
@@ -7709,7 +7717,7 @@ P.takt = function (dt, e) {
   });
   VS.STRECKEN.erntedank = ['m_weg', 'm_raschelt', 'm_wand', 'm_stoppel', 'm_hinterhalt', 'm_brand', 'm_meer', 'm_ende'];
 
-  // ═══ Der Auftrag dazu ═══
+  // \u2550\u2550\u2550 Der Auftrag dazu \u2550\u2550\u2550
   (VS.NEUORT = VS.NEUORT || {}).maisfeld = { name: 'Maizal detrás de la granja', ab: 0, eck: 'DRON · 02:25<br>ALTURA 76 M', wo: 'en el maíz, más o menos', punkte: [['auge', 'Donde levantan vuelo los cuervos, hay una horda'], ['box', 'Embiste los fardos: ruedan por delante']], marken: [] };
   (VS.NEUAUF = VS.NEUAUF || []).push({ id: 'p1', ort: 'maisfeld', name: 'Acción de gracias', uhr: '02:25', n: 0, saat: 12, folge: ['fahrt'], weg: { saat: 12, teile: 'erntedank', land: 'mais' }, quote: .57, muni: ['splitter'], fahrtText: 'El camino es estrecho. También puedes ir por el lado, directo por el maíz',
     funk: 'Trueno Uno, aquí Foxtrot. En el granero hay un mayal que tritura todo lo que le caiga delante. Engánchenlo y arranquen, cruzando el campo. No los verán hasta tenerlos enfrente. Pero el maíz los delata.',
@@ -7717,16 +7725,16 @@ P.takt = function (dt, e) {
     reden: { los: ['Copiloto', 'Solo veo maíz.'], erster: ['Conductor', 'Eso no era maíz.'], wand: 0, viele: ['Copiloto', '¿Aguantará el mayal?'], p150: ['Conductor', 'Ha trillado cosas peores.'], p320: ['Copiloto', 'El granjero nos va a matar.'], p520: ['Conductor', 'Que haga fila.'], last: ['Conductor', 'Que no se apague. Por favor, que no se apague.'], ramm: ['Copiloto', '¿Quién estaciona en el maíz?'] } });
 })();
 ;
-/* Vollserie – die Autobahn im Regen (VS.LAND.autobahn) und die Fahrt „Rettungsgasse“.
+/* Vollserie \u2013 die Autobahn im Regen (VS.LAND.autobahn) und die Fahrt \u201eRettungsgasse\u201c.
    Seit drei Wochen steht hier der Stau. Links und rechts Autos, dazwischen die Gasse, und in der Gasse stehen sie.
-   Quer zur Fahrt (q): Mittelstreifen −5,95 · linke Linie −4,05 · Mittellinie −0,2 · rechte Linie 3,9 · Standstreifen bis 7,0 · Gegenfahrbahn gespiegelt.
+   Quer zur Fahrt (q): Mittelstreifen \u22125,95 · linke Linie \u22124,05 · Mittellinie \u22120,2 · rechte Linie 3,9 · Standstreifen bis 7,0 · Gegenfahrbahn gespiegelt.
    Bausteine: Netz (Kästen und Flächen entlang der Strecke), Regen, Tunnel, Überführung, Schilderbrücke. Alles aus einem Guss je Stoff, damit es schnell bleibt. */
 (function () {
   'use strict';
   var VS = window.VS, T, S = Math.sin, C = Math.cos, H2 = Math.hypot, PI = Math.PI, KL = VS.klemm, WE = VS.weich, P = VS.Fahrt.prototype, TE = VS.STRECKENTEILE, V = VS.VERH, Z = VS.ZUST, LAND = VS.LAND = VS.LAND || {};
   var MI = -5.95, RO = { q0: -5.3, q1: 7.7, m: 1.2, h: 6.5, w: 4.1, y: 3.4 };        // Mitte des Mittelstreifens · Tunnelröhre: Wände, Mitte, halbe Breite, Wandhöhe, Bogen
 
-  // ═══ Netze bauen: Punkte liegen als [x, y, z] in der Welt, „hin“ sagt, wohin die Fläche zeigt ═══
+  // \u2550\u2550\u2550 Netze bauen: Punkte liegen als [x, y, z] in der Welt, \u201ehin\u201c sagt, wohin die Fläche zeigt \u2550\u2550\u2550
   function Netz(bahn) { this.b = bahn; this.p = []; this.n = []; this.f = []; this.u = []; this.ix = []; }
   var N = VS.Streckennetz = Netz; N = Netz.prototype;
   N.pt = function (x, q, y) { var o = this.b.ort(x, q); return [o[0], y, o[1]]; };
@@ -7748,7 +7756,7 @@ P.takt = function (dt, e) {
     var m = new T.Mesh(g, mat); m.castShadow = !!o.schatten; m.receiveShadow = o.empfang !== false; m.frustumCulled = false; F.szene.add(m); return m;
   };
 
-  // ═══ Bilder: Beton und Schilder ═══
+  // \u2550\u2550\u2550 Bilder: Beton und Schilder \u2550\u2550\u2550
   function betonBild() {
     var c = document.createElement('canvas'), x, i, w = VS.wuerfel(931), X, Y, h, g; c.width = c.height = 512; x = c.getContext('2d'); x.fillStyle = '#8a8982'; x.fillRect(0, 0, 512, 512);
     for (i = 0; i < 260; i++) { X = w() * 512; Y = w() * 512; h = w.von(18, 90); g = x.createRadialGradient(X, Y, 0, X, Y, h); var d = w() < .5; g.addColorStop(0, d ? 'rgba(52,50,46,.16)' : 'rgba(176,174,164,.13)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; for (var a = -1; a < 2; a++) for (var b = -1; b < 2; b++) { x.save(); x.translate(a * 512, b * 512); x.fillRect(X - h, Y - h, h * 2, h * 2); x.restore(); } }
@@ -7779,7 +7787,7 @@ P.takt = function (dt, e) {
     x.fillStyle = '#fff'; r = SCH.leer; x.fillRect(r[0], r[1], r[2], r[3]); var t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t;
   }
 
-  // ═══ Regen: Striche fallen in einem Kasten rund um die Kamera, dazu kleine Kronen auf dem Asphalt. Rechnet die Grafikkarte ganz allein ═══
+  // \u2550\u2550\u2550 Regen: Striche fallen in einem Kasten rund um die Kamera, dazu kleine Kronen auf dem Asphalt. Rechnet die Grafikkarte ganz allein \u2550\u2550\u2550
   var LICHTR = 'uniform vec4 uL; uniform vec3 uR; vec3 rLicht(vec3 p){ vec3 d = p - uL.xyz; float l = length(d); vec3 g = vwLese(p.xz); return vec3(.050, .060, .075) + min(g, vec3(2.4)) * exp(-p.y * .24) * .42 + vec3(1., .88, .66) * smoothstep(.72, .97, dot(d / l, uR)) * 3.0 / (1. + l * l / 150.); }\n';
   VS.Regen = function (F, stark) {
     T = window.THREE; var einf = F.opt.einfach, n = Math.round((einf ? 420 : 1300) * (stark || 1)), m = Math.round((einf ? 90 : 320) * (stark || 1)), w = VS.wuerfel(55), g = new T.InstancedBufferGeometry(), a = new Float32Array(n * 4), i; for (i = 0; i < n * 4; i++) a[i] = w(); this.F = F;
@@ -7796,13 +7804,13 @@ P.takt = function (dt, e) {
   VS.Regen.prototype.schritt = function () { var F = this.F, u = this.u, M = F.m, sp = F.strahler.position, b = F.kb || 0; u.uZeit.value = F.uhr; u.uPx.value = F.hoehe; u.uVor.value.set(C(b) * 13, 1.5, -S(b) * 13); u.uL.value.set(sp.x, sp.y - 1.4, sp.z, 1); u.uR.value.set(M.c, -.03, -M.s); if (F.lupen.jetzt) { u.uFahr.value.set(0, 0, 0); u.uVor.value.set(0, 1.5, 0); } else u.uFahr.value.set(M.vx, 0, M.vz); };
   VS.Regen.prototype.weg = function () { var F = this.F; [this.m1, this.m2].forEach(function (m) { F.szene.remove(m); m.geometry.dispose(); m.material.dispose(); }); };
 
-  // ═══ Lastwagen: Fahrerhaus und Rahmen vom Tanklaster, hinten ein Container ═══
+  // \u2550\u2550\u2550 Lastwagen: Fahrerhaus und Rahmen vom Tanklaster, hinten ein Container \u2550\u2550\u2550
   VS.lasterBauen = function () {
     var B = VS.BAU, t = B.tanker, c = B.container; if (B.laster || !t || !c) return; var L = [t[0], t[1]]; c.forEach(function (e) { L.push([e[0], [e[1][0] - 1.28, e[1][1] + 1.04, e[1][2]], e[2]]); }); t.slice(3).forEach(function (e) { L.push(e); }); B.laster = L;
     VS.AUTO.laster = { haupt: /c_koerper|tk_haus/, hoch: 4.4, dreh: .8, r: [4.6, 7.4, 10.5, 15], feuer: 5.4, alarm: 0, blech: 12, zuend: [2.6, 6] };
   };
 
-  // ═══ Feste Bauten an der Strecke. Alle Teile melden sich bei F.AB an, am Ende wird je Stoff ein Netz daraus ═══
+  // \u2550\u2550\u2550 Feste Bauten an der Strecke. Alle Teile melden sich bei F.AB an, am Ende wird je Stoff ein Netz daraus \u2550\u2550\u2550
   var STAHL = [.215, .225, .235], ROST = [.20, .125, .075], HELL = [.62, .615, .59], GRAU = [.36, .36, .35], DUNKEL = [.17, .17, .17], TIEF = [.004, .004, .005];
   function mal(f, k) { return [f[0] * k, f[1] * k, f[2] * k]; }
   function bogen(q, m) { var t = (q - m) / RO.h; return RO.w + RO.y * Math.sqrt(Math.max(0, 1 - t * t)); }
@@ -7858,7 +7866,7 @@ P.takt = function (dt, e) {
 
   VS.AB = { MI: MI, planke: planke, schilderbruecke: schilderbruecke, ueberfuehrung: ueberfuehrung, laermwand: laermwand, fertig: fertig, feld: feld };      // auch für den Stellplatz (vs-platz.js)
 
-  // ═══ Das Gelände ═══
+  // \u2550\u2550\u2550 Das Gelände \u2550\u2550\u2550
   LAND.autobahn = {
     halb: 5.8, rand: 5.75, randL: -3.75, tempo: 14, kurvig: .62, lupeFrei: 2.3, sicht: 106, luftHell: 2.6,
     // Zeitlupe: nicht in einem Auto stehen und nicht in der Tunnelwand
@@ -7913,11 +7921,11 @@ P.takt = function (dt, e) {
     for (var j = 0; j < 1050; j++) { var s = Math.floor(w() * (n - 900)), f = w.von(1400, 5200) / c.sampleRate * 6.283, st = Math.pow(w(), 3) * .30 + .02; for (i = 0; i < 700; i++) d[s + i] += S(i * f) * Math.exp(-i / 95) * st; } var ue = Math.floor(.25 * c.sampleRate); for (i = 0; i < ue; i++) { var g = i / ue; d[i] = d[i] * g + d[n - ue + i] * (1 - g); } for (i = 0; i < n; i++) m = Math.max(m, Math.abs(d[i])); for (i = 0; i < n; i++) d[i] *= .8 / m; T.puffer.regen = [b]; VS.TON.regen = VS.TON.regen || { s: [0, l - .25] };
   }
 
-  // ═══ Von oben: Sie stehen auf der Überführung und lassen sich fallen ═══
+  // \u2550\u2550\u2550 Von oben: Sie stehen auf der Überführung und lassen sich fallen \u2550\u2550\u2550
   P.obenHin = function (x, n, q0, q1) { var F = this, k = F.kern, w = k.w, i, a, p; for (i = 0; i < n; i++) { p = F.bahn.ort(x - 3.6 + w.von(-.3, .5), q0 + (q1 - q0) * (i + w.von(.2, .8)) / n); a = k.dazu(Object.assign(VS.KLEIDER.buerger(w), { x: p[0], z: p[1], verh: V.steht, b: F.bahn.w(x) + PI + w.von(-.3, .3) })); if (a < 0) return; k.u.zu[a] = Z.faehrt; k.u.y[a] = 7.05; F.wachR[a] = 0; F.laeufer[a] = 0; F.mgn[a] = 0; F.rollT[a] = -9; F.oben.push({ i: a, x: x, ab: w.von(7, 34) }); } };
   P.fallen = function () { var O = this.oben, M = this.m, k = this.kern, u = k.u, w = k.w, i, e; if (!O) return; for (i = O.length - 1; i >= 0; i--) { e = O[i]; if (e.x - 4 - M.X - M.v * 1.05 > e.ab * .55) continue; O.splice(i, 1); if (u.zu[e.i] !== Z.faehrt) continue; if (k.absteigen) k.absteigen(e.i); else u.zu[e.i] = Z.lebt; k.werfen(e.i, -w.von(1.4, 4.4), w.von(-1.2, 1.2), 1, 1, w.von(.6, 2.0)); this.klang(w() < .5 ? 'schrei' : 'stoehn', u.x[e.i], u.z[e.i]); } };
 
-  // ═══ Streckenteile ═══
+  // \u2550\u2550\u2550 Streckenteile \u2550\u2550\u2550
   var LACK = [0x2a2d31, 0x55595c, 0x6a1712, 0x1c2c44, 0x7d7c76, 0x35322c, 0x173022, 0x8a8880, 0x3a3f45, 0x9a9a96, 0x22262c], LAENGE = { a1: 4.1, a2: 4.6, krankenwagen: 6, laster: 9, bus: 11, tanker: 9 };
   // Zwei Reihen Autos, dazwischen die Gasse. o.frei: [von, bis] ohne rechte Reihe · o.wenig: Anteil, der fehlt
   function stau(H, x, l, o) {
@@ -7944,7 +7952,7 @@ P.takt = function (dt, e) {
   });
   VS.STRECKEN.rettungsgasse = ['a_start', 'a_stau', 'a_gasse', 'a_quer', 'a_bruecke', 'a_tank', 'a_tunnel', 'a_meer', 'a_ende'];
 
-  // ═══ Der Auftrag ═══
+  // \u2550\u2550\u2550 Der Auftrag \u2550\u2550\u2550
   (VS.NEUORT = VS.NEUORT || {}).autobahnfahrt = { name: 'Autopista bajo la lluvia', ab: 0, eck: 'DRON · 04:20<br>ALTURA 76 M', wo: 'en el atasco', punkte: [['auge', 'El túnel está cerrado. Ustedes pasan igual']], marken: [] };
   (VS.NEUAUF = VS.NEUAUF || []).push({ id: 'a1', ort: 'autobahnfahrt', name: 'Abran paso', uhr: '04:20', n: 0, saat: 5, folge: ['fahrt'], weg: { saat: 5, teile: 'rettungsgasse', land: 'autobahn' }, quote: .52, muni: ['splitter'], fahrtText: 'Los autos se pueden apartar. Los camiones, por la derecha',
     funk: 'Trueno Uno, aquí Foxtrot. En el depósito de la autopista quedaba una cuña, ahora es suya. El corredor de emergencia es ejemplar. Por desgracia, hay gente dentro.',
@@ -7952,7 +7960,7 @@ P.takt = function (dt, e) {
     reden: { los: ['Copiloto', 'Por ahí no se pasa.'], erster: ['Conductor', 'Sí se pasa.'], wand: 0, viele: ['Copiloto', 'Ni siquiera tocan la bocina.'], p150: ['Conductor', 'Autos a la izquierda, autos a la derecha y nosotros en medio.'], p320: ['Copiloto', 'La cuña aguanta.'], p520: ['Conductor', 'La pintura no.'], last: ['Conductor', 'Sigue. No pares.'], ramm: ['Copiloto', 'Ese auto era nuevo.'] } });
 })();
 ;
-/* Vollserie – das Fahrgelände Geisterstadt: VS.LAND.stadt mit der Fahrt „Umleitung“ (f2) und VS.LAND.allee, breiter, für den „Köder“ (f3).
+/* Vollserie \u2013 das Fahrgelände Geisterstadt: VS.LAND.stadt mit der Fahrt \u201eUmleitung\u201c (f2) und VS.LAND.allee, breiter, für den \u201eKöder\u201c (f3).
    Eine Straßenschlucht aus Plattenbauten, zerschossen von uns selbst. Jeder Block besteht aus Treppenhäusern zu 9,6 m: immer dasselbe Netz,
    nur anders gefüllt. Fenster, fehlende Platten und Ruß stehen je Exemplar in zwei Vierer-Werten, der Rest rechnet die Grafikkarte.
    Gezeichnet wird nur, was in der Nähe steht (Reihe).
@@ -7966,8 +7974,8 @@ P.takt = function (dt, e) {
   var ART = { A0: { ny: 9, bild: 'wandA', giebel: 'giebelA', sp: 12, bal: 0 }, A1: { ny: 9, bild: 'wandA', giebel: 'giebelA', sp: 12, bal: 1 }, E0: { ny: 5, bild: 'wandE', giebel: 'giebelE', sp: 9, bal: 0 }, E1: { ny: 5, bild: 'wandE', giebel: 'giebelE', sp: 9, bal: 1 } }, ARTEN = ['A0', 'A1', 'E0', 'E1'];
   var LS = VS.LS = { MASSE: MASSE };
 
-  // ═══ Reihe: viele gleiche Bauteile entlang der Strecke. Auf der Grafikkarte liegt immer nur das Stück um den Wagen ═══
-  // L: [{ x, m: Matrix4, … }] · N: [[Netz, Stoff, { schatten, empfang }], …] · o: { attr: [[Name, Anzahl], …], hinten, vorn }
+  // \u2550\u2550\u2550 Reihe: viele gleiche Bauteile entlang der Strecke. Auf der Grafikkarte liegt immer nur das Stück um den Wagen \u2550\u2550\u2550
+  // L: [{ x, m: Matrix4, \u2026 }] · N: [[Netz, Stoff, { schatten, empfang }], \u2026] · o: { attr: [[Name, Anzahl], \u2026], hinten, vorn }
   function Reihe(F, L, N, o) {
     o = o || {}; var n = L.length, i, j, k, cap = 1, S0 = this; this.F = F; this.n = n; this.hi = o.hinten || 45; this.vo = o.vorn || 172; this.a = this.b = -1; this.netze = []; if (!n) return;
     L.sort(function (p, q) { return p.x - q.x; }); this.xs = new Float64Array(n); this.mat = new Float32Array(n * 16); this.att = (o.attr || []).map(function (e) { return { n: e[0], g: e[1], f: new Float32Array(n * e[1]) }; });
@@ -7988,9 +7996,9 @@ P.takt = function (dt, e) {
   Reihe.prototype.weg = function () { var F = this.F; this.netze.forEach(function (m) { F.szene.remove(m); m.geometry.dispose(); m.dispose(); }); this.netze.length = 0; };
   LS.Reihe = Reihe;
 
-  // ═══ Stoff der Häuser. aPl = (Platte 0–26 oder −1, Art, Fensternummer, Sonderfall)
+  // \u2550\u2550\u2550 Stoff der Häuser. aPl = (Platte 0\u201326 oder \u22121, Art, Fensternummer, Sonderfall)
   //     Art: 0 immer da · 1 hängt an der Platte · 2 Wand, immer da · 3 Wand der Platte · 4 Fenster · 5 dunkles Loch
-  //     iA = (Saat, Bildversatz, fehlende Platten 0–13, 14–26) · iB = (Ruß x, y, Größe, Helligkeit) ═══
+  //     iA = (Saat, Bildversatz, fehlende Platten 0\u201313, 14\u201326) · iB = (Ruß x, y, Größe, Helligkeit) \u2550\u2550\u2550
   var KOPF = 'attribute vec4 aPl, iA, iB; varying vec3 vHa; varying vec3 vRu;\n', KOPF_S = 'uniform float uSi, uWa, uZt;\n';
   var UV = ['#include <uv_vertex>', '#ifdef USE_MAP', '{ if (aPl.y > 3.5) { float v = fract(sin(aPl.z * 12.9898 + iA.x * 78.233) * 43758.5453), v2 = fract(v * 97.31), k = 0.;',
     '  if (aPl.w > .5 || v < .43) k = floor(v2 * 12.99); else if (v < .61) k = 13. + floor(v2 * 4.99); else if (v < .85) k = 18. + floor(v2 * 6.99); else if (v < .90) k = 25. + floor(v2 * 2.99); else k = 28. + floor(v2 * 3.99);',
@@ -8010,7 +8018,7 @@ P.takt = function (dt, e) {
   }
   function neu(A, o) { return A.F.welt.an(new T.MeshStandardMaterial(Object.assign({ roughness: .93, metalness: 0 }, o))); }
 
-  // ═══ Ein Treppenhaus: 3 Felder breit, vorn bei z = 0, Tiefe nach −z ═══
+  // \u2550\u2550\u2550 Ein Treppenhaus: 3 Felder breit, vorn bei z = 0, Tiefe nach \u2212z \u2550\u2550\u2550
   function abschnitt(t, spar, nr) {
     var w = VS.wuerfel(310 + nr * 7), W = new Netz(), Fe = new Netz(), In = new Netz(), ny = t.ny, H = SO + ny * SH, B = t.sp * BW, i, j, k, x0, x1, y0, y1; function uv(a, b, c, d) { return [a / B, b / H, c / B, d / H]; }
     for (i = 0; i < 3; i++) {
@@ -8053,7 +8061,7 @@ P.takt = function (dt, e) {
     for (var i = 0; i < 4; i++) o.z.push(zimmernetz(i, spar)); for (i = 0; i < 3; i++) o.s.push(haufennetz(i, spar)); for (i = 0; i < 2; i++) o.l.push(lampennetz(i)); var h = new T.BoxGeometry(1, 1, 1); h.translate(.5, .5, -.5); o.kasten = h; return o;
   }
 
-  // ═══ Aufstellen: alles in Metern entlang der Strecke (x) und quer dazu (q) ═══
+  // \u2550\u2550\u2550 Aufstellen: alles in Metern entlang der Strecke (x) und quer dazu (q) \u2550\u2550\u2550
   function ort4(A, x, q, w0, y) { var p = A.b.ort(x, q); return new T.Matrix4().makeRotationY(A.b.w(x) + (w0 || 0)).setPosition(p[0], y || 0, p[1]); }
   function front4(A, x, q, d, y) { return ort4(A, x, q, (q < 0 ? 0 : PI) + (d || 0), y); }                      // Blick zur Straße
   function schieb(x, y, z) { return new T.Matrix4().makeTranslation(x, y, z); }
@@ -8062,8 +8070,8 @@ P.takt = function (dt, e) {
   function gross(m, a, b, c) { return m.scale(new T.Vector3(a, b === undefined ? a : b, c === undefined ? a : c)); }
   function punkt(m, x, y, z) { return new T.Vector3(x, y, z).applyMatrix4(m); }
 
-  /* Ein Block aus n Treppenhäusern. s: −1 links, 1 rechts. o: q (Abstand der Front), loch (Anteil beschossener Treppenhäuser), bal (Balkone),
-     riss: 'a'/'e'/'ae' abgerissenes Ende (vorn/hinten in Fahrtrichtung), dreh, schief: [rx, rz], leute: [[Treppenhaus, Spalte 0/1, Stock], …], ziel: eigene Liste */
+  /* Ein Block aus n Treppenhäusern. s: \u22121 links, 1 rechts. o: q (Abstand der Front), loch (Anteil beschossener Treppenhäuser), bal (Balkone),
+     riss: 'a'/'e'/'ae' abgerissenes Ende (vorn/hinten in Fahrtrichtung), dreh, schief: [rx, rz], leute: [[Treppenhaus, Spalte 0/1, Stock], \u2026], ziel: eigene Liste */
   function block(A, x0, s, n, art, o) {
     o = o || {}; var w = A.w, t = ART[art + '0'], B = n * BR, xm = x0 + B / 2, q = s * (o.q || A.m.front), G = front4(A, xm, q, o.dreh), H = SO + t.ny * SH, i, j, L = o.ziel || A, kp = t.sp / 3, k0 = w.ganz(kp), ri = o.riss || '', e = { x0: x0, s: s, n: n, B: B, q: q, H: H, art: art, tuer: [] };
     G.multiply(schieb(-B / 2, 0, 0)); if (o.schief) G.multiply(kipp4(o.schief[0], 0, o.schief[1])); e.m = G; for (i = 0; i < n; i++) e.tuer.push(x0 + BR * (i + .5));
@@ -8097,7 +8105,7 @@ P.takt = function (dt, e) {
   // Obus: zwei Stromabnehmer, einer ist abgesprungen
   function abnehmer(A, x, q, w0) { var N = A.N; N.B = ort4(A, x, q, w0, 0); [[-.32, .42, .02], [.32, .16, .34]].forEach(function (e) { N.schief(-3.1 - 2.75 * C(e[1]), 2.78 + 2.75 * S(e[1]), e[0] + e[2] * 1.4, 5.5, .06, .06, 0, e[2] * .5, -e[1], I(13)); }); N.kiste(-3.4, 2.62, -.5, -2.6, 2.86, .5, I(12)); N.B = null; }
   Object.assign(LS, { block: block, haufen: haufen, hart: hart, baum: baum, laterne: laterne, haltestelle: haltestelle, ort4: ort4, front4: front4, netze: netze });
-  // ═══ Das Riesenrad als Tor: unten aufgerissen, die beiden Enden des Kranzes stehen auf der Straße ═══
+  // \u2550\u2550\u2550 Das Riesenrad als Tor: unten aufgerissen, die beiden Enden des Kranzes stehen auf der Straße \u2550\u2550\u2550
   var RH = 6.85, RR = 9.6;
   function radTor() {
     if (VS.BNR.ls_rad !== undefined) return; VS.radRostig(); var g = VS.bauNetz('rr_rad'), at = g.attributes, ix = g.index.array, n = g.userData.l ? g.userData.l.v[1] : ix.length, p = [], nn = [], uv = [], st = [], id = [], map = {}, i, j;
@@ -8136,7 +8144,7 @@ P.takt = function (dt, e) {
     spaeterSagen(A, F, 1.3, 'Copiloto', 'Detrás ya está cerrado.');
   }
 
-  // ═══ Der schiefe Block: wackelt, sackt Stockwerk für Stockwerk in sich zusammen, die Staubwand holt uns ein ═══
+  // \u2550\u2550\u2550 Der schiefe Block: wackelt, sackt Stockwerk für Stockwerk in sich zusammen, die Staubwand holt uns ein \u2550\u2550\u2550
   function sturzHaus(H, x, n, los) {
     var A = H.A, e, L = { haus: { A0: [], A1: [], E0: [], E1: [] }, zimmer: [[], [], [], []], giebel: { A: [], E: [] }, riss: { A: [], E: [] } }; e = block(A, x, 1, n, 'A', { q: 12.4, loch: 1, bal: 1, schief: [.028, .050], ziel: L, riss: 'ae' }); A.bloecke.push(e); A.sturz = { e: e, L: L, los: los, vor: los - 46, an: 0, t: 0, v: 0, st: 0, br: 0, H: SO + 9 * SH, nach: 0 }; return e;
   }
@@ -8169,7 +8177,7 @@ P.takt = function (dt, e) {
     }
   }
 
-  // ═══ Garagen: niedrige Reihen mit Blechtoren, manche stehen offen. Dahinter ist endlich Himmel ═══
+  // \u2550\u2550\u2550 Garagen: niedrige Reihen mit Blechtoren, manche stehen offen. Dahinter ist endlich Himmel \u2550\u2550\u2550
   function garagen(H, x0, s, n) {
     var A = H.A, N = A.N, w = A.w, l = 3.3, L = n * l, q = s * A.m.front, i, a, t, e = { x0: x0, s: s, n: n, B: L, q: q, auf: [] }, G = front4(A, x0 + L / 2, q, 0), K, p; A.bloecke.push(e); N.B = G;
     N.kiste(-L / 2 - .15, 2.5, -6.1, L / 2 + .15, 2.72, .32, I(14)); N.kiste(-L / 2 - .18, 2.36, .30, L / 2 + .18, 2.82, .46, I(6)); [-1, 1].forEach(function (v) { N.kiste(v * L / 2 - .12, 0, -6, v * L / 2 + .12, 2.5, 0, I(6)); }); N.kiste(-L / 2, 0, -6.1, L / 2, 2.5, -5.95, I(6));
@@ -8182,7 +8190,7 @@ P.takt = function (dt, e) {
     }
     N.B = null; K = G.clone().multiply(schieb(-L / 2, 0, 0)); gross(K, L, 2.8, 6); dazu(A.huelle, K).x = x0 + L / 2; p = punkt(G, 0, 0, -3); A.k.sperre(p.x, p.z, L, 6, Math.atan2(-G.elements[2], G.elements[0]), 1); for (i = 0; i < (A.spar ? 2 : 6); i++) baum(A, x0 + w() * L, s * (A.m.front + w.von(8, 17))); return e;
   }
-  // ═══ Heizungsrohre über der Straße. art 0: steht noch, −1/+1: links/rechts heruntergekommen und quer auf der Fahrbahn ═══
+  // \u2550\u2550\u2550 Heizungsrohre über der Straße. art 0: steht noch, \u22121/+1: links/rechts heruntergekommen und quer auf der Fahrbahn \u2550\u2550\u2550
   function zyl(N, a, b, r, n, u) { var d = new T.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize(), st = Math.abs(d.y) > .8, e = new T.Vector3(st ? 1 : 0, st ? 0 : 1, 0).cross(d).normalize(), f = new T.Vector3().crossVectors(d, e), j; function p(o, w) { var c = C(w) * r, s = S(w) * r; return [o[0] + e.x * c + f.x * s, o[1] + e.y * c + f.y * s, o[2] + e.z * c + f.z * s]; } for (j = 0; j < n; j++) { var w0 = j / n * 6.2832, w1 = (j + 1) / n * 6.2832, h = (u[3] - u[1]) / n; N.eck(p(a, w1), p(b, w1), p(b, w0), p(a, w0), [u[0], u[1] + j * h, u[2], u[1] + (j + 1) * h]); } }
   function rohr(A, P, r) { var N = A.N, w = A.w, i, j, a, b, l, n; for (i = 0; i < P.length - 1; i++) { a = P[i]; b = P[i + 1]; l = H2(b[0] - a[0], b[1] - a[1], b[2] - a[2]); n = Math.max(1, Math.round(l / 2.2)); for (j = 0; j < n; j++) { var p = [0, 1, 2].map(function (k) { return MI(a[k], b[k], j / n); }), q = [0, 1, 2].map(function (k) { return MI(a[k], b[k], (j + 1) / n); }), nackt = w() < .22; zyl(N, p, q, nackt ? r * .62 : r, A.spar ? 6 : 9, I(nackt ? 12 : 13)); zyl(N, p, [0, 1, 2].map(function (k) { return MI(p[k], q[k], .06); }), r * 1.10, A.spar ? 6 : 9, I(12)); if (nackt || w() < .2) N.schief((p[0] + q[0]) / 2 + w.von(-.1, .1), Math.max(.2, (p[1] + q[1]) / 2 - r * 1.15), (p[2] + q[2]) / 2, .035, w.von(.35, .95), w.von(.5, 1.1), w.von(-.4, .4), w.von(-.5, .5), w.von(-.35, .35), I(w() < .5 ? 13 : 15)); } zyl(N, [b[0], b[1] - r * .02, b[2]], [b[0] + .01, b[1] + r * .4, b[2]], r * 1.05, 6, I(12)); } }
   function rohrbruecke(A, x, art) {
@@ -8191,7 +8199,7 @@ P.takt = function (dt, e) {
     if (art) { hart(A, x, art * 3.75, 1.15, 4.0); for (k = 0; k < 4; k++) haufen(A, x + w.von(-1.6, 1.6), art * w.von(5.6, 8.8), 0, w.von(.35, .6)); }
   }
 
-  // ═══ Obus quer: Mit der Fräse geht es mitten durch, sonst muss man drum herum ═══
+  // \u2550\u2550\u2550 Obus quer: Mit der Fräse geht es mitten durch, sonst muss man drum herum \u2550\u2550\u2550
   var SCHNITT = [-2.6, .4, 2.9];
   function dreh(q, v) { var x = q[0], y = q[1], z = q[2], w = q[3], a = 2 * (y * v[2] - z * v[1]), b = 2 * (z * v[0] - x * v[2]), c = 2 * (x * v[1] - y * v[0]); return [v[0] + w * a + y * c - z * b, v[1] + w * b + z * a - x * c, v[2] + w * c + x * b - y * a]; }
   function busHaelften() {
@@ -8217,7 +8225,7 @@ P.takt = function (dt, e) {
   function halbSchritt(A) { for (var i = A.halb.length - 1; i >= 0; i--) { var e = A.halb[i], d = e.d, ds = A.ds, b = Math.exp(-ds * 1.9); d.x += e.vx * ds; d.z += e.vz * ds; d.w += e.vw * ds; e.t += ds; if (e.t < .55) d.kipp += e.vk * ds; else if (d.kipp) d.kipp *= Math.exp(-ds * 6); e.vx *= b; e.vz *= b; e.vw *= b; if (e.t > 2.4) { d.kipp = 0; A.halb.splice(i, 1); } } }
   var ar0 = P.autoRammen; P.autoRammen = function (d, ds) { var b; if (d.lsBus && this.LS && this.front === 'fraese' && d.zu !== 2 && !d.weg && this.m.phase === 'fahrt' && (b = vornDran(this, d))) return busTeilen(this, d, b); return ar0.call(this, d, ds); };
 
-  // ═══ Trümmer: Wer frontal hineinfährt, steht fast. Seitlich schrammt man vorbei ═══
+  // \u2550\u2550\u2550 Trümmer: Wer frontal hineinfährt, steht fast. Seitlich schrammt man vorbei \u2550\u2550\u2550
   function anstossen(F, A) {
     var M = F.m, vo = F.vorn, X = F.wirkung, w = X.w, i, h, st = M.v / 13; if (M.phase !== 'fahrt') return; for (i = 0; i < A.hart.length; i++) {
       h = A.hart[i]; if (h.x - h.l > M.x + vo + .4 || h.x + h.l < M.x - 3.2) continue; var la = KL(h.x, M.x - 3.2, M.x + vo), dl = Math.min(1, Math.abs(la - h.x) / (h.l + .6)), b = h.b * Math.sqrt(1 - dl * dl * .85), dq = M.q - h.q, ps = 1.30 + b - Math.abs(dq), pf = M.x + vo - (h.x - h.l); if (ps <= 0) continue;
@@ -8227,7 +8235,7 @@ P.takt = function (dt, e) {
     }
   }
 
-  // ═══ Rampe: eine Betonplatte, die am Ende auf Schutt liegt. Vorderachse und Hinterachse rechnen getrennt ═══
+  // \u2550\u2550\u2550 Rampe: eine Betonplatte, die am Ende auf Schutt liegt. Vorderachse und Hinterachse rechnen getrennt \u2550\u2550\u2550
   function rampe(A, x, q) {
     var N = A.N, w = A.w, l = 6.6, h = 1.05, a = Math.asin(h / l), i; A.rampen.push({ x0: x, x1: x + l, q: q, b: 2.15, h: h }); N.B = ort4(A, x + l / 2, q, 0, 0); N.schief(0, h / 2 - .10, 0, l, .20, 4.3, 0, 0, a, I(6)); N.schief(-.3, h / 2 + .012, .9, l * .86, .02, .05, 0, .05, a, I(12)); for (i = 0; i < 9; i++) N.schief(l / 2 + w.von(.1, .7), h - .16 + w.von(-.05, .05), w.von(-2, 2), w.von(.5, 1.3), .028, .028, 0, w.von(-.4, .4), w.von(-.3, .5), I(12)); N.B = null;
     haufen(A, x + l - .6, q - 1.2, 0, .8, 1, -.1); haufen(A, x + l - .5, q + 1.3, 0, .75, 3, -.1); haufen(A, x + l - 1.6, q - 3.3, 1, .62); haufen(A, x + l - 1.2, q + 3.4, 1, .55); platteLiegt(A, x + 2, q - 3.4, .5);
@@ -8241,7 +8249,7 @@ P.takt = function (dt, e) {
     var a = J.y[0], b = J.y[1]; if (!R && a < .002 && b < .002) { J.an = 0; J.y[0] = J.y[1] = J.v[0] = J.v[1] = 0; a = b = 0; } g.position.y = b + (a - b) * 2.1 / 4.8; g.rotation.z = Math.atan((a - b) / 4.8); g.updateMatrixWorld(true);
   }
 
-  // ═══ Sie stehen auf den Balkonen und lassen sich fallen, wenn der Wagen kommt ═══
+  // \u2550\u2550\u2550 Sie stehen auf den Balkonen und lassen sich fallen, wenn der Wagen kommt \u2550\u2550\u2550
   function balkon(H, e, i, sp, st, vor) {
     var A = H.A, F = H.F, lx = i * BR + (sp ? 2 * BW + 1.6 : 1.6), y = SO + st * SH + .07, a = punkt(e.m, lx, y, .62), b = punkt(e.m, lx, y, 1.55), n = punkt(e.m, lx, y, 2.55).sub(b), x = e.s < 0 ? e.x0 + lx : e.x0 + e.B - lx; F.geplant = (F.geplant || 0) + 1;
     H.spaeter(x - 118, function () { var k = F.kern, w = k.w, j = k.dazu(Object.assign(VS.KLEIDER.buerger(w), { x: a.x, z: a.z, verh: V.steht, b: Math.atan2(-n.z, n.x) + w.von(-.3, .3) })); if (j < 0) return; k.u.zu[j] = Z.faehrt; k.u.y[j] = y; F.wachR[j] = 0; F.laeufer[j] = 0; F.mgn[j] = 0; F.rollT[j] = -9; A.oben.push({ i: j, x: x, b: b, n: n, t: Math.sqrt(y / 4.9) + .12, vor: vor === undefined ? w.von(5, 17) : vor }); });
@@ -8251,7 +8259,7 @@ P.takt = function (dt, e) {
       F.klang(w() < .5 ? 'schrei' : 'stoehn', u.x[e.i], u.z[e.i]); }
   }
   Object.assign(LS, { radStellen: radStellen, sturzHaus: sturzHaus, busHaelften: busHaelften, rampe: rampe, balkon: balkon, lupe: lupe, platteLiegt: platteLiegt });
-  // ═══ Stoffe und alles, was die Straße begleitet: Gehwegplatten, Bordstein, Laternen, Oberleitung, Gras, Birken, Hochhäuser im Dunst ═══
+  // \u2550\u2550\u2550 Stoffe und alles, was die Straße begleitet: Gehwegplatten, Bordstein, Laternen, Oberleitung, Gras, Birken, Hochhäuser im Dunst \u2550\u2550\u2550
   function zustand(F, a, m, o) {
     var A = { F: F, k: F.kern, b: F.bahn, K: SB.k, m: m, o: o, w: VS.wuerfel((a.saat || 1) * 31 + 5), spar: !!F.opt.einfach, lang: a.lang, ab: a.teile[0] === 's_damm' ? 78 : -62, N: new Netz(), haus: { A0: [], A1: [], E0: [], E1: [] }, giebel: { A: [], E: [] }, riss: { A: [], E: [] }, zimmer: [[], [], [], []], huelle: [], schutt: [[], [], []], lampe: [[], []], baum: [[], [], [], []], fern: [[], [], []], tot: [], gras: [], hart: [], oben: [], halb: [], sag: [], rampen: [], schilder: [], bloecke: [], ohneLampe: [], ohneGeh: [],
       sprung: { an: 0, y: [0, 0], v: [0, 0] }, uSi: { value: 0 }, uWa: { value: 0 }, uVor: { value: new T.Vector3() }, reihen: [], fest: [], stoffe: [], X0: null, rueck: 0, rueckAb: 0, staub: 0, klar: 0, staubAb: 0, staubBis: 0, ds: 0, rad: null, sturz: null, platz: null, endT: 0, kam: {}, ueber: [] }; return A;
@@ -8296,7 +8304,7 @@ P.takt = function (dt, e) {
   function schildBild() { var c = document.createElement('canvas'), x, w = VS.wuerfel(8), i; c.width = 512; c.height = 160; x = c.getContext('2d'); x.fillStyle = '#b08a24'; x.fillRect(0, 0, 512, 160); x.strokeStyle = '#17150f'; x.lineWidth = 9; x.strokeRect(9, 9, 494, 142); x.fillStyle = '#17150f'; x.font = '700 62px "Bahnschrift","DIN Alternate","Roboto Condensed",Arial,sans-serif'; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText('Desvío', 30, 84); x.beginPath(); x.moveTo(372, 68); x.lineTo(430, 68); x.lineTo(430, 44); x.lineTo(486, 82); x.lineTo(430, 120); x.lineTo(430, 96); x.lineTo(372, 96); x.closePath(); x.fill(); for (i = 0; i < 60; i++) { var X = w() * 512, h = w.von(10, 130), g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, 'rgba(70,36,14,' + w.von(.15, .6) + ')'); g.addColorStop(1, 'rgba(70,36,14,0)'); x.fillStyle = g; x.fillRect(X, 0, w.von(2, 16), h); } for (i = 0; i < 900; i++) { x.fillStyle = w() < .6 ? 'rgba(40,34,24,.28)' : 'rgba(214,196,140,.16)'; x.fillRect(w() * 512, w() * 160, w.von(1, 6), w.von(1, 4)); } for (i = 0; i < 5; i++) { x.fillStyle = '#0c0b09'; x.beginPath(); x.arc(w.von(20, 490), w.von(20, 140), w.von(3, 5), 0, 7); x.fill(); } var t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t; }
   function schilder(F, A) { if (!A.schilder.length) return; var t = schildBild(), m = neu(A, { map: t, roughness: .7 }), g = new T.PlaneGeometry(2.6, .81); A.stoffe.push(m, t); A.schilder.forEach(function (e) { var o = fest(F, A, g, m, 0), M = ort4(A, e[0], e[1], -PI / 2 + (e[2] || 0), 0).multiply(kipp4(0, 0, e[3] || 0)); o.matrixAutoUpdate = false; o.matrix.copy(M).multiply(schieb(0, 1.85, .04)); A.N.B = M; [-1.0, 1.0].forEach(function (x) { A.N.kiste(x - .035, 0, -.035, x + .035, 2.32, .035, I(12)); }); A.N.kiste(-1.3, 1.44, 0, 1.3, 2.26, .025, I(13)); A.N.B = null; }); }
 
-  // ═══ Der Platz am Ende: die echte Stadt aus vs-stadt.js, in dem Zustand, in dem wir sie gelassen haben ═══
+  // \u2550\u2550\u2550 Der Platz am Ende: die echte Stadt aus vs-stadt.js, in dem Zustand, in dem wir sie gelassen haben \u2550\u2550\u2550
   function platzBauen(F, A, a) {
     F.stadt = null; var st = VS.stadtTeile(F), g = st.g, K = A.K, m, f = st.tab.f, w = VS.wuerfel(31), sp = a.spur || VS.SPUR0 && { haus: VS.SPUR0.g1.haus, rad: VS.SPUR0.g1.rad } || {}, weg = sp.haus || [], hk = new T.PerspectiveCamera(); g.position.set(A.platz.x, 0, A.platz.z); F.szene.add(g); if (st.ring) st.ring.visible = false; A.platz.g = g; A.platz.st = st;
     var ps = new T.MeshStandardMaterial({ map: K.platz, alphaTest: .5, roughness: .9, metalness: 0 }); F.boden.an(ps, .8); F.welt.an(ps); m = new T.Mesh(new T.PlaneGeometry(57, 39), ps); m.rotation.x = -PI / 2; m.position.set(0, .035, -8); m.receiveShadow = true; g.add(m); A.stoffe.push(ps);
@@ -8307,7 +8315,7 @@ P.takt = function (dt, e) {
     F.stadt = { sicht: function (kam, so) { if (!g.visible) return; hk.position.copy(kam.position).sub(g.position); hk.quaternion.copy(kam.quaternion); hk.projectionMatrix.copy(kam.projectionMatrix); st.sicht(hk, so); } }; g.visible = false; A.platz.wirft = []; g.traverse(function (o) { if (o.isMesh && o.castShadow) A.platz.wirft.push(o); }); // Schatten erst, wenn man nah genug ist
   }
 
-  // ═══ Das Gelände ═══
+  // \u2550\u2550\u2550 Das Gelände \u2550\u2550\u2550
   function kurve(B, lang, ab, amp, l, ende) { function z(x) { return WE(ab, ab + 90, x) * WE(lang - ende, lang - ende - 90, x) * amp * (S((x - ab) / l * 2 * PI) + .34 * S((x - ab) / l * 4.7 + 1)); } for (var i = 0; i < B.d.length / 2; i++) { var x = B.x0 + i; B.d[i * 2] = z(x); B.d[i * 2 + 1] = z(x + .5) - z(x - .5); } }
   function luft(F, A) {
     var R = A.R, U = F.welt.u, u = F.uhr, d = A.staubAb ? WE(A.staubAb, A.staubAb + .9, u) * WE(A.staubBis + 2.2, A.staubBis, u) : 0, k = A.staubBis ? WE(A.staubBis, A.staubBis + 4, u) : 0; if (!R || d === A.staub && k === A.klar) return; A.staub = d; A.klar = k; var h = R.s0;
@@ -8373,7 +8381,7 @@ P.takt = function (dt, e) {
   };
   // Was von den Aufträgen davor geblieben ist, fährt mit
   var SP = VS.Spiel && VS.Spiel.prototype, an0 = SP && SP.fahrtAngaben; if (an0) SP.fahrtAngaben = function () { var o = an0.apply(this, arguments), A = this.A || {}, f; if (o && (o.land === 'stadt' || o.land === 'allee')) { try { o.spur = VS.spurenFuer ? VS.spurenFuer(this, A) : null; f = this.fz().welt.g1; o.radSteht = !!(f && !f.rad); } catch (e) { o.spur = null; } } return o; };
-  // ═══ Streckenteile der Geisterstadt ═══
+  // \u2550\u2550\u2550 Streckenteile der Geisterstadt \u2550\u2550\u2550
   var OBUS = [0x6b6656, 0x74705f, 0x6f6a58, 0x615d50, 0x5a5348], PKW = [0x5a5f60, 0x6b6558, 0x4c5450, 0x72705f, 0x50463c, 0x3e4446];
   function leute(H, x, q, r, n, wach, lauf, e) { H.schar(x, q, r, n, [[H.KD.buerger, 1]], e || {}, wach, lauf); }
   function obus(H, x, q, w0, o) { var d = H.auto('bus', x, q, w0, Object.assign({ f: OBUS[H.w.ganz(5)], an: 0, gaeste: 0 }, o)); if (!(o && o.schnitt)) abnehmer(H.A, x, q, w0); else { d.lsBus = 1; busHaelften(); } return d; }
@@ -8432,7 +8440,7 @@ P.takt = function (dt, e) {
     }]
   });
   VS.STRECKEN.umleitung = ['s_damm', 's_einfahrt', 's_schlucht', 's_gabel', 's_platten', 's_garagen', 's_bus', 's_rad', 's_platz'];
-  // ═══ Köder (f3): die große Allee, vorn geht die Sonne auf, und alles, was tot ist, läuft uns entgegen ═══
+  // \u2550\u2550\u2550 Köder (f3): die große Allee, vorn geht die Sonne auf, und alles, was tot ist, läuft uns entgegen \u2550\u2550\u2550
   Object.assign(TE, {
     k_los: [90, function (H, x) { H.haus(x - 58, -1, 5, 'E'); H.haus(x - 58, 1, 5, 'A'); var a = H.haus(x - 4, -1, 5, 'A', { loch: .8 }), b = H.haus(x - 4, 1, 4, 'A'), c = H.haus(x + 52, 1, 4, 'E'); H.haus(x + 52, -1, 3, 'E'); haltestelle(H.A, x + 40, -1); obus(H, x + 46, -11.6, .04); leute(H, x + 40, 0, 5, 14, 40); H.tuer(b, 2, 6); H.tuer(c, 1, 6); VS.hordeMasse(H, x + 62, 12, 80, 7.0, 0); }],
     k_allee: [150, function (H, x) {
@@ -8455,7 +8463,7 @@ P.takt = function (dt, e) {
   });
   VS.STRECKEN.koeder = ['k_los', 'k_allee', 'k_kreuz', 'k_halte', 'k_meer', 'k_stau', 'k_allee2', 'k_meer2', 'k_ende'];
 
-  // ═══ Der Auftrag ═══
+  // \u2550\u2550\u2550 Der Auftrag \u2550\u2550\u2550
   (VS.NEUORT = VS.NEUORT || {}).stadtfahrt = { name: 'Calle principal', ab: 0, eck: 'DRON · 06:15<br>ALTURA 76 M', wo: 'entre los bloques', punkte: [['box', 'Hay un trolebús atravesado. Por el medio con la fresadora'], ['auge', 'Ojo con los balcones. Algunos se tiran']], marken: [] };
   (VS.NEUAUF = VS.NEUAUF || []).push({ id: 'f2', ort: 'stadtfahrt', name: 'Desvío', uhr: '06:15', licht: 'frueh', n: 0, saat: 6, folge: ['fahrt'], spuren: ['g1'], gabe: [['front', 'fraese']], weg: { saat: 6, teile: 'umleitung', land: 'stadt' }, quote: .52, muni: ['splitter'], fahrtText: 'Los escombros son duros, pero siempre queda un hueco',
     funk: 'Trueno Uno, aquí Foxtrot. La calle principal está cerrada por escombros. Los escombros son suyos. En el depósito de autobuses había una fresadora de nieve, ahora la llevan delante.',
@@ -8471,7 +8479,7 @@ P.takt = function (dt, e) {
     reden: { los: ['Copiloto', 'Sirena encendida.'], erster: ['Conductor', 'Qué rápido.'], wand: 0, viele: ['Copiloto', 'Ahí viene todo el centro.'], p150: ['Conductor', 'No mires atrás.'], p320: ['Copiloto', 'Demasiado tarde.'], p520: ['Conductor', 'Junto al autobús ya no queda nadie.'], mehr: [[800, 'Copiloto', 'La fresadora está al rojo.'], [1100, 'Conductor', 'Ya casi pasamos. Casi.']], last: ['Conductor', 'Sigue. No pares.'], ramm: ['Copiloto', 'Aquí está prohibido estacionar de todos modos.'] } });
 })();
 ;
-/* Vollserie – der brennende Wald (VS.LAND.brandwald) und die Fahrt „Räumstaffel“ (Auftrag l6).
+/* Vollserie \u2013 der brennende Wald (VS.LAND.brandwald) und die Fahrt \u201eRäumstaffel\u201c (Auftrag l6).
    Donner zwei fährt links versetzt voraus, wir rechts dahinter, wie zwei Schneepflüge auf der Autobahn.
    Aus dem linken Wald laufen sie auf Donner zwei zu und krallen sich an ihm fest. Fahren wir hinter ihn, holt unser MG sie herunter.
    Wie heil er ankommt, entscheidet, wie viele Raketen er danach noch hat.
@@ -8481,8 +8489,8 @@ P.takt = function (dt, e) {
   var VS = window.VS, T, S = Math.sin, C = Math.cos, H2 = Math.hypot, PI = Math.PI, KL = VS.klemm, WE = VS.weich, MI = VS.misch, P = VS.Fahrt.prototype, TE = VS.STRECKENTEILE, V = VS.VERH, Z = VS.ZUST, LAND = VS.LAND = VS.LAND || {};
   var anf0 = P.anfang, HB = 5.0, ABST = 16.5, SPURQ = -2.75;                                 // halbe Straßenbreite · Abstand zu Donner zwei · seine Spur
 
-  // ═══ Flammen: beliebig viele in einem einzigen Aufruf, das Bild wählt die Grafikkarte ═══
-  /* L: [[x, y, z, Höhe in Metern, Breite (1 = wie im Bild), Stärke (1 = normal), Art], …] · Art 1 = Flammensäule an Stämmen, Masten, Balken (Breite dann ein Viertel der Höhe oder weniger) · frei: so viele Plätze zum Bewegen kommen hinten dazu (setz)
+  // \u2550\u2550\u2550 Flammen: beliebig viele in einem einzigen Aufruf, das Bild wählt die Grafikkarte \u2550\u2550\u2550
+  /* L: [[x, y, z, Höhe in Metern, Breite (1 = wie im Bild), Stärke (1 = normal), Art], \u2026] · Art 1 = Flammensäule an Stämmen, Masten, Balken (Breite dann ein Viertel der Höhe oder weniger) · frei: so viele Plätze zum Bewegen kommen hinten dazu (setz)
      Jedes Bild einmal schritt() rufen, am Ende weg() */
   VS.Flammen = function (F, L, frei) {
     T = window.THREE; var n = L.length + (frei || 0), g = new T.InstancedBufferGeometry(), w = VS.wuerfel(L.length + 17), i, e; this.F = F; this.n0 = L.length; this.n = n; this.a = new Float32Array(n * 4); this.p = new Float32Array(n * 4);
@@ -8499,7 +8507,7 @@ P.takt = function (dt, e) {
     weg: function () { this.F.szene.remove(this.m); this.m.geometry.dispose(); this.m.material.dispose(); }
   };
 
-  // ═══ Feuerwand: tief im Wald brennt es auf ganzer Länge. Ein Band je Seite, die Stämme davor werden zu schwarzen Strichen ═══
+  // \u2550\u2550\u2550 Feuerwand: tief im Wald brennt es auf ganzer Länge. Ein Band je Seite, die Stämme davor werden zu schwarzen Strichen \u2550\u2550\u2550
   function Feuerwand(F, st, ab, hoch, kraft, ord) {
     T = window.THREE; var B = F.bahn, p = [], u = [], ix = [], n = 0, x, s, o, q; for (s = -1; s < 2; s += 2) for (x = -60, o = 0; x <= F.lang + 186; x += 7, o++) { q = s * (ab + 3 * S(x * .043 + s) + 1.6 * S(x * .13)); var a = B.ort(x, q), k = st(x) * kraft; p.push(a[0], -.6, a[1], a[0], hoch, a[1]); u.push(x * s, 0, k, x * s, 1, k); if (o) ix.push(n - 2, n - 1, n, n, n - 1, n + 1); n += 2; }
     var g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('aU', new T.Float32BufferAttribute(u, 3)); g.setIndex(ix); this.F = F; this.u = Object.assign({ tRa: { value: VS.rauschbild() }, uUhr: { value: 0 } }, F.welt.u);
@@ -8508,7 +8516,7 @@ P.takt = function (dt, e) {
   }
   Feuerwand.prototype = { schritt: function () { this.u.uUhr.value = this.F.uhr; }, weg: VS.Flammen.prototype.weg };
 
-  // ═══ Dahinter steht der Wald dicht: Streifen mit Baumschatten, die der Straße folgen. Ohne sie sähe man über die Feuerwand hinweg auf leeres Land ═══
+  // \u2550\u2550\u2550 Dahinter steht der Wald dicht: Streifen mit Baumschatten, die der Straße folgen. Ohne sie sähe man über die Feuerwand hinweg auf leeres Land \u2550\u2550\u2550
   var BAND = null; function bandBild() {
     if (BAND) return BAND; T = window.THREE; var c = document.createElement('canvas'), x, w = VS.wuerfel(909), i, j, X, q; c.width = 2048; c.height = 512; x = c.getContext('2d'); x.fillStyle = x.strokeStyle = '#fff'; x.lineCap = 'round'; function je(f) { for (q = -1; q < 2; q++) { x.save(); x.translate(q * 2048, 0); f(); x.restore(); } }
     // Fichten: dicht unten, licht oben
@@ -8517,7 +8525,7 @@ P.takt = function (dt, e) {
     for (i = 0; i < 60; i++) { X = w() * 2048; var hh = 210 + 260 * w(), nei = w.von(-14, 14), as = []; for (j = 0; j < 15; j++) { var t = .22 + .76 * w(); as.push([t, (w() < .5 ? -1 : 1) * w.von(10, 34) * (1.1 - t), w.von(-10, 14)]); } je(function () { x.lineWidth = 6.5; x.beginPath(); x.moveTo(X, 512); x.lineTo(X + nei * .5, 512 - hh * .5); x.stroke(); x.lineWidth = 3.6; x.beginPath(); x.moveTo(X + nei * .5, 512 - hh * .5); x.lineTo(X + nei, 512 - hh); x.stroke(); x.lineWidth = 1.7; as.forEach(function (a) { x.beginPath(); x.moveTo(X + nei * a[0], 512 - hh * a[0]); x.lineTo(X + nei * a[0] + a[1], 512 - hh * a[0] + a[2]); x.stroke(); }); }); }
     BAND = new T.CanvasTexture(c); BAND.wrapS = T.RepeatWrapping; BAND.anisotropy = 4; return BAND;
   }
-  // L: [[Abstand zur Straße, Höhe, Versatz im Bild, Reihenfolge], …]
+  // L: [[Abstand zur Straße, Höhe, Versatz im Bild, Reihenfolge], \u2026]
   function Baumband(F, L) {
     T = window.THREE; var B = F.bahn, S0 = this; this.F = F; this.u = Object.assign({ tBa: { value: bandBild() } }, F.welt.u); this.mat = new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, uniforms: this.u, vertexShader: 'attribute vec2 aU; varying vec2 vU; varying vec3 vP; void main(){ vU = aU; vP = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }',
       fragmentShader: VS.DUNST_KOPF + 'uniform sampler2D tBa; varying vec2 vU; varying vec3 vP; void main(){ float a = texture2D(tBa, vU).a; if (a < .03) discard; vec4 n = vwDunstW(vP); float y = vU.y; vec3 f = vec3(.0075, .0062, .0058) + vec3(.11, .026, .005) * pow(max(0., 1. - y), 5.); float di = smoothstep(.55, .97, n.a); gl_FragColor = vec4(mix(f, n.rgb * mix(.55 + .30 * y, 1., di), mix(n.a * .82, n.a, di)), a); }' });
@@ -8526,7 +8534,7 @@ P.takt = function (dt, e) {
   }
   Baumband.prototype.weg = function () { var F = this.F; this.m.forEach(function (m) { F.szene.remove(m); m.geometry.dispose(); }); this.mat.dispose(); };
 
-  // ═══ Funken steigen, Asche fällt: Kasten rund um die Kamera, rechnet die Grafikkarte ═══
+  // \u2550\u2550\u2550 Funken steigen, Asche fällt: Kasten rund um die Kamera, rechnet die Grafikkarte \u2550\u2550\u2550
   function Funken(F) {
     T = window.THREE; var einf = F.opt.einfach, n = einf ? 210 : 640, m = einf ? 110 : 330, S0 = this; this.F = F; this.u = Object.assign({ uUhr: { value: 0 }, uPx: { value: 800 }, uVor: { value: new T.Vector3() }, uSt: { value: 1 } }, F.welt.u);
     function punkte(z) { var g = new T.BufferGeometry(), e = new Float32Array(z * 3), i; for (i = 0; i < z; i++) e[i * 3] = i + 1; g.setAttribute('position', new T.BufferAttribute(e, 3)); return g; }
@@ -8544,9 +8552,9 @@ P.takt = function (dt, e) {
     weg: function () { var F = this.F; [this.m1, this.m2].forEach(function (m) { F.szene.remove(m); m.geometry.dispose(); m.material.dispose(); }); }
   };
 
-  // ═══ Verkohlte Stämme ═══
+  // \u2550\u2550\u2550 Verkohlte Stämme \u2550\u2550\u2550
   function Netz() { this.p = []; this.n = []; this.g = []; this.ix = []; }
-  // Rohr aus Ringen [x, y, z, Radius, Glut 0…1] mit k Seiten
+  // Rohr aus Ringen [x, y, z, Radius, Glut 0\u20261] mit k Seiten
   Netz.prototype.rohr = function (L, k) {
     var s0 = this.p.length / 3, i, j, a, b, dx, dy, dz, l, ux, uy, uz, vx, vy, vz; for (i = 0; i < L.length; i++) {
       a = L[Math.max(0, i - 1)]; b = L[Math.min(L.length - 1, i + 1)]; dx = b[0] - a[0]; dy = b[1] - a[1]; dz = b[2] - a[2]; l = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1; dx /= l; dy /= l; dz /= l; if (Math.abs(dy) > .9) { ux = 0; uy = dz; uz = -dy; } else { ux = -dz; uy = 0; uz = dx; } l = Math.sqrt(ux * ux + uy * uy + uz * uz) || 1; ux /= l; uy /= l; uz /= l; vx = dy * uz - dz * uy; vy = dz * ux - dx * uz; vz = dx * uy - dy * ux;
@@ -8576,8 +8584,8 @@ P.takt = function (dt, e) {
     }; m.customProgramCacheKey = function () { return 'kohle1'; }; return m;
   }
 
-  // ═══ Fallende Bäume: kippen quer über die Straße und zerbrechen vor dem Pflug ═══
-  function Fall(F, A, o) {                                                  // o: { x, s (−1 von links, 1 von rechts), q Fuß, h Länge, bruch, wann(F) }
+  // \u2550\u2550\u2550 Fallende Bäume: kippen quer über die Straße und zerbrechen vor dem Pflug \u2550\u2550\u2550
+  function Fall(F, A, o) {                                                  // o: { x, s (\u22121 von links, 1 von rechts), q Fuß, h Länge, bruch, wann(F) }
     var w = A.w, B = F.bahn, einf = F.opt.einfach, saat = 100 + A.faelle.length * 7, p = B.ort(o.x, o.q); this.F = F; this.A = A; this.o = o; this.x = o.x; this.zu = 0; this.t = 0; this.phi = o.schief || .05; this.r = o.r || .34; var S0 = this, k = einf ? 6 : 9, bau = function (von, bis) { return stamm(VS.wuerfel(saat), { h: o.h, r: S0.r, seg: 7, k: k, aeste: einf ? 18 : 34, lang: 2.6, krumm: .03, von: von, bis: bis }); };
     var W = B.w(o.x), rx = S(W), rz = C(W); this.f = new T.Vector3(-o.s * rx, 0, -o.s * rz); this.achse = new T.Vector3(0, 1, 0).cross(this.f).normalize(); this.px = p[0]; this.pz = p[1]; this.fuss = new T.Vector3(p[0], 0, p[1]);
     this.teile = [[0, o.bruch], [o.bruch, o.h]].map(function (e) { var m = new T.Mesh(bau(e[0], e[1]), A.stoff); m.castShadow = !einf; m.frustumCulled = false; F.szene.add(m); return { m: m, mitte: (e[0] + e[1]) / 2, von: e[0], bis: e[1], x: 0, z: 0, w: 0, vx: 0, vz: 0, om: 0 }; }); this.fl = []; for (var y = 1.2; y < o.h - 1; y += einf ? 3.2 : 2.1) this.fl.push([y + w.von(-.5, .5), w.von(1.5, 2.6)]); this.fi = A.frei; A.frei += this.fl.length; this.qa = new T.Quaternion(); this.qb = new T.Quaternion(); this.v = new T.Vector3(); this.stellen();
@@ -8611,7 +8619,7 @@ P.takt = function (dt, e) {
     weg: function () { var F = this.F; this.teile.forEach(function (e) { F.szene.remove(e.m); e.m.geometry.dispose(); }); }
   };
 
-  // ═══ Donner zwei: ein zweiter Wagen mit eigenen Werten. Alles, was der erste kann, rechnet derselbe Baustein, nur mit getauschten Feldern ═══
+  // \u2550\u2550\u2550 Donner zwei: ein zweiter Wagen mit eigenen Werten. Alles, was der erste kann, rechnet derselbe Baustein, nur mit getauschten Feldern \u2550\u2550\u2550
   var FELDER = ['m', 'wagen', 'vorn', 'front', 'wipp', 'halten', 'halteN', 'belegt', 'lang', 'tempoZ', 'gepfl', 'dreck', 'kaminT', 'lupen', 'sicht', 'randQ', 'randLi', 'land', 'beiAnkunft', 'beiHalt', 'beiKrallen', 'beiAb', 'beiNot', 'beiRammen', 'beiTreffer', 'beiSchaden', 'dichtT'];
   function tausch(F, D) { for (var i = 0, n, t; i < FELDER.length; i++) { n = FELDER[i]; t = F[n]; F[n] = D[n]; D[n] = t; } }
   function Zwei(F, a) {
@@ -8643,7 +8651,7 @@ P.takt = function (dt, e) {
     weg: function () { this.wagen.weg(); }
   };
 
-  // ── Wer hinter Donner zwei steht, kommt zu uns; wer links vor ihm steht, zu ihm ──
+  // \u2500\u2500 Wer hinter Donner zwei steht, kommt zu uns; wer links vor ihm steht, zu ihm \u2500\u2500
   function wegweiser(F) {
     var k = F.kern, r0 = k.richtung; k.richtung = function (pl, x, z, aus) { var D = F.zwei, M; if (!pl && D && (M = D.m) && M.phase !== 'steht') { var dx = x - M.X, dz = z - M.Z, la = dx * M.c - dz * M.s, q = dx * M.s + dz * M.c; if (la > -3.5 && q < 1.0) { var gx = M.X - M.c * 1.6 - x, gz = M.Z + M.s * 1.6 - z, l = H2(gx, gz) || .01, vo = l / 14.5; aus[2] = l; gx += M.vx * vo; gz += M.vz * vo; l = H2(gx, gz) || 1; aus[0] = gx / l; aus[1] = gz / l; return aus; } } return r0.call(this, pl, x, z, aus); };
     // Gliederpuppen stoßen auch an seinen Wagen, und wer dranhängt, bleibt dran
@@ -8657,7 +8665,7 @@ P.takt = function (dt, e) {
   // Seine Lichter kommen nach unseren, denn die räumen die Kegel vorher leer
   var licht0 = P.wagenLicht; P.wagenLicht = function (karte) { licht0.apply(this, arguments); var D = this.zwei, H = this.BW && this.BW.hof; if (!D || this.constructor !== VS.Fahrt) return; if (H) H.leer(); D.licht(karte, this.uhr); if (H) H.fertig(); };
 
-  // ═══ Das Gelände ═══
+  // \u2550\u2550\u2550 Das Gelände \u2550\u2550\u2550
   // Wie stark brennt es wo? Je Streckenteil ein Wert, dazwischen weich
   var FEUER = { b_start: .12, b_staffel: .50, b_links: .62, b_baum: .80, b_brennend: 1.0, b_rauch: .30, b_quer: .85, b_meer: 1.25, b_ende: .10 };
   function staerken(a) { var L = [], x = 0; a.teile.forEach(function (n) { var l = TE[n][0], f = FEUER[n] === undefined ? .5 : FEUER[n]; L.push([x + l * .3, f], [x + l * .8, f]); x += l; }); return function (X) { if (X <= L[0][0]) return L[0][1]; for (var i = 1; i < L.length; i++) if (X < L[i][0]) return MI(L[i - 1][1], L[i][1], WE(L[i - 1][0], L[i][0], X)); return L[L.length - 1][1]; }; }
@@ -8723,7 +8731,7 @@ P.takt = function (dt, e) {
     m = new T.Mesh(g, new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, fog: false, blending: T.AdditiveBlending, side: T.BackSide })); m.renderOrder = -4.5; m.frustumCulled = false; m.position.set(this.m.X, 0, this.m.Z); this.szene.add(m); this.BW.glut = { m: m, weg: function () { F.szene.remove(m); m.geometry.dispose(); m.material.dispose(); } };
   };
 
-  // ═══ Streckenteile ═══
+  // \u2550\u2550\u2550 Streckenteile \u2550\u2550\u2550
   function einer(H) { return [[H.KD.buerger, .9], [H.KD.patient, .1]]; }
   // Läufer aus dem linken Wald: Sie wollen zu Donner zwei
   function vonLinks(H, x, l, n) { for (var i = 0; i < n; i++) H.schar(x + l * (i + H.w.von(.2, .8)) / n, -H.w.von(11.5, 17), .8, 1, einer(H), { verh: V.steht, tempo: 1.2 }, H.w.von(56, 70), 1); }
@@ -8744,7 +8752,7 @@ P.takt = function (dt, e) {
     b_meer: [184, function (H, x) { H.sag(x - 14, 'Trueno Dos', 'Trueno Dos. Ahí delante la calle está llena.'); H.sag(x + 2, 'Conductor', 'Llena está bien.'); VS.hordeMasse(H, x + 20, 140, 520, 7.6, .5, { rennt: .16 }); vonLinks(H, x + 56, 60, 16); anzuenden(H, x + 30, 30, 90, 12); anzuenden(H, x + 70, 30, 90, 10); steher(H, x + 20, 120, 10); }],
     b_ende: [92, function (H, x) { H.schar(x + 14, 1.6, 3, 4, einer(H), {}); H.auto('krankenwagen', x + 104, -8, .7, { f: 0xc9c7bd, an: 5 }); H.auto('krankenwagen', x + 118, 7.5, 2.3, { f: 0xc9c7bd, an: 4 }); [[126, -15, 1.5], [132, 4, 1.9], [124, 17, 1.4]].forEach(function (b) { H.brand(x + b[0], b[1], .3, b[2]); }); wrack(H, x + 60, 7.2, .8); }]
   });
-  // ═══ Im Spiel: Balken für Donner zwei, Ansagen, Ankunft ═══
+  // \u2550\u2550\u2550 Im Spiel: Balken für Donner zwei, Ansagen, Ankunft \u2550\u2550\u2550
   var SP = VS.Spiel && VS.Spiel.prototype, ZW = 'Trueno Dos', CSS = '.vs-fahr .balken .zw{margin-top:7px}.vs-fahr .balken .b.zw{margin-top:4px}.vs-fahr .zw b{font-weight:inherit}.vs-fahr .zw.not{color:#ff9a86}.vs-fahr.zwei .vs-spruch{top:calc(104px + env(safe-area-inset-top))}.vs-fahr .lenk.ruf{animation:vsruf .9s ease-in-out infinite}@keyframes vsruf{50%{background:rgba(195,39,27,.62);box-shadow:inset 0 0 0 1.5px rgba(255,170,150,.75)}}' +
     '.hoch .vs-fahr .zw b{display:none}.hoch .vs-fahr.zwei .vs-spruch{top:calc(166px + env(safe-area-inset-top))}.hoch .vs-fahr.zwei .ol{gap:47px}.hoch .vs-fahr.zwei .melde{top:calc(104px + env(safe-area-inset-top))}.flach .vs-fahr.zwei .vs-spruch{top:auto}.flach .vs-fahr .balken .zw{margin-top:4px}.flach .vs-fahr .balken .b.zw{margin-top:2px}';
   function stil() { if (document.getElementById('vs-stil-zwei')) return; var e = document.createElement('style'); e.id = 'vs-stil-zwei'; e.textContent = CSS; document.head.appendChild(e); }
@@ -8778,18 +8786,18 @@ P.takt = function (dt, e) {
   VS.STRECKEN.brandwald = ['b_start', 'b_staffel', 'b_links', 'b_baum', 'b_brennend', 'b_rauch', 'b_quer', 'b_meer', 'b_ende'];
 })();
 ;
-/* Vollserie – Stellplätze. Wo der Werfer steht, wenn er feuert: Waldlichtung, Winterwald, Wüste, Geisterstadt, Autobahn, Feld.
-   VS.PLATZ.name = { name, licht() → Stimmung (vs-licht.js), eigen: immer sein eigenes Licht, belag: [r, g, b, Menge] liegt auf allem, was nach oben zeigt,
+/* Vollserie \u2013 Stellplätze. Wo der Werfer steht, wenn er feuert: Waldlichtung, Winterwald, Wüste, Geisterstadt, Autobahn, Feld.
+   VS.PLATZ.name = { name, licht() \u2192 Stimmung (vs-licht.js), eigen: immer sein eigenes Licht, belag: [r, g, b, Menge] liegt auf allem, was nach oben zeigt,
      bodenBelag: 1 Schnee, 2 Sand, hoehe(x, z) Gelände, weit: so weit darf die Kamera weg, wind, staub: Farbe des Drecks beim Schuss,
-     boden(H) → Angaben für VS.Gelaende, bauen(H), schritt(St, dt), malen(St, Karte, Uhr), ton(T), weg(St), laden(spar) → Versprechen }
-   H: { F, w Zufall, einf Handy, baum(Art, x, z, Größe, Drehung), hin(Bauteil, x, z, Drehung, {…}), dazu(Netz), spuren(n) } */
+     boden(H) \u2192 Angaben für VS.Gelaende, bauen(H), schritt(St, dt), malen(St, Karte, Uhr), ton(T), weg(St), laden(spar) \u2192 Versprechen }
+   H: { F, w Zufall, einf Handy, baum(Art, x, z, Größe, Drehung), hin(Bauteil, x, z, Drehung, {\u2026}), dazu(Netz), spuren(n) } */
 (function () {
   'use strict';
   var VS = window.VS, T, S = Math.sin, C = Math.cos, PI = Math.PI, H2 = Math.hypot, KL = VS.klemm, WE = VS.weich, P = VS.Stellung.prototype, PL = VS.PLATZ = {};
   function spurZ(x) { return S(x * .09) * 1.1; }
   function spurAb(x, z) { var q = spurZ(x); return Math.min(Math.abs(z - 1.2 - q), Math.abs(z + 1.2 - q)); }
 
-  // ═══ Umgebung wechseln ═══
+  // \u2550\u2550\u2550 Umgebung wechseln \u2550\u2550\u2550
   P.platzBauen = function (name) {
     T = window.THREE; if (!PL[name] || PL[name].da && !PL[name].da()) name = 'wald'; var S0 = this, Q = PL[name], einf = !!this.opt.einfach, L = [], X = this.wirkung, H, b = Q.belag || [0, 0, 0, 0], i, x;
     this.platzWeg(); this.platz = Q; this.platzN = name; this.platzL = []; this.platzQ = [];
@@ -8814,7 +8822,7 @@ P.takt = function (dt, e) {
   // Platz und Tageszeit setzen. Ohne st gilt das Licht des Platzes
   P.platzSetzen = function (name, st) { var Q, neu = false; if (!PL[name] || PL[name].da && !PL[name].da()) name = 'wald'; Q = PL[name]; if (this.platzN !== name) { this.platzBauen(name); neu = true; } if (!st || Q.eigen) st = Q.licht ? Q.licht(!!this.opt.einfach) : undefined; return this.umstimmen(st) || neu; };
 
-  // ═══ Flocken, Asche, Flugsand: Punkte, die im Kasten vor der Kamera treiben ═══
+  // \u2550\u2550\u2550 Flocken, Asche, Flugsand: Punkte, die im Kasten vor der Kamera treiben \u2550\u2550\u2550
   /* o: { n, kasten: [b, h, t], fall, wind: [x, z], gr: [klein, groß], farbe, grund: Eigenhelligkeit, deck, taumel } */
   VS.Flocken = function (F, o) {
     T = window.THREE; var n = o.n, w = VS.wuerfel(71), g = new T.BufferGeometry(), a = new Float32Array(n * 3), b = new Float32Array(n), i; for (i = 0; i < n; i++) { a[i * 3] = w(); a[i * 3 + 1] = w(); a[i * 3 + 2] = w(); b[i] = w(); } g.setAttribute('position', new T.BufferAttribute(a, 3)); g.setAttribute('aW', new T.BufferAttribute(b, 1)); this.o = o;
@@ -8826,7 +8834,7 @@ P.takt = function (dt, e) {
   VS.Flocken.prototype.schritt = function (F) { var u = this.u, sp = F.strahler; u.uZeit.value = F.uhr; u.uPx.value = F.hoehe || 800; if (sp && sp.visible) u.uSp.value.set(sp.position.x, sp.position.y, sp.position.z, .55); };
   VS.Flocken.prototype.weg = function (F) { F.szene.remove(this.m); this.m.geometry.dispose(); this.m.material.dispose(); };
 
-  // ═══ Felsen: Kugel, von schrägen Ebenen beschnitten, Schichten und Risse aus dem Rauschbild ═══
+  // \u2550\u2550\u2550 Felsen: Kugel, von schrägen Ebenen beschnitten, Schichten und Risse aus dem Rauschbild \u2550\u2550\u2550
   function felsNetz(saat, fein, flach) {
     var g = new T.IcosahedronGeometry(1, fein), p = g.attributes.position, w = VS.wuerfel(saat), r = VS.rausch2(saat), E = [], i, j, v = new T.Vector3(), M = {}, n = new Float32Array(p.count * 3), k, x, y, z;
     for (i = 0; i < 11; i++) { v.set(w.von(-1, 1), w.von(-.35, 1), w.von(-1, 1)).normalize(); E.push([v.x, v.y, v.z, w.von(.52, .88)]); } E.push([0, 1, 0, flach || .7]);
@@ -8838,13 +8846,13 @@ P.takt = function (dt, e) {
     m.onBeforeCompile = function (s) { Object.assign(s.uniforms, u); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tRau; float fH;').replace('#include <map_fragment>', '#include <map_fragment>\n{ vec3 q = vwOrt; float a = texture2D(tRau, q.xy * .16 + q.z * .05).r, b = texture2D(tRau, q.zy * .16 + .4).g, c = texture2D(tRau, q.xy * .71).b, d = texture2D(tRau, q.zy * .71 + .2).a, sch = fract(q.y * .55 + a * 1.2 + q.x * .02); fH = (a + b) * .5 + (c + d) * .20 - .22 * smoothstep(.10, .0, abs(sch - .5)); diffuseColor.rgb *= (.42 + .62 * (a + b) * .5 + .42 * (c + d) * .5) * mix(1., .78, smoothstep(.42, .58, sch)); }').replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n{ vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition), a = cross(dy, normal), b = cross(normal, dx); float de = dot(dx, a); vec3 gr = sign(de) * (dFdx(fH) * a + dFdy(fH) * b); normal = normalize(abs(de) * normal - gr * .055 * smoothstep(45., 8., length(vViewPosition))); }'); };
     m.customProgramCacheKey = function () { return 'fels'; }; return F.welt.an(m);
   }
-  // L: [[x, y, z, Größe x, y, z, Drehung], …], je Sorte ein Netz
+  // L: [[x, y, z, Größe x, y, z, Drehung], \u2026], je Sorte ein Netz
   function felsen(H, L, farbe, fein, o) {
     o = o || {}; var F = H.F, st = felsStoff(F, farbe), n = 3, i, M = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), s;
     for (s = 0; s < n; s++) { var K = L.filter(function (a, j) { return j % n === s; }); if (!K.length) continue; var m = new T.InstancedMesh(felsNetz(11 + s * 7 + (o.saat || 0), fein, o.flach), st, K.length); for (i = 0; i < K.length; i++) { var a = K[i]; e.set(a[7] || 0, a[6], a[8] || 0); M.compose(new T.Vector3(a[0], a[1], a[2]), q.setFromEuler(e), new T.Vector3(a[3], a[4], a[5])); m.setMatrixAt(i, M); } m.frustumCulled = false; m.castShadow = !!o.schatten; m.receiveShadow = false; H.dazu(m); }
   }
 
-  // ═══ Waldlichtung: so, wie es angefangen hat ═══
+  // \u2550\u2550\u2550 Waldlichtung: so, wie es angefangen hat \u2550\u2550\u2550
   function kisten(H) { [[-5.2, -5.4, .2], [-5.1, -6.6, .1], [-6.6, -5.9, 1.5], [-3.6, -6.4, .6], [-5.15, -5.95, .15]].forEach(function (k, i) { var d = H.hin('kiste', k[0], k[1], k[2]); if (i === 4) d.y += .62; }); H.hin('tonne', -9.6, -3.6, 0, { f: 0x2f3a2a }); H.hin('tonne', -10.2, -2.9, 0, { f: 0x2f3a2a }); }
   function lampe(H) { H.F.lampe = H.hin('flutlicht', 5.6, 12.2, Math.atan2(-6.6, -12.2), { licht: 1, f: 0x3e4638 }); }
   function waldBoden(nass) {
@@ -8862,7 +8870,7 @@ P.takt = function (dt, e) {
     bauen: function (H) { waldRund(H); kisten(H); H.hin('sandsack', 5.6, 4.4, .4); H.hin('sandsack', 6.4, 2.2, 1.2); H.hin('sandsack', 5.4, -4.6, -.5); lampe(H); H.hin('baum0', -14, -9.5, 0, { gr: 1.05 }); H.hin('baum1', 15.5, -11, 2, { gr: 1 }); H.hin('baum2', 12.5, 13.5, 4, { gr: 1.1 }); H.spuren(24); }
   };
 
-  // ═══ Winterwald: Mondnacht, frischer Schnee, eine brennende Tonne ═══
+  // \u2550\u2550\u2550 Winterwald: Mondnacht, frischer Schnee, eine brennende Tonne \u2550\u2550\u2550
   var HS = null; function hangSchnee(x, z) { HS = HS || [VS.rausch2(41), VS.rausch2(7)]; var d = H2(x, z), vorn = x > 0 ? 1 - .82 * WE(6, 40, x) * WE(1.1, .35, Math.abs(z) / Math.max(1, x)) : 1; return WE(14, 62, d) * WE(345, 170, d) * (1.5 + 15 * Math.pow(HS[0](x * .013 + 5, z * .013), 1.4)) * vorn + WE(5, 9.5, d) * WE(.3, 2.2, spurAb(x, z)) * (.12 + (HS[1](x * .20, z * .20) - .35) * .55) * WE(60, 20, d); }
   PL.schnee = {
     name: 'Bosque invernal', eigen: 1, saat: 23, weit: 26, wind: 1.25, hoehe: hangSchnee, bodenBelag: 1, belag: [.66, .72, .80, 1], belagAb: .22, belagVoll: .70, staub: [.60, .66, .74],
@@ -8878,7 +8886,7 @@ P.takt = function (dt, e) {
     }
   };
 
-  // ═══ Wüste: Die Sonne steht tief, die Dünen werfen lange Schatten ═══
+  // \u2550\u2550\u2550 Wüste: Die Sonne steht tief, die Dünen werfen lange Schatten \u2550\u2550\u2550
   var HW = null; function duene(x, z) { HW = HW || [VS.rausch2(83), VS.rausch2(5), VS.rausch2(17)]; var q = x * .83 + z * .55, p = z * .83 - x * .55, n = HW[0](q * .017 + p * .003 + 3, p * .0065 + 2), d = H2(x, z), e = .03 + .16 * WE(30, 150, d), k = 1 - (Math.sqrt((2 * n - 1) * (2 * n - 1) + e * e) - e); return WE(15, 58, d) * WE(345, 200, d) * (Math.pow(k, 2.4) * 15 + HW[1](x * .021, z * .021) * 3.2 - .6) + WE(5, 11, d) * (HW[2](x * .11, z * .11) - .42) * .75 * WE(70, 30, d); }
   PL.wueste = {
     name: 'Desierto', eigen: 1, saat: 37, weit: 60, wind: 1.5, hoehe: duene, bodenBelag: 2, belag: [.40, .27, .155, .80], belagAb: .45, belagVoll: .95, staub: [.52, .36, .22], sonnenSchatten: 17,
@@ -8896,7 +8904,7 @@ P.takt = function (dt, e) {
     }
   };
 
-  // ═══ Leuchten: Warnblinker, Flugwarnlichter, Rücklichter. L: [[x, y, z, r, g, b, Größe in m, Takt je Sekunde (0 = Dauer), Versatz], …] ═══
+  // \u2550\u2550\u2550 Leuchten: Warnblinker, Flugwarnlichter, Rücklichter. L: [[x, y, z, r, g, b, Größe in m, Takt je Sekunde (0 = Dauer), Versatz], \u2026] \u2550\u2550\u2550
   VS.Leuchten = function (F, L) {
     T = window.THREE; var g = new T.BufferGeometry(), n = L.length, a = new Float32Array(n * 3), b = new Float32Array(n * 3), c = new Float32Array(n * 3), i; this.L = L; this.F = F; for (i = 0; i < n; i++) { a.set(L[i].slice(0, 3), i * 3); b.set(L[i].slice(3, 6), i * 3); c.set(L[i].slice(6, 9), i * 3); } g.setAttribute('position', new T.BufferAttribute(a, 3)); g.setAttribute('aF', new T.BufferAttribute(b, 3)); g.setAttribute('aB', new T.BufferAttribute(c, 3)); this.u = Object.assign({ uPx: { value: 800 } }, F.welt.u);
     this.m = new T.Points(g, new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: this.u,
@@ -8908,7 +8916,7 @@ P.takt = function (dt, e) {
   function steht(F) { var X = Object.create(F); X.m = { X: 0, Z: 0, c: 1, s: 0, vx: 0, vz: 0 }; X.lupen = { jetzt: 0 }; return X; }
   function regen(F, stark) { var R = new VS.Regen(steht(F), stark), v = new T.Vector3(); R.schritt = function (St) { var u = this.u, z = St.strahler.position; St.kam.getWorldDirection(v); u.uZeit.value = St.uhr; u.uPx.value = St.hoehe || 800; u.uVor.value.set(v.x * 13, 1.5, v.z * 13); u.uL.value.set(z.x, z.y, z.z, 1); u.uR.value.copy(St.strahler.target.position).sub(z).normalize(); }; return R; }
 
-  // ═══ Geisterstadt: mitten auf dem Platz, hinter ihm das Rad ═══
+  // \u2550\u2550\u2550 Geisterstadt: mitten auf dem Platz, hinter ihm das Rad \u2550\u2550\u2550
   PL.stadt = {
     name: 'Ciudad fantasma', saat: 77, weit: 46, blick: { weit: { a: -1.36, b: .13, r: 40, y: 6 } }, wind: 1.1, staub: [.20, .195, .18], da: function () { return !!VS.SB.k; }, laden: function (spar) { return VS.SB.k ? null : VS.stadtLaden(spar ? 2 : 1); }, licht: function () { return VS.GRAU; },
     boden: function () { var r1 = VS.rausch2(5), r2 = VS.rausch2(23); return { x0: -66, z0: -58, b: 132, t: 100, nass: .34, strassen: [[0, 18.5, 0, 4, 1]], mischen: function (x, z) { var asp = 1 - WE(3.9, 5.0, Math.abs(z - 18.5) + (r2(x * .4, z * .4) - .5) * 1.4), n = r1(x * .10, z * .10), q = r2(x * .15 + 3, z * .15), gr = KL(.50 + (n - .5) * 2.4, 0, 1) * (1 - asp), la = KL(.55 + (q - .5) * 2.6, 0, 1) * (1 - asp) * (1 - gr * .8); return [gr, 0, asp, la]; }, pfuetze: function (x, z) { return KL(.16 + (r1(x * .16 + 7, z * .16) - .5) * 1.3, 0, 1); } }; },
@@ -8925,7 +8933,7 @@ P.takt = function (dt, e) {
     malen: function (St) { St.stadt.sicht(St.kam, St.sonneR); }
   };
 
-  // ═══ Autobahn: Vollsperrung im Regen. Hinter ihm der Stau, vor ihm ist frei ═══
+  // \u2550\u2550\u2550 Autobahn: Vollsperrung im Regen. Hinter ihm der Stau, vor ihm ist frei \u2550\u2550\u2550
   var LACK = [0x2a2d31, 0x55595c, 0x6a1712, 0x1c2c44, 0x7d7c76, 0x35322c, 0x173022, 0x8a8880, 0x3a3f45, 0x22262c], AQ = 1.85;
   PL.autobahn = {
     name: 'Autopista', eigen: true, saat: 57, weit: 40, regen: .24, wind: 1.0, staub: [.21, .22, .235], brocken: [.12, .13, .14],
@@ -8959,7 +8967,7 @@ P.takt = function (dt, e) {
     weg: function (St) { var A = this.A, W = this.bl; if (A) [A.mS, A.mB, A.mE, A.mL, A.mT, A.tB, A.tS].forEach(function (m) { if (m) m.dispose(); }); this.A = null; if (W && W.s && W.st === St.stimmung) { St.sonne.intensity = W.s[0]; St.fuell.intensity = W.s[1]; St.szene.environmentIntensity = W.s[2]; } }
   };
 
-  // ═══ Feld bei Sonnenaufgang: Nebel in den Senken, Windräder ═══
+  // \u2550\u2550\u2550 Feld bei Sonnenaufgang: Nebel in den Senken, Windräder \u2550\u2550\u2550
   var HA = null; function huegel(x, z) { HA = HA || [VS.rausch2(29), VS.rausch2(61)]; var d = H2(x, z); return WE(16, 80, d) * ((HA[0](x * .0085 + 4, z * .0085) - .40) * 26 + (HA[1](x * .03, z * .03) - .5) * 1.6) * WE(349, 240, d); }
   PL.acker = {
     name: 'Campo al alba', saat: 91, weit: 60, wind: .8, hoehe: huegel, staub: [.30, .235, .165], sonnenSchatten: 17,
@@ -8992,7 +9000,7 @@ P.takt = function (dt, e) {
   VS.Spiel.prototype.platzHer = function (A) { var S = this.S, n = this.platzFuer(A), alt = S.platzN; S.platzSetzen(n, this.st.einst.platzImmer ? undefined : VS.startVon ? VS.startVon(A) : VS[(VS.ORTE[A.ort] || {}).start]); if (S.platzN !== alt) this.warmS = 0; return S.platzN !== alt; };
 })();
 ;
-/* Vollserie – Zuschauen. Freie Kamera (Finger, Maus, Tasten) und der Menüpunkt „Ganze Serie“:
+/* Vollserie \u2013 Zuschauen. Freie Kamera (Finger, Maus, Tasten) und der Menüpunkt \u201eGanze Serie\u201c:
    Platz aussuchen, Winkel einstellen, Feuer, zuschauen. Es feuert nichts von selbst, und die Kamera bleibt stehen, wo man sie hinstellt.
    Die Kamera selbst steckt in vs-start.js (blickAuf, drehen, naeher, schieben, blickAb), die Plätze in vs-platz.js. */
 (function () {
@@ -9019,7 +9027,7 @@ P.takt = function (dt, e) {
 `;
   function stil() { if (document.getElementById('vs-stil-blick')) return; var e = document.createElement('style'); e.id = 'vs-stil-blick'; e.textContent = CSS; document.head.appendChild(e); }
 
-  // ═══ Finger, Maus und Tasten ═══
+  // \u2550\u2550\u2550 Finger, Maus und Tasten \u2550\u2550\u2550
   P.blickEingaben = function (w) {
     var S0 = this, fing = {}, alt = null, tz = 0, weit = 0;
     function lage() { var k = Object.keys(fing), a = fing[k[0]], b = fing[k[1]]; if (!a) return null; return b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: H2(a.x - b.x, a.y - b.y), n: 2 } : { x: a.x, y: a.y, d: 0, n: 1, f: a }; }
@@ -9044,7 +9052,7 @@ P.takt = function (dt, e) {
     this.hoere(window, 'keydown', function (e) { if (S0.zust !== 'serie' || S0.pausiert || S0.weg_ || e.ctrlKey || e.metaKey) return; var S = S0.S, c = e.code, da = 1; if (c === 'ArrowLeft') S.drehen(-.09, 0); else if (c === 'ArrowRight') S.drehen(.09, 0); else if (c === 'ArrowUp') S.drehen(0, .05); else if (c === 'ArrowDown') S.drehen(0, -.05); else if (c === 'NumpadAdd' || c === 'BracketRight' || c === 'PageUp') S.naeher(.93); else if (c === 'NumpadSubtract' || c === 'Slash' || c === 'PageDown') S.naeher(1.07); else if (c === 'Escape') { S0.blickRaus(); } else da = 0; if (da) { e.preventDefault(); if (S0.zust === 'serie') S0.blickMerken(); } });
   };
 
-  // ═══ Blickwinkel zum Antippen ═══ a Richtung, b Neigung, r Abstand, Zielpunkt x y z; h: fürs Hochformat
+  // \u2550\u2550\u2550 Blickwinkel zum Antippen \u2550\u2550\u2550 a Richtung, b Neigung, r Abstand, Zielpunkt x y z; h: fürs Hochformat
   var BLICK = VS.BLICK = [
     { n: 'schraeg', t: 'Tres cuartos', q: { a: -.62, b: .13, r: 14.5, x: 0, y: 2.6, z: 0 } },
     { n: 'seite', t: 'De lado', q: { a: -1.53, b: .07, r: 15.5, x: .6, y: 3.2, z: 0 }, h: { r: 19 } },
@@ -9059,7 +9067,7 @@ P.takt = function (dt, e) {
   // Der letzte Winkel bleibt gemerkt, auch nach dem Schließen
   P.blickMerken = function () { var S0 = this; clearTimeout(this.blickT); this.blickT = setTimeout(function () { var s = S0.S.fs, q = {}; if (S0.zust !== 'serie') return; for (var k in s) q[k] = Math.round(s[k] * 1000) / 1000; S0.st.blick = q; S0.sichern(); }, 300); };
 
-  // ═══ Ganze Serie ═══
+  // \u2550\u2550\u2550 Ganze Serie \u2550\u2550\u2550
   P.serie = function () {
     var S0 = this, a = this.a, S = this.S, T = this.ton, st = this.st, bl = st.blick; stil();
     this.zust = 'serie'; this.haupt = null; this.ablauf = null; this.kinoAn(false); this.auf('S'); T.wecken(); T.musik(null); this.werkBild(); S.scheinwerfer = false; S.werfer.aussehen({ licht: .35 });
@@ -9073,7 +9081,7 @@ P.takt = function (dt, e) {
   P.blickSagt = function (t, wie) { var e; if (this.sagE) this.sagE.remove(); if (!this.a.seite || this.zust !== 'serie') return; e = this.sagE = this.a.el('div', 'sagt', t, this.a.seite); this.a.spaeter(wie || 3, function () { e.classList.add('fort'); }); };
   P.blickRaus = function () { if (this.zust !== 'serie') return; this.S.zeit = 1; this.ton.schleife('kurbel', 0); this.sx = null; this.fach = null; this.blickKnopf = null; this.titel(); };
 
-  // ── Leiste unten: Platz, Kamera, FEUER, Rohre, Zeitlupe ──
+  // \u2500\u2500 Leiste unten: Platz, Kamera, FEUER, Rohre, Zeitlupe \u2500\u2500
   P.blickLeiste = function (h) {
     var S0 = this, a = this.a, S = this.S, L = a.el('div', 'leiste', '', h), K = {}; this.fach = null; this.leiste = L;
     function kn(n, sym, t, f) { var b = K[n] = a.knopf('stk ' + n, sym, t, function () { f(b); }, L); return b; }
@@ -9091,7 +9099,7 @@ P.takt = function (dt, e) {
     if (n === 'blick') {
       BLICK.forEach(function (B) { var b = a.knopf('klein', null, B.t, function () { S0.blickKnopf(); b.classList.add('an'); S.blickAuf(winkel(S0, B)); S0.blickMerken(); }, e); });
       k = a.knopf('klein', 'nochmal', 'Vuelta', function () { var an = !S.rund; S0.blickKnopf(); S.rund = an ? .16 : 0; k.classList.toggle('an', an); }, e); if (S.rund) k.classList.add('an');
-      var m = a.knopf('klein', 'passt', 'Guardar ángulo', function () { var s = S.fs, q = {}; for (var i in s) q[i] = s[i]; S0.st.blickM = q; S0.sichern(); mein.disabled = false; S0.blickSagt('Guardado. “Mi ángulo” te trae de vuelta aquí.', 2.6); }, e), mein = a.knopf('klein', 'auge', 'Mi ángulo', function () { S0.blickKnopf(); mein.classList.add('an'); S.blickAuf(S0.st.blickM); S0.blickMerken(); }, e); mein.disabled = !S0.st.blickM; m.classList.add('merk');
+      var m = a.knopf('klein', 'passt', 'Guardar ángulo', function () { var s = S.fs, q = {}; for (var i in s) q[i] = s[i]; S0.st.blickM = q; S0.sichern(); mein.disabled = false; S0.blickSagt('Guardado. \u201cMi ángulo\u201d te trae de vuelta aquí.', 2.6); }, e), mein = a.knopf('klein', 'auge', 'Mi ángulo', function () { S0.blickKnopf(); mein.classList.add('an'); S.blickAuf(S0.st.blickM); S0.blickMerken(); }, e); mein.disabled = !S0.st.blickM; m.classList.add('merk');
     }
     if (n === 'rohre') {
       var wahl = function (t, L, was, f) { var z = a.el('div', 'zeile', '<b>' + t + '</b>', e), g = a.el('div', 'chips', '', z); L.forEach(function (q) { var b = a.knopf('klein' + (S0.sx[was] === q[0] ? ' an' : ''), null, q[1], function () { S0.sx[was] = q[0]; [].forEach.call(g.children, function (x) { x.classList.toggle('an', x === b); }); if (f) f(q[0]); }, g); }); };
@@ -9102,10 +9110,10 @@ P.takt = function (dt, e) {
   P.platzWechsel = function (p) {
     var S0 = this, S = this.S, Q = VS.PLATZ[p], v = Q.laden ? Q.laden(!!this.sparsam) : null; if (this.wechselt) return; this.wechselt = 1; this.st.platz = p; this.sichern();
     function um() { if (S0.zust === 'serie') { S.platzSetzen(p); S.blickHalten(); } S0.wechselt = 0; }
-    if (v) { this.blickSagt('Montando el lugar …', 20); v.then(function () { if (S0.sagE) S0.sagE.remove(); S0.schwarz(um); }, function () { S0.wechselt = 0; S0.blickSagt('No funcionó. Toca otra vez.', 4); }); } else this.schwarz(um);
+    if (v) { this.blickSagt('Montando el lugar \u2026', 20); v.then(function () { if (S0.sagE) S0.sagE.remove(); S0.schwarz(um); }, function () { S0.wechselt = 0; S0.blickSagt('No funcionó. Toca otra vez.', 4); }); } else this.schwarz(um);
   };
 
-  // ── Feuern: so viele Raketen wie eingestellt, zwei je Sekunde ──
+  // \u2500\u2500 Feuern: so viele Raketen wie eingestellt, zwei je Sekunde \u2500\u2500
   P.serieHeb = function (v) { var S = this.S; if (Math.abs(S.zielHeb - v) < .1) return; S.zielHeb = v; this.sx.kurbelt = 1; this.ton.schleife('kurbel', .7, 1, { bus: 'nah' }); };
   P.serieFeuer = function () { var x = this.sx, h = this.a.seite, G = this.S.werfer.geladen, n = 0, i; if (!x || this.wechselt) return; if (x.feuert) { x.halt = 1; return; } this.blickFach(null); for (i = 0; i < 36; i++) if (G[i]) n++; if (n < Math.min(x.zahl, 36)) this.serieLaden(); x.feuert = 1; x.halt = 0; x.n = 0; x.t = 0; h.classList.add('feuert'); h.classList.remove('blank'); this.serieZahl(); this.ton.nah('abzug', 1); };
   P.serieLaden = function () { this.S.sofort(new Array(36).fill('splitter')); this.sx.k = 0; this.ton.nah('relais', .8); };
@@ -9123,12 +9131,12 @@ P.takt = function (dt, e) {
   };
 })();
 ;
-/* Vollserie – mehrere Werfer: Donner zwei bis vier stehen neben Donner eins und feuern mit.
-   Ein Auftrag bestellt sie mit  werfer: 2…4  (zusammen mit Donner eins). Freiwillig dazu:
-     werferZiel: [[x, z], …]     wohin die Zusatzwerfer am Anfang zielen (sonst suchen sie selbst)
-     werferMuni: ['brand', …]    Voreinstellung der Munition je Zusatzwerfer
+/* Vollserie \u2013 mehrere Werfer: Donner zwei bis vier stehen neben Donner eins und feuern mit.
+   Ein Auftrag bestellt sie mit  werfer: 2\u20264  (zusammen mit Donner eins). Freiwillig dazu:
+     werferZiel: [[x, z], \u2026]     wohin die Zusatzwerfer am Anfang zielen (sonst suchen sie selbst)
+     werferMuni: ['brand', \u2026]    Voreinstellung der Munition je Zusatzwerfer
    Kinderleicht: Ein Druck auf FEUER schickt alle. Die anderen suchen sich selbst den dicksten Haufen, den noch keiner nimmt.
-   Wer mag, holt sie: Knopf „hierher“ am Rand oder die Tasten 2, 3, 4.
+   Wer mag, holt sie: Knopf \u201ehierher\u201c am Rand oder die Tasten 2, 3, 4.
    Diese Datei ergänzt den fertigen Ablauf (vs-spiel, vs-start, vs-feld) nur von außen. Ohne werfer im Auftrag passiert hier nichts. */
 (function () {
   'use strict';
@@ -9138,7 +9146,7 @@ P.takt = function (dt, e) {
   // Hilfe nach einem Fehlversuch: Donner zwei schießt beim nächsten Mal mit. st.fz.pf zählt die Fehlversuche je Auftrag, geschafft löscht sie. Vor l3 fährt Donner zwei noch nicht mit
   VS.hilfeFuer = function (S0, A) { var f = S0.st && S0.st.fz; return !!(f && A && (A.werfer || 1) < 2 && f.pf && f.pf[A.id] && f.ab && f.ab.l3 && (A.folge || ['feuer']).indexOf('feuer') >= 0); };
 
-  // ═══ Wer da steht: jeder Werfer mit eigener Geschichte im Blech. Platz: [x, z, leicht verdreht] ═══
+  // \u2550\u2550\u2550 Wer da steht: jeder Werfer mit eigener Geschichte im Blech. Platz: [x, z, leicht verdreht] \u2550\u2550\u2550
   var WAGEN = {
     2: { lack: ['Dos', '#565d44', '#3a3426', '#1b1d17', '#474d38', 'tarn', 'matt'], aus: { dreck: .74, alt: .62, blut: .16, nass: .55 }, an: { front: 'buegel', licht: 'rundum', kisten: 'kisten' } },
     3: { lack: ['Tres', '#59605a', '#454b47', '#262a28', '#3f4441', 'tarn', 'matt'], aus: { dreck: .55, alt: 1, blut: .10, nass: .60 }, an: { rand: 'draht', schutz: 'platten' } },
@@ -9167,7 +9175,7 @@ P.takt = function (dt, e) {
 
   VS.werferLeicht = abspecken;
 
-  // ═══ Startplatz: die anderen Werfer hinstellen oder wegräumen. n = wie viele zusammen mit Donner eins ═══
+  // \u2550\u2550\u2550 Startplatz: die anderen Werfer hinstellen oder wegräumen. n = wie viele zusammen mit Donner eins \u2550\u2550\u2550
   SP.reihe = function (n) {
     T = window.THREE; n = n || 1; var S0 = this, alt = this.bat, i; if ((alt ? alt.length + 1 : 1) === n) return; if (alt) alt.forEach(function (m) { m.W.weg(); }); this.bat = null;
     if (n < 2) { this.lampeFuer(1); this.reiheStellen(0); return; } this.bat = [];
@@ -9202,7 +9210,7 @@ P.takt = function (dt, e) {
   };
   var weg0 = SP.weg; SP.weg = function () { if (this.bat) this.bat.forEach(function (m) { m.W.weg(); }); this.bat = null; weg0.call(this); };
 
-  // ── Kameras für die ganze Reihe ── (this.bat.length = wie viele außer Donner eins)
+  // \u2500\u2500 Kameras für die ganze Reihe \u2500\u2500 (this.bat.length = wie viele außer Donner eins)
   // Auf manchen Stellplätzen steht genau dort ein Baum, ein Wagen oder ein Pfosten. n = Werfer zusammen; nichts zurückgeben = wie überall
   var ANDERS = VS.REIHENKAM = {
     autobahn: { reihehinten: function (t, n) { return n > 2 ? [[-12.6 - t * .06, 3.7, 3.9], [3.2, 5.4, -.6], 58] : [[-12.2 + t * .10, 1.35, 4.4], [2.6, 6.2, -2.8], 55]; } },
@@ -9220,7 +9228,7 @@ P.takt = function (dt, e) {
   });
   Object.keys(KAM).filter(function (n) { return /^reihe/.test(n); }).forEach(function (n) { var f = KAM[n]; KAM[n] = function (t) { var q = ANDERS[this.platzN]; return q && q[n] && q[n](t, this.bat ? this.bat.length + 1 : 1) || f.call(this, t); }; });
 
-  // ═══ Munition der anderen: je Werfer eine Sorte. Sirene, Nebel und Vakuum gibt es nur einzeln, die lädt Donner eins ═══
+  // \u2550\u2550\u2550 Munition der anderen: je Werfer eine Sorte. Sirene, Nebel und Vakuum gibt es nur einzeln, die lädt Donner eins \u2550\u2550\u2550
   var SORTEN = ['splitter', 'brand', 'oel', 'stickstoff', 'minen', 'saege'];
   function sorten(A) { return SORTEN.filter(function (n) { return A.muni.indexOf(n) >= 0; }); }
   function vorgabe(A, i) { var L = sorten(A), w = A.werferMuni && A.werferMuni[i]; return L.indexOf(w) >= 0 ? w : i % 2 && L.indexOf('brand') >= 0 ? 'brand' : L[0]; }
@@ -9229,14 +9237,14 @@ P.takt = function (dt, e) {
   // Alles, was nur zu einer laufenden Salve gehört, wieder wegräumen
   P.batWeg = function () { var B = this.bat; if (!B) return; this.bat = null; this.batWahl = 0; if (this.F && this.F.vorKern === B.vorKern) this.F.vorKern = null; B.w.forEach(function (m) { if (m.ring) { if (m.ring.parent) m.ring.parent.remove(m.ring); m.ring.geometry.dispose(); m.ring.material.dispose(); } }); };
 
-  // ═══ Lage, Titel und Werkstatt: Wer steht am Startplatz? ═══
+  // \u2550\u2550\u2550 Lage, Titel und Werkstatt: Wer steht am Startplatz? \u2550\u2550\u2550
   function platz(n, name) { var alt = P[name]; if (alt) P[name] = function (A) { if (name === 'lage') VS.hilfe = VS.hilfeFuer(this, A) ? A.id : null; this.batWeg(); if (this.S) this.S.reihe(n || VS.batterie(A)); return alt.apply(this, arguments); }; }
   platz(0, 'lage'); platz(1, 'titel'); platz(1, 'werkstatt'); platz(1, 'serie');
   // Wie viele Raketen hat Zusatzwerfer i noch? Nach einer Fahrt zu zweit hängt das davon ab, wie heil er angekommen ist (vs-brandwald.js)
   P.batVoll = function (i) { var f = this.fahrErg; return !i && f && f.rak ? f.rak : 36; };
   function mitText(A) { var n = VS.batterie(A); if (n < 2) return ''; if (A.zweiText) return '<li>' + sym('rohre') + '<span>' + A.zweiText + '</span></li>'; return '<li>' + sym('rohre') + '<span>' + (n === 2 ? '<b>Trueno Dos</b> ' + (VS.hilfe === A.id ? 'los ayuda esta vez' : 'también dispara') + '. En total son' : n === 3 ? '<b>Trueno Dos y Tres</b> también disparan. En total son' : '<b>Trueno Dos, Tres y Cuatro</b> también disparan. En total son') + ' <b>' + n * 36 + '</b> cohetes</span></li>'; }
 
-  // ═══ Rohre laden: eine Zeile für die anderen. Antippen nimmt die nächste Sorte ═══
+  // \u2550\u2550\u2550 Rohre laden: eine Zeile für die anderen. Antippen nimmt die nächste Sorte \u2550\u2550\u2550
   var laden0 = P.laden; P.laden = function () {
     laden0.apply(this, arguments); var A = this.A, n = VS.batterie(A) - 1, S0 = this, a = this.a, S = this.S, w = this.batMuni(A), L = sorten(A), m = a.seite && a.seite.querySelector('.mitte'), mu = m && m.querySelector('.vs-muni'); w.forEach(function (art, i) { S.reiheLaden(i, art); }); if (n < 1 || !mu) return;
     var r = a.el('div', 'vs-mit n' + n); m.insertBefore(r, mu.nextSibling); m.parentNode.parentNode.classList.add('mitbat');
@@ -9246,7 +9254,7 @@ P.takt = function (dt, e) {
     });
   };
 
-  // ═══ Hochkurbeln, klar melden, feuern ═══
+  // \u2550\u2550\u2550 Hochkurbeln, klar melden, feuern \u2550\u2550\u2550
   var richten0 = P.richten; P.richten = function (schon) { var S = this.S, S0 = this, w = this.batMuni(this.A); w.forEach(function (art, i) { S.reiheLaden(i, art, S0.batVoll(i)); }); richten0.apply(this, arguments); if (!S.bat) return; if (schon) S.bat.forEach(function (m) { m.W.heb = m.soll = 41; m.warte = 0; }); else S.schnitt('reihe'); };
   var bereit0 = P.bereit; P.bereit = function () {
     bereit0.apply(this, arguments); var S0 = this, B = this.S.bat, a = this.a; if (!B) return; this.S.schnitt('reihe'); var e = this.spruchE; if (!e) return; var k = a.el('div', 'vs-klar', '', e); B.forEach(function (m, i) { a.spaeter(S0.o.zuruf ? 0 : .55 + i * .38, function () { a.el('span', '', NAME(m.nr) + ': listo.', k); S0.ton.nah('relais', .35); }); });
@@ -9267,7 +9275,7 @@ P.takt = function (dt, e) {
     };
   };
 
-  // ═══ Am Ziel ═══
+  // \u2550\u2550\u2550 Am Ziel \u2550\u2550\u2550
   function ringNeu(F) {
     var m = new T.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, blending: T.AdditiveBlending, uniforms: { uDa: { value: 0 } }, vertexShader: 'varying vec2 q; void main(){ q = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
       fragmentShader: 'varying vec2 q; uniform float uDa; void main(){ float d = length(q), a = atan(q.y, q.x), w = fwidth(d) * 1.1; float k = smoothstep(w * 1.2, w * .3, abs(d - .94)) * smoothstep(.10, .14, abs(fract(a / 6.28318 * 16.) - .5)); k += smoothstep(w * 1.2, w * .3, abs(d - .94)) * .18; k += smoothstep(.020 + w, .020 - w, d) * .8; gl_FragColor = vec4(vec3(.10, .34, .66) * k * uDa, 1.); }' });
@@ -9301,7 +9309,7 @@ P.takt = function (dt, e) {
     B.vorKern = F.vorKern = function (ds, ei) { var R = this.regie; if (!this.salve || !S0.bat || R && !R.warte && /^(sturz|wand|fest)$/.test(R.art) || this.bau && this.bau.still) return; B.w.forEach(function (m) { if (m.aus) return; var r = m.sl.schritt(ds, ei.an); if (r) r.nr += 100 * m.nr; }); };
     if (this.tippE && !A.tipp) this.tippE.innerHTML = fein ? 'Señala con el ratón dónde dispara Trueno Uno. ' + (n > 2 ? 'Los demás buscan' : 'Trueno Dos busca') + ' sus propios blancos.' : 'Dedo en la horda: ahí dispara Trueno Uno. ' + (n > 2 ? 'Los demás buscan' : 'Trueno Dos busca') + ' sus propios blancos.';
   };
-  // „Donner zwei: hierher“: an die Stelle, auf die Donner eins gerade zielt, oder an eine angeklickte
+  // \u201eDonner zwei: hierher\u201c: an die Stelle, auf die Donner eins gerade zielt, oder an eine angeklickte
   P.hierher = function (nr, p) { var B = this.bat, s = this.F.salve, m = B && B.w[nr - 2]; if (this.zust !== 'ziel' || this.pausiert || !m || !s || m.sl.rest() < 1) return false; p = p || { x: s.x, z: s.z }; m.x = p.x; m.z = p.z; m.fest = true; m.t = 1.2; m.ruf = 1; this.batWahl = 0; this.batTon(); this.tippWeg(); return true; };
   P.batTon = function () { this.ton.nah('relais', .5); };
   // Mit der Maus: erst den Knopf, dann die Stelle anklicken (die Maus war ja gerade am Rand)
@@ -9323,7 +9331,7 @@ P.takt = function (dt, e) {
   // Schadensmeldung: alle Raketen zählen
   var vorbei0 = P.vorbei; P.vorbei = function () { var B = this.bat, l = this.ladung, S0 = this; if (B) { this.batRak = 0; B.w.forEach(function (m) { S0.batRak += m.sl.i; }); } if (this.batRak) this.ladung = l.concat(new Array(this.batRak).fill('splitter')); try { return vorbei0.apply(this, arguments); } finally { this.ladung = l; this.batWeg(); } };
 
-  // ═══ Eingaben: 2, 3, 4 holen die anderen zu sich, Klick setzt den gewählten Werfer ═══
+  // \u2550\u2550\u2550 Eingaben: 2, 3, 4 holen die anderen zu sich, Klick setzt den gewählten Werfer \u2550\u2550\u2550
   var eingaben0 = P.eingaben; P.eingaben = function () {
     var S0 = this, w = this.a.w; this.hoere(window, 'keydown', function (e) { if (S0.weg_ || e.repeat || !S0.bat || S0.zust !== 'ziel') return; var m = /^(?:Digit|Numpad)([234])$/.exec(e.code); if (m) { e.preventDefault(); S0.hierher(+m[1]); } });
     // Vor dem normalen Zeiger: Der Klick gehört dem gewählten Werfer, Donner eins bleibt, wo er ist
@@ -9346,22 +9354,22 @@ P.takt = function (dt, e) {
   document.head.appendChild(e);
 })();
 ;
-/* Vollserie – Containerbahnhof, Teil 1: Regeln für den Rechenkern.
+/* Vollserie \u2013 Containerbahnhof, Teil 1: Regeln für den Rechenkern.
    Kesselwagen, die der Reihe nach durchzünden · Portalkran, der quer über die Gleise fällt · Containerstapel · verbogene Gleise ·
    ein Containerzug, der einmal hereinrollt, alles umräumt und entgleist liegen bleibt · die liegen gebliebene S-Bahn, aus der sie kommen.
    Alles steht in Zahlen am Ding, deshalb stimmt es auch in der Zeitlupen-Wiederholung.
-   Richtungen: Die Gleise liegen längs in x. Hinten (Nebel, Containerstapel) ist −z, vorn bei der Kamera +z. */
+   Richtungen: Die Gleise liegen längs in x. Hinten (Nebel, Containerstapel) ist \u2212z, vorn bei der Kamera +z. */
 (function () {
 'use strict';
 var VS = window.VS, S = Math.sin, C = Math.cos, PI = Math.PI, H2 = Math.hypot, klemm = VS.klemm, D = VS.DING, V = VS.VERH, Z = VS.ZUST, Q = VS.Q;
 /* gleis: Lage der Gleise in z (1 S-Bahn, 2 Kesselzug hinten, 3 Durchfahrt, 4 Kesselzug vorn, 5 Tragwagen) · SO Schienenoberkante
    zug: L Wagenlänge samt Kupplung, n Wagen mit Lok, v Tempo m/s, ruf so lange vorher sieht man sein Licht.
-   Er kommt von rechts (ri −1). Sein Weg wird als s gezählt, die Stelle im Feld ist x = ri · s. Bei s = bruch, links fast schon im Nebel, ist die Weiche von Anfang an verbogen.
+   Er kommt von rechts (ri \u22121). Sein Weg wird als s gezählt, die Stelle im Feld ist x = ri · s. Bei s = bruch, links fast schon im Nebel, ist die Weiche von Anfang an verbogen.
    Wer das Gleis vorher selbst zerschießt oder den Kran quer darüber legt, lässt ihn mitten in der Menge entgleisen */
 var GB = VS.BAHNHOF = { gleis: [-29, -22, -14.6, -7.4, -.4], SO: .28, zug: { L: 13.6, n: 7, v: 21, ruf: 4.4, bruch: 50, ri: -1 }, kran: { x: 25, z0: -25.6, z1: 4.4, hoch: 15.4 } };
 var DZ = GB.gleis[2], R = GB.zug.ri;
 
-// ═══ Sechs Sammelpunkte auf dem Durchfahrtsgleis (eigene Wege 8 bis 13, die ersten acht gehören dem Rechenkern) ═══
+// \u2550\u2550\u2550 Sechs Sammelpunkte auf dem Durchfahrtsgleis (eigene Wege 8 bis 13, die ersten acht gehören dem Rechenkern) \u2550\u2550\u2550
 // Liegt der Kran quer, sammeln sie sich davor: Genau dort schiebt der Zug ihn gleich durch. Hat er freie Fahrt, stehen sie in der Mitte des Platzes
 GB.wege = function (k) {
   var d = k.dinge[k.gbZug], b = GB.bruchstelle(k), key = Math.round(b), g; if (!d || d.pk && d.wk === key) return; d.wk = key; g = R * b;
@@ -9394,7 +9402,7 @@ GB.locken = function (k) {
   }
 };
 
-// ═══ Kesselwagen: Leck, Stichflamme, Feuerball, dann springt es auf den nächsten über ═══
+// \u2550\u2550\u2550 Kesselwagen: Leck, Stichflamme, Feuerball, dann springt es auf den nächsten über \u2550\u2550\u2550
 // links/rechts = Nachbarn im selben Zug. d.kette zählt mit, wie viele hintereinander hochgegangen sind
 D.kessel = {
   neu: function (k, d) { d.t = 0; d.ex = 0; d.fl = 0; d.kette = 0; d.licht = 0; },
@@ -9418,7 +9426,7 @@ D.kessel = {
   }
 };
 
-// ═══ Verbogene Gleise: 18 Stücke zu 6 Metern je Gleis. Ein Einschlag dicht daneben reißt sie hoch ═══
+// \u2550\u2550\u2550 Verbogene Gleise: 18 Stücke zu 6 Metern je Gleis. Ein Einschlag dicht daneben reißt sie hoch \u2550\u2550\u2550
 GB.stueck = 6; GB.x0 = -54;
 D.gleis = {
   neu: function (k, d) { d.mk = 0; d.a = 0; d.licht = 0; d.klein = 1; },
@@ -9430,7 +9438,7 @@ D.gleis = {
 // Wo ist für den Zug Schluss (als Weg s)? Am ersten kaputten Gleisstück oder am Kran, wenn er quer darüber liegt
 GB.bruchstelle = function (k) { var d = k.dinge[k.gbGleis], i, b = GB.zug.bruch, c = k.dinge[k.gbKran]; for (i = 0; i < 18; i++) if (d.mk >> i & 1) b = Math.min(b, R * (GB.x0 + (i + .5) * GB.stueck) - 2); if (c && c.fz === 2) b = Math.min(b, R * (c.x + GB.kran.hoch * c.ri) - 1.6); return b; };
 
-// ═══ Containerstapel: schwer. Ein guter Treffer stößt den obersten herunter, ein Volltreffer räumt den Stapel ab ═══
+// \u2550\u2550\u2550 Containerstapel: schwer. Ein guter Treffer stößt den obersten herunter, ein Volltreffer räumt den Stapel ab \u2550\u2550\u2550
 D.stapel = {
   neu: function (k, d) { d.licht = 0; d.ruck = 0; },
   treffer: function (k, d, s, x, z, a, e) {
@@ -9443,8 +9451,8 @@ D.stapel = {
   zeige: function (d, aus) { var r = d.ruck * d.ruck; VS.zeigeBau({ bau: d.bau, rest: d.rest, x: d.x, y: (d.y || 0) + .10 * r, z: d.z, w: d.w + S(d.ruck * 10) * .02 * r, f: d.f, russ: d.russ, licht: 0 }, aus); }
 };
 
-// ═══ Portalkran: Zwei Beine über den Gleisen. Knickt eines weg, fällt er der Länge nach quer über alles ═══
-// kipp 0…1,5 (Winkel), ri = Fallrichtung in x, fz = Umfallen hat begonnen
+// \u2550\u2550\u2550 Portalkran: Zwei Beine über den Gleisen. Knickt eines weg, fällt er der Länge nach quer über alles \u2550\u2550\u2550
+// kipp 0\u20261,5 (Winkel), ri = Fallrichtung in x, fz = Umfallen hat begonnen
 D.kran = {
   neu: function (k, d) { d.kipp = 0; d.ri = 0; d.fz = 0; d.vk = 0; d.b0 = d.b1 = 0; d.sv = 0; d.cx = 0; },
   treffer: function (k, d, s, x, z, aa, e) {
@@ -9467,7 +9475,7 @@ D.kran = {
   }
 };
 
-// ═══ S-Bahn: liegen geblieben, Türen offen, Notlicht. Aus den Türen kommt Nachschub, solange sie nicht brennt ═══
+// \u2550\u2550\u2550 S-Bahn: liegen geblieben, Türen offen, Notlicht. Aus den Türen kommt Nachschub, solange sie nicht brennt \u2550\u2550\u2550
 D.sbahn = {
   neu: function (k, d) { d.st = d.st || 3; d.licht = 1; d.glas = 255; },
   treffer: function (k, d, s, x, z) {
@@ -9478,7 +9486,7 @@ D.sbahn = {
   }
 };
 
-// ═══ Gassen zwischen den Containerstapeln: Dahinter stehen noch mehr. Sie kommen in Schüben heraus und laufen in Bahnen auf die Gleise ═══
+// \u2550\u2550\u2550 Gassen zwischen den Containerstapeln: Dahinter stehen noch mehr. Sie kommen in Schüben heraus und laufen in Bahnen auf die Gleise \u2550\u2550\u2550
 D.gasse = {
   neu: function (k, d) { d.licht = 0; d.st = d.st || 1; d.gaeste = 0; },
   treffer: function () { },
@@ -9488,7 +9496,7 @@ D.gasse = {
     while (n-- > 0) { i = k.neuer(d.x + w.von(-4.6, 4.6), d.z + w.von(-.7, .7), { verh: V.krach, b: -PI / 2, tempo: w.von(1, 1.35) }); if (i < 0) { d.gaeste = 0; return; } d.gaeste--; k.u.ziel[i] = GB.platz(k, d.x); k.u.vt[i] = w.von(22, 34); }
   }
 };
-// ═══ Die letzte Welle: Der Lärm hat noch welche geweckt. Sie kommen unten ins Bild, von hinter der Kamera, und laufen auf das Feuer zu ═══
+// \u2550\u2550\u2550 Die letzte Welle: Der Lärm hat noch welche geweckt. Sie kommen unten ins Bild, von hinter der Kamera, und laufen auf das Feuer zu \u2550\u2550\u2550
 GB.wellenX = [-23, -5, 12, 27];
 D.welle = {
   neu: function (k, d) { d.licht = 0; d.gaeste = 0; d.an = 0; d.st = 0; d.wart = 0; },
@@ -9504,7 +9512,7 @@ D.welle = {
 // Wer noch hinter den Containern steht oder in der S-Bahn sitzt, zählt von Anfang an mit. Brennt der Wagen, sind sie erledigt
 var IN0 = VS.linieInnen; VS.linieInnen = function (k) { var n = IN0 ? IN0(k) : 0, i, d; if (k.gbZug === undefined) return n; for (i = 0; i < k.dinge.length; i++) { d = k.dinge[i]; if (d.art === 'gasse' || d.art === 'welle' || d.art === 'zug' || d.art === 'sbahn' && !d.zu) n += Math.max(0, d.gaeste || 0); } return n; };
 
-// ═══ Der Containerzug ═══
+// \u2550\u2550\u2550 Der Containerzug \u2550\u2550\u2550
 // ph: 0 wartet · 1 Licht im Nebel · 2 rollt · 3 entgleist · 4 liegt
 D.zug = {
   neu: function (k, d) { d.ph = 0; d.frei = 0; d.t = d.nach || 7; d.s = -130; d.v = 0; d.licht = 0; d.kl = 0; d.ruhe = 0; d.opfer = 0; },
@@ -9543,14 +9551,14 @@ D.zugwagen = {
 };
 })();
 ;
-/* Vollserie – Containerbahnhof, Teil 2: alle Netze. Kesselwagen, Container, Tragwagen, E-Lok, S-Bahn, Portalkran, Trümmer.
+/* Vollserie \u2013 Containerbahnhof, Teil 2: alle Netze. Kesselwagen, Container, Tragwagen, E-Lok, S-Bahn, Portalkran, Trümmer.
    Nichts wird geladen, alles entsteht beim ersten Betreten aus Kästen und Rohren. Maße wie in echt (Meter), nichts trägt Namen, Nummern oder Zeichen.
    Jedes Teil wird in Wagenmaßen gebaut und danach um seine Mitte gelegt, damit es sich beim Fliegen richtig dreht. */
 (function () {
 'use strict';
 var VS = window.VS, T, S = Math.sin, C = Math.cos, PI = Math.PI, klemm = VS.klemm, GB = VS.BAHNHOF, SO = GB.SO, U = [-1, -1, -1, -1], fertig = false;
 
-/* Teil anmelden: Mitte ausrechnen, Schatten in Ritzen und Abrieb an Kanten je Ecke hinterlegen (uv = [-2 − Helligkeit, .5 ± …]).
+/* Teil anmelden: Mitte ausrechnen, Schatten in Ritzen und Abrieb an Kanten je Ecke hinterlegen (uv = [-2 \u2212 Helligkeit, .5 ± \u2026]).
    unten = Höhe, unter der es dunkler wird. Rückgabe = Zeile für VS.BAU */
 function teil(name, n, o) {
   o = o || {}; var g = n.fertig(), P = g.attributes.position, N, i, x, y, z, a, m, b; if (o.glatt) g.computeVertexNormals(); N = g.attributes.normal; g.computeBoundingBox(); b = g.boundingBox; m = o.mitte || [(b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2];
@@ -9578,7 +9586,7 @@ function gestell(n, x, st) {
 }
 function puffer(n, x, s) { for (var q = -1; q < 2; q += 2) { n.st = 22; if (E0) { n.kiste(Math.min(x, x + s * .52), SO + .60, q * .87 - .18, Math.max(x, x + s * .52), SO + .96, q * .87 + .18, U); continue; } n.rohr([[x, SO + .78, q * .87], [x + s * .46, SO + .78, q * .87]], [.10, .09], 8); n.rohr([[x + s * .46, SO + .78, q * .87], [x + s * .52, SO + .78, q * .87], [x + s * .53, SO + .78, q * .87]], [.23, .23, .01], 12); } n.st = 21; n.kiste(x - .08, SO + .58, -1.28, x + .08, SO + .98, 1.28, U); if (!E0) n.schief(x + s * .22, SO + .62, 0, .34, .10, .10, 0, 0, s * -.5, U); }
 
-// ═══ Kesselwagen: Rahmen mit Drehgestellen, Kessel mit gewölbten Böden, Laufsteg, Leiter, Warntafel ═══
+// \u2550\u2550\u2550 Kesselwagen: Rahmen mit Drehgestellen, Kessel mit gewölbten Böden, Laufsteg, Leiter, Warntafel \u2550\u2550\u2550
 function kesselwagen() {
   var n = neu(21), i, s, L = 6.05; gestell(n, -4.1); gestell(n, 4.1); n.st = 3; for (s = -1; s < 2; s += 2) { n.kiste(-L, SO + .84, s * .62 - .09, L, SO + 1.10, s * .62 + .09, U); n.kiste(-L, SO + .86, s * 1.22 - .05, -L + 1.5, SO + .98, s * 1.22 + .05, U); n.kiste(L - 1.5, SO + .86, s * 1.22 - .05, L, SO + .98, s * 1.22 + .05, U); } puffer(n, -L, -1); puffer(n, L, 1);
   for (i = -1; i < 2; i += 2) { n.st = 3; n.schief(i * 4.1, SO + 1.18, 0, 1.0, .30, 2.1, 0, 0, 0, U); for (s = -1; s < 2; s += 2) n.schief(i * 4.1, SO + 1.42, s * .92, .8, .62, .10, s * .62, 0, 0, U); }
@@ -9596,7 +9604,7 @@ function kesselwagen() {
   n = neu(1); var w = VS.wuerfel(7), m = eck(20), j, k, o0 = 0, X = [-2.9, -2.8, -2.55, -2.2, 0, 1.6], RA = [.05, .8, 1.22, R, R, R]; for (i = 0; i < X.length; i++) for (j = 0; j <= m; j++) { var a = j / m * PI * 2, x = X[i] + (i === X.length - 1 ? w.von(-.7, 1.1) : 0), r = RA[i] * (i > 3 ? 1 + .10 * S(a * 3 + i) : 1); n.punkt([x, r * C(a), r * S(a)], [0, C(a), S(a)], -1, -1); } for (i = 0; i < X.length - 1; i++) for (j = 0; j < m; j++) { k = o0 + i * (m + 1) + j; n.i.push(k, k + m + 1, k + 1, k + 1, k + m + 1, k + m + 2); } teil('bk_halb', n, { glatt: 1, gew: 3, r: .9, dunkel: -3, achse: [0, 1, 0] });
 }
 
-// ═══ Container mit Sicken: 20 Fuß (6,06 m) und 40 Fuß (12,19 m) ═══
+// \u2550\u2550\u2550 Container mit Sicken: 20 Fuß (6,06 m) und 40 Fuß (12,19 m) \u2550\u2550\u2550
 function kasten(L, sick) {
   var n = neu(1), h = 1.295, b = 1.22, l = L / 2, i, s, x, d = L / sick, t = .036, k; // Seitenwände: Trapezblech
   for (s = -1; s < 2; s += 2) for (i = 0; i < sick; i++) { x = -l + .08 + i * (L - .16) / sick; k = (L - .16) / sick; var P = E0 ? [[x, 0], [x + k * .5, t * 1.4], [x + k, 0]] : [[x, 0], [x + k * .32, 0], [x + k * .5, t], [x + k * .82, t], [x + k, 0]]; for (var j = 0; j < P.length - 1; j++) { var p = P[j], q = P[j + 1], z0 = s * (b - p[1]), z1 = s * (b - q[1]); if (s > 0) n.eck([p[0], -h + .14, z0], [q[0], -h + .14, z1], [q[0], h - .10, z1], [p[0], h - .10, z0], U); else n.eck([q[0], -h + .14, z1], [p[0], -h + .14, z0], [p[0], h - .10, z0], [q[0], h - .10, z1], U); } }
@@ -9614,7 +9622,7 @@ function container() {
   var n = neu(21), i, s, L = 6.35; gestell(n, -4.5); gestell(n, 4.5); n.st = 3; for (s = -1; s < 2; s += 2) { n.kiste(-L, SO + .80, s * .98 - .08, L, SO + 1.12, s * .98 + .08, U); n.kiste(-2.8, SO + .56, s * .98 - .06, 2.8, SO + .82, s * .98 + .06, U); } for (i = -5; i < 6; i += E0 ? 5 : 1) n.kiste(i * 1.14 - .07, SO + .88, -.98, i * 1.14 + .07, SO + 1.06, .98, U); puffer(n, -L, -1); puffer(n, L, 1); var W = teil('bt_wagen', n, { dunkel: .5 }); VS.BAU.tragwagen = [W, ['bc_lang', [0, SO + 1.13 + 1.295, 0], [0, 0, 0, 1]]]; VS.BAU.tragleer = [W];
 }
 
-// ═══ E-Lok für Güterzüge: schwarzgrauer Kasten, schräge Front, Lüftungsgitter statt Fenster, drei Lampen, Stromabnehmer. Vorn = +x ═══
+// \u2550\u2550\u2550 E-Lok für Güterzüge: schwarzgrauer Kasten, schräge Front, Lüftungsgitter statt Fenster, drei Lampen, Stromabnehmer. Vorn = +x \u2550\u2550\u2550
 function lok() {
   var n = neu(21), i, s, L = 6.5, y0 = SO + .86, y1 = SO + 3.42, b = 1.44; gestell(n, -3.9, 4); gestell(n, 3.9, 4); n.st = 4; n.kiste(-2.2, SO + .28, -1.1, 2.2, SO + .92, 1.1, U); puffer(n, -L + .1, -1); puffer(n, L - .1, 1); var F = teil('bl_fahr', n, { dunkel: .5 });
   // Kasten: Umriss von der Seite, vorn und hinten gleich (x, y)
@@ -9625,7 +9633,7 @@ function lok() {
   var K = teil('bl_kasten', n, { dunkel: 1.0, abrieb: .12 }); VS.BAU.lok = [F, K];
 }
 
-// ═══ S-Bahn-Wagen: runde Dachkante, Fensterband, vier offene Türen zur Kamera, innen Notlicht ═══
+// \u2550\u2550\u2550 S-Bahn-Wagen: runde Dachkante, Fensterband, vier offene Türen zur Kamera, innen Notlicht \u2550\u2550\u2550
 function sbahn() {
   var n = neu(21), i, s, L = 10.2, b = 1.42, y0 = SO + .92, y1 = SO + 3.55, T0 = [-7.65, -2.55, 2.55, 7.65], t = .66; gestell(n, -7.1, 4); gestell(n, 7.1, 4); n.st = 4; n.kiste(-4.5, SO + .30, -1.15, 4.5, SO + .90, 1.15, U); n.kiste(-L + .1, SO + .82, -b + .08, L - .1, SO + .94, b - .08, U);
   n.st = 1; var X = [-L].concat(T0.reduce(function (a, x) { return a.concat([x - t, x + t]); }, [])).concat([L]); for (s = -1; s < 2; s += 2) { if (E0 && s < 0) { n.st = 1; n.kiste(-L, y0, -b - .05, L, y1 - .30, -b + .03, U); n.st = 19; n.kiste(-L + .02, y0 - .06, -b - .066, L - .02, y0 + .26, -b - .045, U); n.st = 9; for (i = 0; i < X.length; i += 2) n.kiste(X[i] + .16, y0 + .82, -b - .066, X[i + 1] - .16, y0 + 1.84, -b - .045, U); T0.forEach(function (x) { n.st = 36; n.kiste(x - t, y0, -b - .075, x + t, y0 + 2.06, -b - .045, U); n.st = 9; n.kiste(x - .50, y0 + .74, -b - .088, x - .06, y0 + 1.86, -b - .07, U); n.kiste(x + .06, y0 + .74, -b - .088, x + .50, y0 + 1.86, -b - .07, U); }); continue; } for (i = 0; i < X.length; i += 2) { n.st = 1; n.kiste(X[i], y0, s * b - .05, X[i + 1], y0 + .82, s * b + .03, U); n.kiste(X[i], y0 + 1.82, s * b - .05, X[i + 1], y1 - .30, s * b + .03, U); n.st = 19; n.kiste(X[i], y0 + .8, s * b - .05, X[i] + .16, y0 + 1.84, s * b + .03, U); n.kiste(X[i + 1] - .16, y0 + .8, s * b - .05, X[i + 1], y0 + 1.84, s * b + .03, U); n.st = 19; n.kiste(X[i] + .01, y0 - .06, s * (b + .032) - .006, X[i + 1] - .01, y0 + .26, s * (b + .032) + .006, U); } n.st = 36; T0.forEach(function (x) { n.kiste(x - t - .02, y0 + 2.05, s * b - .04, x + t + .02, y1 - .30, s * b + .035, U); if (s < 0) n.kiste(x - t, y0, -b - .02, x + t, y0 + 2.06, -b + .02, U); else { n.kiste(x - t - 1.12, y0 + .02, b + .04, x - t - .06, y0 + 2.04, b + .08, U); } }); }
@@ -9635,7 +9643,7 @@ function sbahn() {
   var W = teil('bs_wagen', n, { dunkel: .6, abrieb: .06 }); n = neu(9); for (s = E0 ? 1 : -1; s < 2; s += 2) for (i = 0; i < X.length; i += 2) n.kiste(X[i] + .14, y0 + .80, s * b - .02, X[i + 1] - .14, y0 + 1.84, s * b + .01, U); VS.BAU.sbahn = [W, teil('bs_glas', n, {})];
 }
 
-// ═══ Portalkran: zwei A-Beine auf Schienen, Doppelträger quer über alle Gleise, Laufkatze mit Kabine und Greifrahmen ═══
+// \u2550\u2550\u2550 Portalkran: zwei A-Beine auf Schienen, Doppelträger quer über alle Gleise, Laufkatze mit Kabine und Greifrahmen \u2550\u2550\u2550
 function kran() {
   var K = GB.kran, H = K.hoch, i, s, z, n, L = []; [K.z0, K.z1].forEach(function (z, j) { n = neu(1); for (s = -1; s < 2; s += 2) { n.schief(s * 1.75, H * .5, z, .52, H + .3, .60, 0, 0, s * .215, U); n.st = 21; n.kiste(s * 3.4 - .9, .30, z - .32, s * 3.4 + .9, .92, z + .32, U); n.st = 22; rad(n, s * 3.4 - .5, SO + .10, z, .30, .08); rad(n, s * 3.4 + .5, SO + .10, z, .30, .08); n.st = 1; } n.kiste(-3.2, 1.0, z - .24, 3.2, 1.5, z + .24, U); n.kiste(-2.0, H * .52, z - .18, 2.0, H * .52 + .4, z + .18, U); n.schief(-.65, 4.75, z, .20, 8.0, .20, 0, 0, -.626, U); if (j) { n.st = 22; for (i = 0; i < 30; i += E0 ? 3 : 1) n.kiste(-2.0 + i * .035 + 1.0, 1.6 + i * .42, z + .34, -1.5 + i * .035 + 1.0, 1.63 + i * .42, z + .40, U); } L.push(teil('bp_bein' + j, n, { dunkel: 0, abrieb: .14 })); });
   n = neu(1); for (s = -1; s < 2; s += 2) { n.kiste(s * 1.05 - .28, H, K.z0 - 3.2, s * 1.05 + .28, H + 1.35, K.z1 + 4.2, U); n.st = 22; n.kiste(s * 1.05 - .05, H + 1.35, K.z0 - 3.2, s * 1.05 + .05, H + 1.45, K.z1 + 4.2, U); for (z = K.z0 - 3; z < K.z1 + 4; z += 2.2) n.kiste(s * 1.62 - .02, H + 1.3, z, s * 1.62 + .02, H + 2.3, z + .05, U); n.kiste(s * 1.62 - .025, H + 2.26, K.z0 - 3.2, s * 1.62 + .025, H + 2.32, K.z1 + 4.2, U); n.st = 1; } n.kiste(-1.3, H + .1, K.z0 - 3.2, 1.3, H + 1.2, K.z0 - 2.8, U); n.kiste(-1.3, H + .1, K.z1 + 3.8, 1.3, H + 1.2, K.z1 + 4.2, U); L.push(teil('bp_traeger', n, { dunkel: H - 2, abrieb: .14 }));
@@ -9643,7 +9651,7 @@ function kran() {
   n = neu(3); z = -9; n.kiste(-1.5, H + 1.45, z - 1.6, 1.5, H + 2.3, z + 1.6, U); n.st = 21; n.rohr([[-.9, H + 2.3, z], [.9, H + 2.3, z]], [.45, .45], 10); n.st = 1; n.kiste(-.8, H - 2.3, z + 1.7, .8, H - .2, z + 3.4, U); n.st = 9; n.kiste(-.82, H - 1.8, z + 1.68, .82, H - .8, z + 3.42, U); n.st = 11; n.kiste(-.6, H - .28, z + 2.0, .6, H - .22, z + 3.1, U); L.push(teil('bp_katze', n, { dunkel: 0 })); n = neu(22); for (s = -1; s < 2; s += 2) for (i = -1; i < 2; i += 2) n.kiste(s * .9 - .02, H - 6.6, z + i * .8 - .02, s * .9 + .02, H + 1.5, z + i * .8 + .02, U); L.push(teil('bp_seil', n, { dunkel: 0 })); n = neu(21); n.kiste(-3.0, H - 6.9, z - 1.0, 3.0, H - 6.6, z + 1.0, U); for (s = -1; s < 2; s += 2) n.kiste(s * 2.95 - .12, H - 7.3, z - 1.2, s * 2.95 + .12, H - 6.6, z + 1.2, U); L.push(teil('bp_greif', n, { dunkel: 0 })); VS.BAU.portalkran = L;
 }
 
-// ═══ Trümmer: hochgerissene Schiene, Betonschwelle ═══
+// \u2550\u2550\u2550 Trümmer: hochgerissene Schiene, Betonschwelle \u2550\u2550\u2550
 function truemmer() {
   var n = neu(22), i, P = []; for (i = 0; i <= 8; i++) P.push([-1.6 + i * .4, .16 * S(i * .55) * i * .35, .05 * i * S(i * .4)]); n.rohr(P, P.map(function () { return .055; }), 5); n.rohr(P.map(function (p) { return [p[0], p[1] - .10, p[2]]; }), P.map(function () { return .035; }), 4); teil('bg_schiene', n, { gew: 1.6, r: .12, dunkel: -2 });
   n = neu(31); n.kiste(-.13, -.10, -1.25, .13, .08, 1.25, U); n.st = 22; [-.75, .75].forEach(function (z) { n.kiste(-.09, .08, z - .12, .09, .12, z + .12, U); }); teil('bg_schwelle', n, { gew: 1.8, r: .12, dunkel: -2, klang: 'fall' });
@@ -9652,7 +9660,7 @@ GB.netze = function (spar) { var st = spar ? 1 : 2; if (fertig === st) return; f
 GB.neu = function (st) { T = window.THREE; return neu(st); }; GB.teil = teil; GB.U = U;
 })();
 ;
-/* Vollserie – Containerbahnhof im Morgennebel. Teil 3: der Ort, das Licht, die Wirkung, die Kameras und der Auftrag „Kesselwagen“.
+/* Vollserie \u2013 Containerbahnhof im Morgennebel. Teil 3: der Ort, das Licht, die Wirkung, die Kameras und der Auftrag \u201eKesselwagen\u201c.
    Man sieht nur Umrisse und Lichthöfe. Jeder Kesselwagen, der hochgeht, erhellt den Nebel von innen, und dann weiß man, wie viele es sind.
    Bewusst ein heutiger Umschlagbahnhof: Containerstapel, Portalkran, Tragwagen, Kesselwagen, E-Lok, S-Bahn. Keine geschlossenen Güterwagen, keine Rampe,
    kein Zaun, keine Türme, kein Gepäck, keine Kittel. Niemand steckt in oder an einem Güterwagen. Das bleibt so.
@@ -9664,9 +9672,9 @@ var VS = window.VS, T, S = Math.sin, C = Math.cos, PI = Math.PI, H2 = Math.hypot
 var BOX = [0x5a2a1c, 0x2b3d4f, 0x3c4a3c, 0x6b6a62, 0x6a3f22, 0x4c5054, 0x7a7466, 0x33424a, 0x58251d], GELB = [1, .60, .25], KALT = [.80, .92, 1], ROT = [1, .07, .03], NATUR = [1, .50, .16];
 var MAST = [[-41, -33.1], [-13.5, -33.1], [13.5, -33.1], [41.5, -33.1], [-21.5, 4.6], [14.5, 4.6], [45, 4.6]], MH = 13.6;
 
-// ═══ Weitere Netze: Gleisstück heil und verbogen, Lichtmast, Oberleitungsmast, Signal, Schrankenkram ═══
+// \u2550\u2550\u2550 Weitere Netze: Gleisstück heil und verbogen, Lichtmast, Oberleitungsmast, Signal, Schrankenkram \u2550\u2550\u2550
 var da = 0;
-function schiene(n, P, z, einf) {                                         // Schienenprofil entlang P = [[x, y, dz, kippen]…]: Fuß, Steg, blanker Kopf
+function schiene(n, P, z, einf) {                                         // Schienenprofil entlang P = [[x, y, dz, kippen]\u2026]: Fuß, Steg, blanker Kopf
   var A = [[-.075, -.17], [-.012, -.14], [-.012, -.045], [-.036, -.035], [-.036, 0], [.036, 0], [.036, -.035], [.012, -.045], [.012, -.14], [.075, -.17]], i, j, a, b; if (einf) A = [[-.07, -.17], [-.036, -.03], [-.036, 0], [.036, 0], [.036, -.03], [.07, -.17]];
   function p(q, e) { var c = C(q[3] || 0), s = S(q[3] || 0); return [q[0], q[1] + e[1] * c + e[0] * s, z + (q[2] || 0) + e[0] * c - e[1] * s]; }
   for (i = 0; i < P.length - 1; i++) for (j = 0; j < A.length - 1; j++) { a = A[j]; b = A[j + 1]; n.st = a[1] === 0 && b[1] === 0 ? 10 : 22; n.eck(p(P[i], b), p(P[i + 1], b), p(P[i + 1], a), p(P[i], a), GB.U); }
@@ -9682,7 +9690,7 @@ function netze(spar) {
   n = neu(31); for (i = 0; i < 40; i++) schwelle(n, -11.8 + i * .6, SO - .24, 0, 0, 0, 0, 1); [-.7525, .7525].forEach(function (z) { schiene(n, [[-12, SO, 0], [12, SO, 0]], z, 1); }); VS.BAU.gleislang = [teil('bg_lang', n, { mitte: [0, 0, 0], dunkel: -1, r: 1 })];
   // Lichtmast: schlanker Stahlmast, oben eine Traverse mit vier Leuchten nach beiden Seiten
   n = neu(3); n.rohr([[0, 0, 0], [0, 5, 0], [0, MH, 0]], [.17, .13, .075], 8); n.kiste(-.34, 0, -.34, .34, .16, .34, U); n.st = 22; n.kiste(-1.5, MH - .06, -.05, 1.5, MH + .04, .05, U); n.kiste(-.05, MH - .06, -.6, .05, MH + .04, .6, U); [-1.4, -.55, .55, 1.4].forEach(function (x) { n.st = 3; n.schief(x, MH - .14, .22, .46, .16, .62, .34, 0, 0, U); n.st = 11; n.schief(x, MH - .23, .27, .38, .03, .52, .34, 0, 0, U); }); VS.BAU.bhmast = [teil('bh_mast', n, { dunkel: -1 })];
-  // Oberleitungsmast: H-Träger mit Ausleger, Abzug und Isolatoren. Ausleger zeigt nach −z
+  // Oberleitungsmast: H-Träger mit Ausleger, Abzug und Isolatoren. Ausleger zeigt nach \u2212z
   n = neu(3); n.kiste(-.13, 0, -.012, .13, 8.0, .012, U); n.kiste(-.14, 0, -.12, -.115, 8.0, .12, U); n.kiste(.115, 0, -.12, .14, 8.0, .12, U); n.st = 31; n.kiste(-.4, 0, -.4, .4, .34, .4, U); n.st = 22; P = [[0, 7.55, -.1], [0, 7.3, -3.4]]; n.rohr(P, [.035, .03], 6); n.rohr([[0, 5.9, -.1], [0, 7.32, -3.3]], [.032, .028], 6); n.rohr([[0, 6.05, -.2], [0, 5.72, -3.8]], [.024, .02], 5); n.st = 25; n.rohr([[0, 7.54, -.35], [0, 7.52, -.75]], [.075, .075], 8); n.rohr([[0, 6.0, -.3], [0, 6.16, -.7]], [.075, .075], 8); VS.BAU.olmast = [teil('bh_ol', n, { dunkel: -1 })];
   // Lichtsignal
   n = neu(3); n.rohr([[0, 0, 0], [0, 4.3, 0]], [.075, .06], 7); n.st = 19; n.kiste(-.32, 3.5, -.06, .32, 4.75, .10, U); n.st = 22; n.kiste(-.05, 3.6, .10, .05, 4.66, .13, U); for (i = 0; i < 9; i++) n.kiste(-.2, .4 + i * .36, .06, .2, .43 + i * .36, .09, U); VS.BAU.bhsignal = [teil('bh_signal', n, { dunkel: -1 })];
@@ -9691,11 +9699,11 @@ function netze(spar) {
   n = neu(31); n.kiste(-6, 0, -.24, 6, .15, .24, U); for (i = 0; i < 12; i++) n.schief(-5.5 + i, .175, w.von(-.02, .02), .97, .05, .52, 0, w.von(-.02, .02), 0, U); VS.BAU.kabelkanal = [teil('bh_kanal', n, { dunkel: -1 })];
 }
 
-// ═══ Was die Regeln allein nicht zeichnen ═══
+// \u2550\u2550\u2550 Was die Regeln allein nicht zeichnen \u2550\u2550\u2550
 D.gleis.zeige = function (d, aus) { var i, h = VS.BNR.bg_heil, b = VS.BNR.bg_krumm; for (i = 0; i < 18; i++) { var x = GB.x0 + (i + .5) * GB.stueck, k = d.mk >> i & 1, f = k && (i * 7 + d.nr) % 2 ? 1 : 0; aus(k ? b : h, x, 0, d.z, 0, f, 0, f ? 0 : 1, 1, 0, k ? .35 : 0, 0); } };
 D.kran.zeige = function (d, aus) { var L = VS.BAU.portalkran, i, p, a = -d.ri * d.kipp, c = C(a), s = S(a), q = [0, 0, S(a / 2), C(a / 2)]; for (i = 0; i < L.length; i++) { p = L[i][1]; if (i > 3) { s = KR.hoch - p[1]; if (i === 4 && d.kipp > .95) continue; aus(VS.BNR[L[i][0]], d.x + (d.cx || 0) + p[0] + d.ri * KR.hoch * S(Math.min(d.kipp, 1.12)), Math.max(.4, KR.hoch * C(d.kipp) - s), p[2], 0, 0, 0, 1, 1, d.f, d.russ, 0); s = S(a); continue; } aus(VS.BNR[L[i][0]], d.x + (d.cx || 0) + p[0] * c - p[1] * s, Math.max(.2, p[0] * s + p[1] * c), p[2], q[0], q[1], q[2], q[3], 1, d.f, d.russ, i === 3 ? d.licht : 0); } };
 
-// ═══ Lichthöfe: weiche Scheiben im Dunst, dazu ein heller Kern. Werden mit der Entfernung vom Nebel geschluckt ═══
+// \u2550\u2550\u2550 Lichthöfe: weiche Scheiben im Dunst, dazu ein heller Kern. Werden mit der Entfernung vom Nebel geschluckt \u2550\u2550\u2550
 function Hoefe(F, max) {
   T = window.THREE; var g = new T.InstancedBufferGeometry(), m; g.setAttribute('position', new T.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]); this.max = max; this.n = 0; this.d = new Float32Array(max * 8); this.b = new T.InstancedInterleavedBuffer(this.d, 8, 1); this.b.setUsage(T.DynamicDrawUsage); g.setAttribute('iA', new T.InterleavedBufferAttribute(this.b, 4, 0)); g.setAttribute('iB', new T.InterleavedBufferAttribute(this.b, 4, 4)); g.instanceCount = 0;
   m = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneFactor, blendEquation: T.AddEquation, uniforms: { uW: F.welt.u.vwNebel },
@@ -9717,7 +9725,7 @@ function Wand(F) {
 Wand.prototype.weg = function () { this.szene.remove(this.m); this.m.geometry.dispose(); this.m.material.dispose(); };
 function flacker(uhr, nr, an) { return (S(Math.floor(uhr * 14) * 12.9898 + nr * 7.3) * 43758.5453 % 1 + 1) % 1 > an ? .12 : 1; }
 
-// ═══ Zeitlupen ═══  Die Kamera steht im Gleisbett und schaut den Zug entlang: Man sieht den Nächsten schon kommen
+// \u2550\u2550\u2550 Zeitlupen \u2550\u2550\u2550  Die Kamera steht im Gleisbett und schaut den Zug entlang: Man sieht den Nächsten schon kommen
 function kesselRegie(k, d, kurz, hoch) {
   var n = 0, e = d, ri, A, W = hoch ? 1.18 : 1; while (e.rechts >= 0 && k.dinge[e.rechts].zu === 0) { e = k.dinge[e.rechts]; n++; } e = d; while (e.links >= 0 && k.dinge[e.links].zu === 0) { e = k.dinge[e.links]; n--; } ri = n >= 0 ? 1 : -1;
   function blick(vor, seite, ho, fov, zieh) { return function (t, o) { var g = Math.max(0, t), l = ri * zieh * (1 - Math.exp(-g * .9)); o[0] = d.x - ri * vor * W + l * .30; o[1] = ho + .5 * g; o[2] = d.z + seite; o[3] = d.x + l * (hoch ? .7 : 1); o[4] = 2.8 + 2.6 * (1 - Math.exp(-g * 1.7)); o[5] = d.z; o[6] = fov + (hoch ? 12 : 0); o[7] = t < 0 ? .45 : g < .5 ? .19 : Math.min(.75, .19 + (g - .5) * .65); }; }
@@ -9776,7 +9784,7 @@ function nahOrte(F, B, x, z, weiter) {
   return L.filter(function (p) { if (p.z < -53.4) return false; for (var j = 0; j < 3; j++) { var b = p.a + p.dr * j * .9; if (verbaut(k, x + C(b) * p.d, z + S(b) * p.d, x, z, p.y > 4)) return false; } return true; }).sort(function (p, q) { return q.v - p.v; });
 }
 
-// ═══ Meldungen in Bild und Ton ═══
+// \u2550\u2550\u2550 Meldungen in Bild und Ton \u2550\u2550\u2550
 var GRAU = [.30, .32, .34];
 function leuchten(B, x, y, z, r, st, dauer, art) { B.glut.push({ x: x, y: y, z: z, r: r, s: st, t: 0, d: dauer, a: art || 0 }); if (B.glut.length > 14) B.glut.shift(); }
 function am(F, was, x, z, laut, o) { return !!VS.klangAm && VS.klangAm(F, was, x, z, laut, o); }                         // neue Geräusche aus vs-klang.js, sonst das alte
@@ -9809,7 +9817,7 @@ function melden(F, B, m) {
   else return false; return true;
 }
 
-// ═══ Der Ort ═══
+// \u2550\u2550\u2550 Der Ort \u2550\u2550\u2550
 VS.ORTE.bahnhof = {
   name: 'Terminal de contenedores', nahMax: 2, festMax: 5, feld: { x0: -56, z0: -50, b: 112, t: 76 },
   kamera: { x: 0, z: -6, ab: 50, hoch: 24, fov: 38, fovH: 55, schauY: 2.6, schauYH: 3.4, schauZ: -7, folge: [.42, .34], ein: { x: -4, z: -4, ab: 64, hoch: 13, fov: 44, sy: 8, sz: -14, dauer: 4.4 }, einH: { x: 4, z: -4, ab: 66, hoch: 15, fov: 58, sy: 8, sz: -14, dauer: 4.4 } },
@@ -9908,7 +9916,7 @@ if (VS.freieGruppe) { var FG0 = VS.freieGruppe; VS.freieGruppe = function (F, be
 // Was auch der Auftrag nebenan braucht (vs-gleisvier.js)
 GB.helfer = { Hoefe: Hoefe, Wand: Wand, flacker: flacker, netze: netze, verbaut: verbaut, BOX: BOX, GELB: GELB, KALT: KALT, ROT: ROT, NATUR: NATUR, MH: MH };
 
-// ═══ Anmelden ═══
+// \u2550\u2550\u2550 Anmelden \u2550\u2550\u2550
 (VS.NEUORT = VS.NEUORT || {}).bahnhof = {
   name: 'Terminal de contenedores', wo: 'en las vías', eck: 'DRON · 06:35<br>VISIBILIDAD 80 M',
   punkte: [['box', 'Siete <b>vagones cisterna</b>, hasta arriba. Si estalla uno, enciende el siguiente.'], ['strasse', 'Por la <b>vía tres</b> viene un tren de contenedores. No para, ni siquiera por una grúa.'], ['ziel', 'La <b>grúa pórtico</b> cae sobre todas las vías si le quitas una pata.']],
@@ -9922,12 +9930,12 @@ GB.helfer = { Hoefe: Hoefe, Wand: Wand, flacker: flacker, netze: netze, verbaut:
   funk: 'Trueno Uno, aquí Foxtrot. Terminal de contenedores, niebla, visibilidad 80 metros. En la vía uno lleva tres semanas parado un tren de cercanías. A estas alturas ya se han bajado todos. Al lado hay siete vagones cisterna de gasolina súper. Allí está prohibido fumar.' });
 })();
 ;
-/* Vollserie – „Gleis vier“: Donner drei steht verladen auf dem letzten Tragwagen, daneben auf den Bohlen das MG. Sie kommen von beiden Seiten aus dem Nebel.
+/* Vollserie \u2013 \u201eGleis vier\u201c: Donner drei steht verladen auf dem letzten Tragwagen, daneben auf den Bohlen das MG. Sie kommen von beiden Seiten aus dem Nebel.
    Der Zug fährt erst, wenn die Bremse fünf bar hat. So lange hält man den Wagen. Raketen schickt Donner eins von draußen, sechs auf einen Zuruf.
    Baut auf dem MG am Maisfeld auf (vs-flach.js, vs-flachspiel.js) und auf dem Containerbahnhof (vs-bahnhof*.js). Beide bleiben unverändert, hier steht nur, was anders ist.
    Bewusst ein heutiger Umschlagbahnhof bei Nebel: Containerstapel, Portalkran, Tragwagen, E-Lok, S-Bahn. Keine geschlossenen Güterwagen, keine Rampe, kein Draht, keine Türme,
    kein suchender Scheinwerfer, kein Gepäck, keine Kittel. Niemand steckt in einem Güterwagen, festhalten können sie sich nur an der offenen Ladefläche neben dem MG. Das bleibt so.
-   Achsen: Der Zug liegt längs in x auf z = 0, vorn ist −x. Seite A = −z (Containerstapel, Kran), Seite B = +z (S-Bahn). Winkel: 0 = Seite A, π/2 = Zugende, π = Seite B. */
+   Achsen: Der Zug liegt längs in x auf z = 0, vorn ist \u2212x. Seite A = \u2212z (Containerstapel, Kran), Seite B = +z (S-Bahn). Winkel: 0 = Seite A, \u03c0/2 = Zugende, \u03c0 = Seite B. */
 (function () {
 'use strict';
 var VS = window.VS, T, Z = VS.ZUST, V = VS.VERH, S = Math.sin, C = Math.cos, PI = Math.PI, H2 = Math.hypot, KL = VS.klemm, WE = VS.weich, MI = VS.misch, Q = VS.Q, D = VS.DING,
@@ -9941,7 +9949,7 @@ var GRIFF = [3.6, 4.2, 4.75, 5.25, 5.75];                                // hier
 VS.GLEIS4 = { bar: 78, stau: [11, 8], haelt: [7, 5], ruf: 9, spaet: 6.5, warte: 7, faul: 2.5, haufen: 7, nah: 7, klopf: [8.4, 13], hoch: [.96, .82, .7], quer: .84, fenster: [1.7, 2.7], heraus: .95, rennt: .34, reserve: 60, gang: 3.5, gnade: .34 };
 var G4 = VS.GLEIS4;
 
-// ═══ Wellen: [Sekunde, x, z, Radius, Anzahl, Art, Pfad]   Art: '' = im Marsch, 'r' = rennen, 'd' = Aufgedunsene, 's' = steht schon da. Pfad: 1 bis 3 = Gassen zwischen den Containern, 5 = aus der S-Bahn, 0 = frei ═══
+// \u2550\u2550\u2550 Wellen: [Sekunde, x, z, Radius, Anzahl, Art, Pfad]   Art: '' = im Marsch, 'r' = rennen, 'd' = Aufgedunsene, 's' = steht schon da. Pfad: 1 bis 3 = Gassen zwischen den Containern, 5 = aus der S-Bahn, 0 = frei \u2550\u2550\u2550
 VS.WELLEN.gleis = [[0, 7.4, -19.4, 1.3, 6, 's'], [0, -4.9, -20.5, 1.2, 4, 's'],
   [1.5, 0, -20, 0, 5, '', 2], [4.5, 0, -20, 0, 5, '', 1], [7, 0, -20, 0, 4, '', 3], [8.5, 0, -20, 0, 14, '', 2], [11, 0, -20, 0, 5, '', 1], [14.5, 0, -20, 0, 5, '', 3], [16, 0, -26, 0, 4, 'r', 2],
   [23, 0, 0, 0, 10, '', 5], [27, 0, -20, 0, 4, '', 1], [29.5, 0, 0, 0, 9, '', 5], [32, 40, 1.6, 1.4, 4, 'r'],
@@ -9952,7 +9960,7 @@ function winkel(x, z) { var a = Math.atan2(x, -z); return a < -1.75 ? a + 2 * PI
 function inBahn(x, z) { return z > 12.5 && z < 15.5 && (Math.abs(x - SBAHN[0]) < 10.25 || Math.abs(x - SBAHN[1]) < 10.25); }
 function tuerBei(x) { for (var i = 0, b = 0, m = 1e9; i < 8; i++) if (Math.abs(TUER[i] - x) < m) { m = Math.abs(TUER[i] - x); b = i; } return b; }
 
-// ═══ Netze: Bohlen, Zurrketten, Lafette, Riegel ═══
+// \u2550\u2550\u2550 Netze: Bohlen, Zurrketten, Lafette, Riegel \u2550\u2550\u2550
 var gebaut = 0;
 function netze(spar) {
   if (gebaut === (spar ? 1 : 2)) return; gebaut = spar ? 1 : 2; HE.netze(spar); var U = GB.U, w = VS.wuerfel(23), n, i, s, a, P, y = DECK;
@@ -9973,7 +9981,7 @@ function netze(spar) {
   n = GB.neu(3); n.kiste(-.26, -.20, -.16, .26, .20, .16, U); n.st = 22; n.kiste(-.05, .16, -.05, .05, .5, .05, U); n.st = 30; n.rohr([[0, 0, .15], [0, 0, .24], [0, 0, .245]], [.13, .12, .01], 12); VS.BAU.g4riegel = [GB.teil('g4_riegel', n, { mitte: [0, 0, 0], dunkel: -1 })];
 }
 
-// ═══ Dinge, die es nur hier gibt ═══
+// \u2550\u2550\u2550 Dinge, die es nur hier gibt \u2550\u2550\u2550
 var nix = function () { };
 D.g4wagen = { neu: function (k, d) { d.klein = 1; }, treffer: function (k, d, s) { if (s > .3) d.russ = Math.min(.6, d.russ + s * .2); } };
 // Kran, um 90 Grad gedreht: Der Träger läuft vor den Containerblöcken entlang. zu = 1: Der Container ist unten. a = Pendeln
@@ -9992,7 +10000,7 @@ D.g4box = {
   zeige: function (d, aus) { aus(VS.BNR[VS.BAU.lang1[0][0]], d.x, d.my, d.mz, S(d.kipp / 2), 0, 0, C(d.kipp / 2), 1, d.f, d.russ, 0); }
 };
 
-// ═══ Die Szene ═══
+// \u2550\u2550\u2550 Die Szene \u2550\u2550\u2550
 VS.Gleis4 = function (r, o) { T = window.THREE; FLK.call(this, r, o); var sp = this.strahler; sp.angle = .62; sp.penumbra = 1; sp.decay = .55; };
 var P = VS.Gleis4.prototype = Object.create(FL); P.constructor = VS.Gleis4; P.gleis4 = true;
 
@@ -10065,7 +10073,7 @@ P.gemeldet = function (m, B) {
   }
 };
 
-// ═══ Wer läuft wohin ═══  0 = zum Wagen, 1 = Sirene, 5 bis 7 = Gassen, 8 bis 15 = Türen der S-Bahn
+// \u2550\u2550\u2550 Wer läuft wohin \u2550\u2550\u2550  0 = zum Wagen, 1 = Sirene, 5 bis 7 = Gassen, 8 bis 15 = Türen der S-Bahn
 P.wohin = function (pl, x, z, aus) {
   var X = this.m.X, dx, dz, l, q, se = z < 0 ? -1 : 1, b = this.box; if (pl === 1) { q = this.kern.wege[1] || this.kern.wege[0]; dx = q.x - x; dz = q.z - z; }
   else if (z > 12.35 && inBahn(x, z)) { q = TUER[pl > 7 ? pl - 8 : tuerBei(x)]; if (Math.abs(q - x) > .45) { dx = q - x; dz = (13.75 - z) * .9; } else { dx = (q - x) * .8; dz = -1.6; } }
@@ -10079,7 +10087,7 @@ P.wohin = function (pl, x, z, aus) {
   l = H2(dx, dz) || .01; aus[0] = dx / l; aus[1] = dz / l; aus[2] = l; return aus;
 };
 
-// ═══ Was im Weg steht: Kugeln und Blicke gehen nicht durch Container ═══
+// \u2550\u2550\u2550 Was im Weg steht: Kugeln und Blicke gehen nicht durch Container \u2550\u2550\u2550
 P.kaesten = function () {
   var L = this.kaestenL || (this.kaestenL = []), n = 0, i, q, d, h; function dazu(x0, x1, y0, y1, z0, z1) { var k = L[n] || (L[n] = [0, 0, 0, 0, 0, 0]); n++; k[0] = x0; k[1] = x1; k[2] = y0; k[3] = y1; k[4] = z0; k[5] = z1; }
   for (i = 0; i < this.stapel.length; i++) { q = this.stapel[i]; d = q[0]; if (d.weg) continue; h = d.rest & 4 ? 7.86 : d.rest & 2 ? 5.24 : d.rest & 1 ? 2.62 : 0; if (h) dazu(d.x - q[1], d.x + q[1], 0, h, d.z - q[2], d.z + q[2]); } d = this.box; if (d.ph === 2) dazu(d.x - 6.1, d.x + 6.1, 0, 2.44, d.z - BH, d.z + BH); else dazu(d.x - 6.1, d.x + 6.1, d.my - BH, d.my + BH, d.mz - BT, d.mz + BT); L.length = n; return L;
@@ -10097,7 +10105,7 @@ P.verdeckt = function (x, z) {
 };
 P.mgSieht = function (i) { return !this.verdeckt(this.kern.u.x[i], this.kern.u.z[i]); };
 
-// ═══ Jeder Schritt ═══
+// \u2550\u2550\u2550 Jeder Schritt \u2550\u2550\u2550
 P.tempoMessen = function (ds) { var k = this.kern, u = k.u, A = this.vA, W = this.vV, i, q, t; this.vT += ds; if (this.vT < .2) return; t = this.vT; this.vT = 0; for (i = 0; i < k.n; i++) { q = (u.x[i] - A[i * 2]) / t; W[i * 2] = q > 6 || q < -6 ? 0 : q; q = (u.z[i] - A[i * 2 + 1]) / t; W[i * 2 + 1] = q > 6 || q < -6 ? 0 : q; A[i * 2] = u.x[i]; A[i * 2 + 1] = u.z[i]; } };
 // Unter dem Container liegt Stauholz. Wer drübersteigt, wird langsam, und dahinter staut es sich
 P.holzSchritt = function () {
@@ -10125,7 +10133,7 @@ P.schlussSchritt = function (ds) {
 P.abSchritt = function (ds) { var a = this.ab, M = this.m, v0 = M.v; a.t += ds; M.v = a.t < 1.0 ? 0 : Math.min(6.4, M.v + (a.t < 3 ? .55 : .85) * ds); M.acc = 0; M.vx = -M.v; M.X -= M.v * ds; this.kern.wege[0].x = M.X + MGX; a.st += M.v * ds; if (a.st > 6) { a.st -= 6; a.sto = 1; if (this.beiStoss) this.beiStoss(M.v); } a.sto = Math.max(0, (a.sto || 0) - ds * 6); this.wackel = -.012 * S((a.sto || 0) * PI) * Math.min(1, M.v / 3); if (!v0 && M.v > 0) { this.wirkung.ruck(M.X, 0, .35, .7); this.klang('quietscht', M.X - 20, 0); } };
 P.strom = function () { var e = this.fin; if (!e || e.art !== 'liegt') return 1; return e.t > 1.7 ? .15 : (S(e.t * 47) * S(e.t * 31) > -.15 ? 1 : .2); };
 
-// ═══ Wer kommt wann ═══
+// \u2550\u2550\u2550 Wer kommt wann \u2550\u2550\u2550
 P.wellenSchritt = function (ds) { var A = this.plan; if (this.vor || this.fin) return; this.wt += ds; this.nachschub(ds); while (A.length && A[0][0] <= this.wt) this.welleRaus(A.shift()); };
 // Schießt einer so gut, dass niemand mehr da ist, kommen noch welche nach. In den Atempausen nicht
 P.nachschub = function (ds) {
@@ -10148,7 +10156,7 @@ P.gaesteSchritt = function (ds) {
 };
 P.nochDa = function () { var n = this.kern.lebende() + this.steig.length, i, u = this.kern.u; this.plan.forEach(function (e) { n += e[4]; }); if (this.extra) for (i in this.extra) if (u.zu[i] && u.leben[i]) n--; return Math.max(0, n); };
 
-// ═══ Am Wagen ═══
+// \u2550\u2550\u2550 Am Wagen \u2550\u2550\u2550
 P.naheSchritt = function (ds) {
   var k = this.kern, u = k.u, w = k.w, M = this.m, i, n = 0, x, z, az, an = M.phase === 'stellung' && !this.vor && !this.ab, hoch = this.breite < this.hoehe, wer = -1, lang = hoch ? 1.3 : 1.7, h, g, W; for (i = 0; i < k.n; i++) {
     if (u.zu[i] !== Z.lebt && u.zu[i] !== Z.kriecht) { this.blechT[i] = 0; continue; } x = u.x[i] - M.X; z = u.z[i]; az = Math.abs(z); if (u.verh[i] === V.steht) { if (z < 0 && (M.t > 4 && w() < ds * .8 || this.sc.schuss > 5)) { u.verh[i] = V.marsch; u.ziel[i] = 0; u.tempo[i] *= G4.gang; } continue; }
@@ -10177,7 +10185,7 @@ P.puppeAmWagen = function (n, P0, b, A) {
   return true;
 };
 
-// ═══ Donner eins auf Zuruf ═══
+// \u2550\u2550\u2550 Donner eins auf Zuruf \u2550\u2550\u2550
 // Der dickste Haufen: w = nur in dieser Richtung suchen. Nie näher als G4.nah an das Gleis
 P.dickste = function (w, weite, vor) {
   var k = this.kern, u = k.u, E = this.augeP, W = this.vV, b = 0, X = 0, Y = 0, m = 0, i, j, n, v, x, z, az, dx, dz; vor = vor || 0; for (i = 0; i < k.n; i++) {
@@ -10210,7 +10218,7 @@ P.raketenMalen = function () {
   for (i = this.flug.length - 1; i >= 0; i--) { f = this.flug[i]; if (f.aus || f.x === undefined || n > 3) continue; m = this.rk[n]; if (!m) { m = this.rk[n] = this.wagen.raketeNetz(); this.szene.add(m); } n++; m.visible = true; m.position.set(f.x, f.y, f.z); m.quaternion.copy(f.q); m.rotateX(f.t * 38); } for (; n < this.rk.length; n++) this.rk[n].visible = false;
 };
 
-// ═══ Der Container am Kran ═══
+// \u2550\u2550\u2550 Der Container am Kran \u2550\u2550\u2550
 P.riegelOrt = function (v) { return v.set(KRAN.x + this.kran.a * .55, KRAN.lampe, KRAN.z + 1.52); };
 P.riegelTreffer = function (kraft) { var d = this.kran, v = this.o3 || (this.o3 = new T.Vector3()); if (d.zu) return; d.riss += kraft; this.riegelOrt(v); this.wirkung.strahl(0, v.x, v.y, v.z, 9, 2, 8, -.3, .9, .5, .012, .024, 1, 2, [8, 0, 0]); this.klang('metall', v.x, v.z); this.sc.traf = this.uhr; if (d.riss < 4) return; d.zu = 1; this.box.ph = 1; this.box.vy = 0; this.unterBox = 0; this.sc.tat = this.uhr; this.klang('quietscht', v.x, v.z); };
 P.kranSchritt = function (ds) {
@@ -10228,7 +10236,7 @@ P.boxSchlag = function (z, tief, erst) {
 };
 P.unterDrin = function () { var u = this.kern.u, i, n = 0; for (i = 0; i < this.kern.n; i++) if (u.zu[i] && u.leben[i] && Math.abs(u.x[i] - KRAN.x) < 6.3 && u.z[i] > KRAN.z - 1.9 && u.z[i] < KRAN.z + 2.8) n++; return n; };
 
-// ═══ Am MG ═══
+// \u2550\u2550\u2550 Am MG \u2550\u2550\u2550
 // Sehr breite Bilder (Handy quer) schauen etwas höher, sonst hängt der Container am Kran oben aus dem Bild
 P.blickMass = function () { var a = this.breite / this.hoehe, f; if (a < 1) return [66, -.225]; f = WE(1.86, 2.12, a); return [MI(Math.min(56, 2 * Math.atan(.98 / a) * 180 / PI), 52, f), MI(-.205, -.13, f)]; };
 // Schnell umdrehen, immer hinten um das Zugende herum
@@ -10280,7 +10288,7 @@ P.granatSchritt = function (ds) {
   var L = this.gran, k = this.kern, u = k.u, i, j, q, n, t, hit, dx, dz, K = L.length ? this.kaesten() : null; for (i = L.length - 1; i >= 0; i--) { q = L[i]; n = Math.ceil(H2(q.vx, q.vz) * ds / .5); t = ds / Math.max(1, n); hit = false; for (; n > 0 && !hit; n--) { q.x += q.vx * t; q.y += q.vy * t; q.z += q.vz * t; q.vy -= 9.81 * t; if (q.y < .1) { hit = true; break; } for (j = 0; j < K.length; j++) if (q.x > K[j][0] && q.x < K[j][1] && q.y > K[j][2] && q.y < K[j][3] && q.z > K[j][4] && q.z < K[j][5]) { hit = true; break; } if (hit) break; if (inBahn(q.x, q.z) && q.y < 3.9) { hit = true; break; } if (q.y < 3.1) for (j = 0; j < k.n; j++) { if (!u.zu[j] || u.zu[j] === Z.tot || u.zu[j] === Z.puppe) continue; dx = u.x[j] - q.x; dz = u.z[j] - q.z; if (dx * dx + dz * dz < .22 && q.y - u.y[j] < (u.zu[j] === Z.kriecht ? .5 : 1.8)) { hit = true; break; } } } q.t += ds; if (hit) this.knall(q.x, q.z, 1, q.y); if (hit || q.t > 3) L.splice(i, 1); }
 };
 
-// ═══ Licht ═══  Alles steht fest an seinem Platz: Masten, Kran, Baulampen hinter den Gassen, Notlicht der S-Bahn
+// \u2550\u2550\u2550 Licht \u2550\u2550\u2550  Alles steht fest an seinem Platz: Masten, Kran, Baulampen hinter den Gassen, Notlicht der S-Bahn
 P.platzLicht = function (karte, uhr, B) {
   var H = B.hoefe, K = B.kegel, k = this.kern, G = B.boden, i, d, h, c, e, q, x, X0 = this.m.X, v; H.leer();
   for (i = 0; i < B.maste.length; i++) { d = k.dinge[B.maste[i]]; if (d.zu) continue; h = d.lampe === 2 ? HE.flacker(uhr, i, .86) : 1; c = d.w ? -1 : 1; H.dazu(d.x, MH - .3, d.z + .3 * c, 12, GELB[0] * 1.5 * h, GELB[1] * 1.5 * h, GELB[2] * 1.5 * h, 1); karte.dazu(d.x, d.z + 5 * c, 14, 1.15 * h, .69 * h, .30 * h, .8); karte.dazu(d.x, d.z + 10 * c, 11, .46 * h, .28 * h, .12 * h, .8); for (q = -1; q < 2; q += 2) K.dazu(d.x + q * .95, MH - .2, d.z + .3 * c, q * .16, -.93, .36 * c, 13.5, .42, .050 * h, .030 * h, .013 * h, .22); G.lampe(d.x, MH - .3, d.z, .7, 9 * h, 5.4 * h, 2.2 * h); }
@@ -10317,7 +10325,7 @@ P.augenMalen = function () {
   } this.augenN.geometry.setDrawRange(0, n); this.augenN.visible = n > 0; this.augenN.material.uniforms.uPx.value = this.hoehe; if (n) { this.augenB.clearUpdateRanges(); this.augenB.addUpdateRange(0, n * 4); this.augenB.needsUpdate = true; }
 };
 
-// ═══ Kamera ═══
+// \u2550\u2550\u2550 Kamera \u2550\u2550\u2550
 P.kameraStellen = function (dt) {
   var c = this.kam, hoch = this.breite < this.hoehe, w = this.ruettel, z = this.v1, v = this.vor, t, rg = this.ring, s = this.sc, E = this.augeP, R = this.o2, g, n, fi = this.fin, VI = this.visier, frei = this.regie && this.regie.art === 'frei'; this.weitSicht = !v && !frei;
   if (frei) { c.fov = hoch ? 60 : 44; c.near = 1; c.position.set(4, 41, 35); c.up.set(0, 1, 0); z.set(4, 0, -5); c.lookAt(z); c.updateProjectionMatrix(); c.updateMatrixWorld(); return; } this.kt += dt;
@@ -10329,7 +10337,7 @@ P.kameraStellen = function (dt) {
   R.set(s.gx + S(s.gw) * C(s.gn) * s.gl, s.gy + S(s.gn) * s.gl, s.gz - C(s.gw) * C(s.gn) * s.gl); g = this.bildOrt(R.x, R.y, R.z); VI.x = g[0]; VI.y = g[1]; VI.da = g[2];
 };
 
-// ═══════════════ Spielablauf ═══════════════  Nur für diesen Auftrag, sonst läuft alles wie am Maisfeld
+// \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 Spielablauf \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550  Nur für diesen Auftrag, sonst läuft alles wie am Maisfeld
 function feinDa() { return !!(window.matchMedia && matchMedia('(pointer: fine)').matches); }
 // Die Szene bleibt für den nächsten Versuch stehen: Nach jeder Niederlage hält Donner drei mehr aus, nach einem Sieg wieder normal
 function milder(S0, F) { F.gnade = Math.max(.3, 1 - G4.gnade * Math.min(3, S0.g4Pech || 0)); S0.g4Um = 0; }
@@ -10349,7 +10357,7 @@ huelle('flachDraht', function (alt, arg) {
   F.beiAbfahrt = function () { S0.spruch('Maquinista', 'Cinco bares. Freno suelto. Agárrate.', 3.4); S0.sagen.zuletzt = S0.fahrT; if (S0.ton.hatNeu && S0.ton.hatNeu('kuppeln')) { S0.ton.nah('zughorn', .34, -.55, 1, 1); S0.ton.nah('bremsluft', .8, .1); S0.ton.nah('kuppeln', 1, -.25, 1.14); } else S0.ton.nah('stahl', .5, -.4, .7); if (S0.g4) S0.g4.h.classList.add('ab'); }; F.beiLiegt = function () { S0.spruch('Radio', 'Vía cuatro, ¿qué pasa ahí? Vía cuatro, responda.', 3); S0.ton.musik(null); };
 });
 
-// ═══ Anzeige: zweiter Balken für die Bremse, ein Knopf für Donner eins, einer zum Umdrehen ═══
+// \u2550\u2550\u2550 Anzeige: zweiter Balken für die Bremse, ein Knopf für Donner eins, einer zum Umdrehen \u2550\u2550\u2550
 var DREH = '<svg class="s" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 13a8 8 0 0 1 14.6-4.5M19.400 4.200v4.900h-4.900M20 13a8 8 0 0 1-6.200 7.600"/></svg>', PF = ['M22 8 8 28l14 20', 'M8 8l14 20L8 48'];
 function stil() {
   if (document.getElementById('vs-g4-stil')) return; var s = document.createElement('style'); s.id = 'vs-g4-stil'; s.textContent = '.vs-g4 .vs-spruch{top:calc(97px + env(safe-area-inset-top))}.vs-g4 .balken .z+.b+.z{margin-top:6px}.vs-g4 .balken .g4bar i{background:linear-gradient(180deg,#dfe6ec,#7f8d99)}.vs-g4 .balken .g4bar.zu i{background:linear-gradient(180deg,#e9b04a,#8a5a14)}.vs-g4 .g4r,.vs-g4 .g4d{position:absolute;bottom:calc(12px + env(safe-area-inset-bottom));transition:opacity .3s,filter .12s;touch-action:none}.vs-g4 .g4r{left:max(14px,env(safe-area-inset-left));display:grid;grid-template-columns:auto auto;column-gap:11px;justify-content:start;text-align:left;padding:6px 18px 8px 12px;min-height:54px;overflow:hidden}.vs-g4 .g4r .ra{width:12px;height:35px;grid-row:span 2}.vs-g4 .g4r b{font-weight:600;font-size:15.5px;line-height:1.2;align-self:end}.vs-g4 .g4r em{font-style:normal;font-size:13px;line-height:1.2;color:var(--t2);align-self:start;font-variant-numeric:tabular-nums}.vs-g4 .g4r u{position:absolute;left:0;right:0;bottom:0;height:3px;transform-origin:0 50%;background:#e9b04a}.vs-g4 .g4r.warte{filter:brightness(.72)}.vs-g4 .g4r.gut{box-shadow:inset 0 0 0 2px #e9b04a,0 0 14px rgba(233,176,74,.35)}.vs-g4 .g4r.leer{opacity:.45;pointer-events:none}.vs-g4 .g4d{right:max(14px,env(safe-area-inset-right));min-height:54px;padding:0 18px 0 14px;font-size:15.5px}.vs-g4 .g4d kbd,.vs-g4 .g4r kbd{font:600 12px/1 inherit;font-family:inherit;opacity:.6;margin-left:7px}.vs-g4 .g4p{position:absolute;top:50%;width:64px;height:96px;margin-top:-48px;padding:0;background:none;border:0;opacity:0;pointer-events:none!important;transition:opacity .25s;touch-action:none}.vs-g4 .g4p.an{opacity:.95;pointer-events:auto!important}.vs-g4 .g4p.li{left:max(2px,env(safe-area-inset-left))}.vs-g4 .g4p.re{right:max(2px,env(safe-area-inset-right))}.vs-g4 .g4p svg{width:30px;height:56px;fill:none;stroke:#ff5238;stroke-width:5;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 2px rgba(0,0,0,.9)) drop-shadow(0 0 9px rgba(210,40,20,.75))}.vs-g4.kino .g4r,.vs-g4.kino .g4d,.vs-g4.kino .g4p,.vs-g4.ab .g4d{opacity:0;pointer-events:none!important}.hoch .vs-g4 .tipp{bottom:calc(80px + env(safe-area-inset-bottom))}.hoch .vs-g4 .melde{top:calc(94px + env(safe-area-inset-top))}.hoch .vs-g4 .vs-spruch{top:calc(156px + env(safe-area-inset-top))}.flach .vs-g4 .vs-spruch{top:calc(80px + env(safe-area-inset-top))}.flach .vs-g4 .g4r,.flach .vs-g4 .g4d{min-height:46px;bottom:calc(8px + env(safe-area-inset-bottom))}.flach .vs-g4 .g4r .ra{height:29px}.flach .vs-g4 .balken{left:calc(66px + env(safe-area-inset-left));transform:none;width:min(300px,35vw)}.hoch .vs-g4 kbd,.flach .vs-g4 kbd{display:none}.flach .vs-g4 .balken .z{font-size:12.5px}.flach .vs-g4 .balken .b{height:5px;margin-top:2px}.flach .vs-g4 .balken .z+.b+.z{margin-top:3px}'; document.head.appendChild(s);
@@ -10379,22 +10387,22 @@ huelle('flachTon', function () {
 });
 function dtTon(arg) { return arg && arg[0] || 0; }
 
-// ═══ Schadensmeldung ═══
+// \u2550\u2550\u2550 Schadensmeldung \u2550\u2550\u2550
 huelle('flachAb', function (alt, arg) { var F = this.M; alt.apply(this, arg); if (!this.erg || !this.erg.flach) return; this.g4Pech = this.erg.flach.art === 'liegt' ? (this.g4Pech || 0) + 1 : 0; Object.assign(this.erg.flach, { gleis: 1, um: this.g4Um, eigen: F.eigen, box: F.unterBox, eins: F.vonEins, rufe: F.rufe, bar: Math.floor(F.bar * 10) / 10, bahn: F.sbahn.filter(function (d) { return d.zu; }).length }); milder(this, F); });
 huelle('flachZeilen', function (alt, arg) { var E = arg[0], f = E.flach, z = E.zahl, L; if (!f.gleis) return alt.apply(this, arg); L = [['No muertos eliminados', E.tot + ' de ' + E.ges], ['En la ametralladora', f.mg], ['Por Trueno Uno', f.eins]]; if (f.box) L.push(['Bajo el contenedor', f.box]); if (f.pist) L.push(['Por el copiloto', f.pist]); if (this.st.einst.blut) L.push(['Cabezas, brazos, piernas', z.koepfe + ' / ' + z.arme + ' / ' + z.beine]); L.push(['Cohetes / disparos', E.rak + ' / ' + VS.zahl(f.pat)], ['Estado de Trueno Tres', f.art === 'liegt' ? 'siniestro total' : f.wagen + ' %'], ['Salida, vía cuatro', f.art === 'liegt' ? 'cancelada' : 'con cinco bares']); return L; });
 huelle('flachUrteil', function (alt, arg) { var E = arg[0], f = E.flach; if (!f.gleis) return alt.apply(this, arg); if (f.art === 'liegt') { var P1 = feinDa(); return 'El tren sigue ahí. ' + (f.um < 3 ? P1 ? 'También vienen por detrás: Q te da la vuelta.' : 'También vienen por detrás: gira con el botón de abajo a la derecha.' : !f.eigen ? P1 ? 'Trueno Uno dispara si lo llamas: tecla E.' : 'Trueno Uno dispara si lo llamas: botón de abajo a la izquierda.' : !f.box ? 'De la grúa cuelga un contenedor: cuatro impactos en la luz roja.' : 'Trueno Tres también, pero ya no sobre sus ruedas.') + ' Para el próximo intento, Trueno Tres llevará más chapa.'; }
   return E.p >= 95 ? 'Salida con Trueno Tres, casi sin un rasguño. En la vía cuatro ya no espera nadie.' : E.p >= 80 ? 'El tren se fue con el lanzador a bordo. Quien siga en la estación perdió la conexión.' : E.p >= 60 ? 'Salida bajo protesta. Trueno Tres hace ruido, pero viene.' : 'Salida con daños en la chapa. La próxima vez, gira más a menudo.'; });
 
-// ═══ Anmelden ═══
+// \u2550\u2550\u2550 Anmelden \u2550\u2550\u2550
 (VS.NEUORT = VS.NEUORT || {}).gleisvier = { name: 'Terminal de contenedores', ab: 0, eck: 'DRON · 06:30<br>VISIBILIDAD 80 M', wo: 'entre las vías', punkte: [['ziel', 'Defiende el vagón hasta que el freno tenga <b>cinco bares</b>. Entonces sale el tren.'], ['rakete', '<b>Trueno Uno</b> está fuera y manda cohetes si lo llamas: tres, o seis si hay muchos.'], ['box', 'De la grúa cuelga un <b>contenedor</b>. El cierre tiene una luz roja.']], marken: [[0, 0, 'Trueno Tres'], [5, 14, 'Cercanías'], [7.4, -13.2, 'Contenedor en la grúa']] };
 (VS.NEUAUF = VS.NEUAUF || []).push({ id: 'r1', ort: 'gleisvier', name: 'Vía cuatro', uhr: '06:30', n: 380, saat: 7, folge: ['flach'], feld: { wellen: 'gleis', gleis: 1 }, platz: 'stadt', start: 'frueh', plan: ['splitter', 'splitter', 'brand', 'splitter', 'splitter', 'brand'], muni: ['splitter', 'brand', 'oel', 'sirene', 'stickstoff'],
   nach: [['Foxtrot', 'Trueno Tres bajó del vagón en la vía de carga de delante. Ahora va con ustedes.'], ['Conductor', '¿Y el maquinista?'], ['Foxtrot', 'Hizo transbordo. Más dos.']],
   funk: 'Trueno Uno, aquí Foxtrot. Trueno Tres está cargado en la vía cuatro. La locomotora tiene corriente, pero no aire en los frenos. En el vagón hay una ametralladora. Que vaya uno de ustedes. Vienen por los dos lados.' });
 })();
 ;
-/* Vollserie – der Stau als Ziel: Auftrag a2 „Berufsverkehr“.
-   Die Autobahn läuft schnurgerade entlang x (quer = z): Mittelstreifen −5,95 · linke Reihe −3,4 · Gasse um 0 · rechte Reihe 3,7 · Rinne 6,6 · Planke 7,9.
-   Sie kommen durch die Rettungsgasse auf die Kamera zu, also nach −x. Drei Dinge gibt es nur hier:
+/* Vollserie \u2013 der Stau als Ziel: Auftrag a2 \u201eBerufsverkehr\u201c.
+   Die Autobahn läuft schnurgerade entlang x (quer = z): Mittelstreifen \u22125,95 · linke Reihe \u22123,4 · Gasse um 0 · rechte Reihe 3,7 · Rinne 6,6 · Planke 7,9.
+   Sie kommen durch die Rettungsgasse auf die Kamera zu, also nach \u2212x. Drei Dinge gibt es nur hier:
    die Benzinspur (ein Funke, und das Feuer rennt sie entlang, ein Auto nach dem anderen), die Autobahnbrücke (bricht über der Gasse in der Mitte)
    und die Blitze: Erst in ihrem Licht sieht man, dass die Schlange bis zum Horizont geht.
    Feuerwehr und Besatzungen kommen nicht vor, kein Wagen trägt Namen oder Nummern. */
@@ -10407,7 +10415,7 @@ var LACK = [0x2a2d31, 0x55595c, 0x6a1712, 0x1c2c44, 0x7d7c76, 0x35322c, 0x173022
 ST.hang = function (x, z) { var u = BR.x - BR.t, v = BR.x + BR.t; if (z > -22.3 && z < 10.4 || x < u - 11 || x > v + 11) return 0; return x < u ? BR.y * (x - u + 11) / 11 : x <= v ? BR.y : BR.y * (v + 11 - x) / 11; };
 BR.la = BR.naht - BR.a; BR.lb = BR.b - BR.naht; BR.max = Math.asin(BR.u / 7.62);
 
-// ═══ Die Benzinspur ═══  Knoten im Abstand von gut einem Meter, jeder kennt seine Nachbarn. So weiß man von jeder Stelle aus, wann das Feuer wo ankommt
+// \u2550\u2550\u2550 Die Benzinspur \u2550\u2550\u2550  Knoten im Abstand von gut einem Meter, jeder kennt seine Nachbarn. So weiß man von jeder Stelle aus, wann das Feuer wo ankommt
 var ZUEGE = [
   [[11.0, 5.5], [9.4, 6.5], [5.5, 6.75], [1.5, 6.55], [-3, 6.7], [-8, 6.5], [-14, 6.75], [-21, 6.5]],              // rechte Rinne, vom Tanklaster nach vorn
   [[1.5, 6.55], [.8, 5.0], [-.2, 3.0], [-1.2, .1], [-1.9, -2.4], [-2.4, -4.7], [-8, -4.85], [-14, -4.7], [-21, -4.8]],   // quer durch die Gasse, dann die linke Rinne nach vorn
@@ -10441,7 +10449,7 @@ D.spur = {
   }
 };
 
-// ═══ Die Autobahnbrücke ═══  Zwei gute Treffer auf die Fahrbahn, dann bricht sie über der Gasse durch. Beide Hälften klappen nach unten weg
+// \u2550\u2550\u2550 Die Autobahnbrücke \u2550\u2550\u2550  Zwei gute Treffer auf die Fahrbahn, dann bricht sie über der Gasse durch. Beide Hälften klappen nach unten weg
 function hoehe(d, z) { return z < BR.naht ? BR.y - Math.tan(d.kipp) * (z - BR.a) : BR.y - Math.tan(d.kipp) * (BR.b - z); }
 D.ueber = {
   neu: function (k, d) { d.licht = 0; d.hoehe = 1; d.kipp = 0; d.vk = 0; d.riss = -9; }, zeige: nix,
@@ -10458,7 +10466,7 @@ D.ueber = {
     k.sperre(BR.x, 1.7, 9.4, 14, 0, 1); k.weg(ST.aus[0], ST.aus[1], 0); k.krach(BR.x + 8, 0, 24, 5); k.melde('ueberliegt', BR.x, BR.naht, k.zahl.tot - n);
   }
 };
-// ═══ Von hinten kommt es laufend nach ═══  Erst durch die Gasse. Liegt die Brücke oder wird es dort zu eng, kommen sie in Wellen über die Gegenfahrbahn, und die Schnellen rennen
+// \u2550\u2550\u2550 Von hinten kommt es laufend nach \u2550\u2550\u2550  Erst durch die Gasse. Liegt die Brücke oder wird es dort zu eng, kommen sie in Wellen über die Gegenfahrbahn, und die Schnellen rennen
 D.stnach = {
   neu: function (k, d) { d.licht = 0; d.gaeste = 0; d.st = .4; d.klein = 1; d.uhr = 0; d.aus = 0; }, treffer: nix, zeige: nix,
   schritt: function (k, d, dt) {
@@ -10469,12 +10477,12 @@ D.stnach = {
   }
 };
 
-// ═══ Oben hängt einer mit der Nase über der Böschung ═══  Seine Scheinwerfer zeigen, was da herunterkommt
+// \u2550\u2550\u2550 Oben hängt einer mit der Nase über der Böschung \u2550\u2550\u2550  Seine Scheinwerfer zeigen, was da herunterkommt
 D.sthang = {
   neu: function (k, d) { d.y = BR.y - .10; d.nei = -.36; d.licht = 1; }, treffer: function (k, d, s) { if (s > .5 && d.licht) { d.licht = 0; d.russ = .75; k.melde('scheiben', d.x, d.z, d.w, d.r, 1); } },
   zeige: function (d, aus) { var L = VS.BAU[d.bau], q0 = Q.qm(Q.qy(d.w), Q.qz(d.nei)), i, v, q; for (i = 0; i < L.length; i++) { if (!(d.rest >> i & 1)) continue; v = Q.qv(q0, L[i][1]); q = Q.qm(q0, L[i][2]); aus(VS.BNR[L[i][0]], d.x + v[0], d.y + v[1], d.z + v[2], q[0], q[1], q[2], q[3], 1, d.f, d.russ, d.licht); } }
 };
-// ═══ Der Film auf dem Wasser: schillert, solange er nicht brennt ═══
+// \u2550\u2550\u2550 Der Film auf dem Wasser: schillert, solange er nicht brennt \u2550\u2550\u2550
 function Film(F, spar) {
   T = window.THREE; var K = ST.kn, P = [], U = [], N = [], I = [], w = VS.wuerfel(9), i, j, r1 = VS.rausch2(17), s, a, b, n; this.F = F;
   function breit(q) { return .30 + .46 * r1(q.x * .31, q.z * .31 + 7) + .9 * Math.exp(-(Math.pow(q.x - ST.lache[0], 2) + Math.pow(q.z - ST.lache[1], 2)) / 5); }
@@ -10496,7 +10504,7 @@ Film.prototype = {
   weg: function () { this.F.szene.remove(this.m); this.m.geometry.dispose(); this.m.material.dispose(); }
 };
 
-// ═══ Bis zum Horizont: Umrisse, die nur der Blitz zeigt ═══
+// \u2550\u2550\u2550 Bis zum Horizont: Umrisse, die nur der Blitz zeigt \u2550\u2550\u2550
 function Fernvolk(F, spar) {
   T = window.THREE; var c = document.createElement('canvas'), x, w = VS.wuerfel(404), i, X, h, b, g, m, M = new T.Matrix4(), n = spar ? 16 : 34, z, t; c.width = 1024; c.height = 128; x = c.getContext('2d'); x.fillStyle = '#fff';
   for (i = 0; i < 74; i++) { X = 12 + i / 74 * 1000 + w.von(-5, 5); h = w.von(92, 116); b = h * .125; t = 128 - h; x.save(); x.translate(X, 128); x.rotate(w.von(-.07, .07)); x.translate(-X, -128); x.beginPath(); x.ellipse(X + w.von(-3, 3), t + b * .62, b * .46, b * .62, w.von(-.3, .3), 0, 7); x.fill(); x.beginPath(); x.moveTo(X - b * .3, t + b * 1.0); x.lineTo(X - b * 1.05, t + b * 1.6); x.lineTo(X - b * 1.2, t + h * .52); x.lineTo(X - b * .85, t + h * .53); x.lineTo(X - b * .7, 128); x.lineTo(X - b * .08, 128); x.lineTo(X, t + h * .56); x.lineTo(X + b * .1, 128); x.lineTo(X + b * .75, 128); x.lineTo(X + b * .85, t + h * .52); x.lineTo(X + b * 1.18, t + h * .5); x.lineTo(X + b * 1.0, t + b * 1.6); x.lineTo(X + b * .3, t + b * 1.0); x.closePath(); x.fill(); x.restore(); }
@@ -10508,7 +10516,7 @@ function Fernvolk(F, spar) {
 }
 Fernvolk.prototype.weg = function () { this.F.szene.remove(this.m); this.m.geometry.dispose(); this.m.material.dispose(); this.m.dispose(); this.t.dispose(); };
 
-// ═══ Ein Blitz am Horizont ═══
+// \u2550\u2550\u2550 Ein Blitz am Horizont \u2550\u2550\u2550
 function Blitz(F) {
   T = window.THREE; var c = document.createElement('canvas'), x, w = VS.wuerfel(88), y; c.width = 256; c.height = 512; x = c.getContext('2d'); x.lineCap = 'round';
   function ast(X, Y, W, br, l) { var i, a = X, b = Y, e; for (i = 0; i < l; i++) { e = W + w.von(-.75, .75); X += Math.sin(e) * 13; Y += Math.cos(e) * 13; x.strokeStyle = 'rgba(255,255,255,' + Math.min(1, br * .42) + ')'; x.lineWidth = br; x.beginPath(); x.moveTo(a, b); x.lineTo(X, Y); x.stroke(); a = X; b = Y; if (br > 1.2 && w() < .16) ast(X, Y, W + w.von(-1.1, 1.1), br * .5, 5 + w.ganz(9)); if (Y > 505) return; } }
@@ -10520,10 +10528,10 @@ Blitz.prototype = {
   stand: function (f) { this.m.visible = f > .03; this.m.material.uniforms.uB.value = f; }, weg: function () { this.F.szene.remove(this.m); this.m.geometry.dispose(); this.m.material.dispose(); this.t.dispose(); }
 };
 
-// ═══ Einfacher Wagen für die Ferne ═══
+// \u2550\u2550\u2550 Einfacher Wagen für die Ferne \u2550\u2550\u2550
 function fernauto() { if (VS.BAU.stfern) return; var GB = VS.BAHNHOF, n = GB.neu(2), U = GB.U; n.kiste(-2.2, .34, -.88, 2.2, .86, .88, U); n.st = 9; n.kiste(-1.55, .86, -.74, .85, 1.42, .74, U); n.st = 4; [[-1.4, -.8], [-1.4, .8], [1.4, -.8], [1.4, .8]].forEach(function (p) { n.kiste(p[0] - .32, 0, p[1] - .1, p[0] + .32, .62, p[1] + .1, U); }); VS.BAU.stfern = [GB.teil('st_fern', n, { dunkel: -1 })]; n = GB.neu(2); n.kiste(-4.5, .9, -1.22, 2.1, 3.7, 1.22, U); n.st = 1; n.kiste(2.4, .5, -1.18, 4.5, 3.0, 1.18, U); n.st = 4; [-3.4, -2.2, 3.4].forEach(function (x) { n.kiste(x - .5, 0, -1.1, x + .5, .98, 1.1, U); }); VS.BAU.stfernl = [GB.teil('st_fernl', n, { dunkel: -1 })]; }
 
-// ═══ Zeitlupen ═══
+// \u2550\u2550\u2550 Zeitlupen \u2550\u2550\u2550
 // Das Feuer rennt zum Tanklaster: Die Kamera fliegt über der Gasse hinterher. Oder es rennt auf uns zu: Dann fliegt sie davor her
 function spurRegie(k, d, hoch) {
   var W = ST.weite(d.kn), N = ST.kn[d.kn], t0 = ST.tank[0], te = k.dinge[k.stTank], hin = te.zu === 0 && !te.weg && W[0] > 9, xi = N.x, v = ST.v;
@@ -10537,7 +10545,7 @@ function brRegie(r, hoch) {
 }
 function fest(F, art, R, rest) { F.festMerken(art, R, rest); return F.regieFest(R, rest); }
 
-// ═══ Meldungen in Bild und Ton ═══
+// \u2550\u2550\u2550 Meldungen in Bild und Ton \u2550\u2550\u2550
 function melden(F, B, m) {
   var a = m[0], k = F.kern, X = F.wirkung, w = X.w, g = X.guete, i, x = m[1], z = m[2], d, r;
   if (a === 'spuran') { d = k.dinge[k.stSpur]; F.klang('fauch', x, z); if (F.beiGross) F.beiGross('spur', x, z); fest(F, 'spur', spurRegie(k, d, F.hoehe > F.breite), .05); }
@@ -10552,7 +10560,7 @@ function melden(F, B, m) {
 }
 function saat(i) { return ((i * 37) % 97) / 97 * .98; }
 
-// ═══ Der Ort ═══
+// \u2550\u2550\u2550 Der Ort \u2550\u2550\u2550
 function deckel(nb, ns, z0, z1, off) {
   var x = BR.x, t = BR.t, y1 = BR.y, q, G = [.36, .36, .35], H = [.42, .42, .41], s = [.15, .157, .165]; nb.kiste(x - t, x + t, z0, z1, BR.u, y1, G, ''); [[x - t - .25, x - t + .1], [x + t - .1, x + t + .25]].forEach(function (p) { nb.kiste(p[0], p[1], z0, z1, y1 - .5, y1 + .26, H, ''); });
   [x - t - .06, x + t + .06].forEach(function (X) { var a = X < x && off ? off : z0; for (q = a + .5; q < z1; q += 1.9) ns.kiste(X - .03, X + .03, q - .03, q + .03, y1 + .2, y1 + 1.1, s, 'uo'); [.62, 1.08].forEach(function (h) { ns.kiste(X - .035, X + .035, a, z1, y1 + h, y1 + h + .06, s, ''); }); });
@@ -10569,7 +10577,7 @@ VS.ORTE.stau = {
     B.boden = new VS.Gelaende(F, { x0: -58, z0: -46, b: 144, t: 84, punkte: spar ? 170 : 250, nass: .92, einfach: spar, weit: 1700, regen: 1, kurve: { x0: bahn.x0, d: bahn.d, halb: 5.8, linie: 4 },
       mischen: function (x, z) { var q = Math.abs(z - MI), n = r1(x * .12, z * .12), wa = WE(16, 21, q + (r2(x * .11, z * .11) - .5) * 4), m = KL((n - .52) * 2.6, 0, .8) * (1 - wa); return [KL(1 - m - wa, 0, 1), m, 0, wa]; },
       pfuetze: function (x, z) { var n = r1(x * .055 + 7, z * .19), b = Math.abs(z - MI); return KL(.36 + (n - .5) * 1.30 + .20 * WE(1.0, .2, Math.abs(z - 1.9)) + .20 * WE(1.0, .2, Math.abs(z + 2.0)) + .26 * WE(1.4, .2, Math.abs(z - 6.5)) - .4 * WE(13, 17, b), 0, 1); } });
-    // ── Feste Bauten: Planken, Lärmschutzwand, Schilderbrücke, Brücke ──
+    // \u2500\u2500 Feste Bauten: Planken, Lärmschutzwand, Schilderbrücke, Brücke \u2500\u2500
     A = B.A = { w: VS.wuerfel(71), einf: spar, offen: [], sperrT: [], lampen: [], tun: null, dach: [] }; ['stahl', 'beton', 'erde', 'led', 'schild'].forEach(function (n) { A[n] = new VS.Streckennetz(bahn); });
     AT.schilderbruecke(A, 56, [['stau', -4.3, -.1, 1.76, [3.2, 3.2, 3.2], [.9, .5, .08]], ['zentrum', .4, 4.9, 2.9]]); [[7.9, -1], [MI + .62, 1], [MI - .62, -1]].forEach(function (p) { AT.planke(A, p[0], p[1], -66, 190); }); AT.planke(A, 2 * MI - 7.9, 1, -66, -14); AT.planke(A, 2 * MI - 7.9, 1, 17, 190); AT.laermwand(A, -64, 24, 10.6, 4.2);
     deckel(A.beton, A.stahl, -46, BR.a, -22.6); deckel(A.beton, A.stahl, BR.b, 23); var x0 = BR.x - BR.t, x1 = BR.x + BR.t, G = [.32, .32, .31], ER = [.05, .06, .035]; A.beton.kiste(BR.x - 3.8, BR.x + 3.8, MI - .42, MI + .42, 0, BR.u, G, 'uo'); [[9.3, 10.4], [-22.3, -21.2]].forEach(function (p) { A.beton.kiste(x0, x1, p[0], p[1], 0, BR.u, G, 'uo'); });
@@ -10582,7 +10590,7 @@ VS.ORTE.stau = {
       for (q = 0; q < 13; q++) { var X = BR.x - 4.2 + q * .7, y = BR.u + w.von(.15, .95), l = w.von(.25, .8) * h[3]; ns.kiste(X - .02, X + .02, Math.min(z, z + l), Math.max(z, z + l), y, y + .04, [.16, .09, .05], ''); }
       [[nb, A.mB, 1], [ns, A.mS, 1], [nt, A.mT, 0]].forEach(function (t) { var m = t[0].fertig(F, t[1], { schatten: !!t[2] }); if (!m) return; m.geometry.translate(-BR.x, -BR.u, -h[2]); m.position.set(BR.x, BR.u, h[2]); M.push(m); }); H.push({ m: M, r: h[3] });
     });
-    // ── Fahrzeuge. hi = fährt von uns weg, zeigt also die Rückleuchten ──
+    // \u2500\u2500 Fahrzeuge. hi = fährt von uns weg, zeigt also die Rückleuchten \u2500\u2500
     B.fern = [];
     function auto(bau, x, z, dr, an, o) { if (spar && x > 46 && o && o.hi) { B.kulisse(bau === 'laster' ? 'stfernl' : 'stfern', x, z, 0, { f: w.aus(LACK) }); B.fern.push([x, z, 0, bau === 'laster' ? 4.5 : 2.2, w(), 0]); return null; } return B.auto(bau, x, z, dr, Object.assign({ f: bau === 'laster' ? w.aus([0x3d4a52, 0x5a3228, 0x47503a, 0x6b6a62]) : bau === 'krankenwagen' ? 0xc9c7bd : bau === 'bus' ? 0xa8a390 : w.aus(LACK), an: an, licht: an }, o || {})); }
     L = [[-25.5, 'a2', 3], [-18.6, 'a1', 1], [-11.6, 'a2', 1, { gaeste: 2 }], [-5.7, 'a1', 1], [5.0, 'a1', 3], [23.6, 'a2', 1], [29.9, 'a1', 1], [36.6, 'a2', 1], [45.0, 'laster', 1], [53.4, 'a1', 1], [60.2, 'a2', 3], [66.9, 'a1', 1]]; L.forEach(function (v) { auto(v[1], v[0], v[1] === 'laster' ? 4.4 : 3.72 + w.von(-.14, .14), w.von(-.07, .07), v[2], Object.assign({ hi: 1 }, v[3] || {})); });
@@ -10593,7 +10601,7 @@ VS.ORTE.stau = {
     [[9.0, 2.0], [8.4, 4.4], [8.9, 7.0], [20.2, 2.3], [20.8, 6.6]].forEach(function (p) { B.kram('bake', p[0], p[1], w() * 6); }); for (i = 0; i < 11; i++) B.kram(w() < .7 ? 'koffer' : 'sack', w.von(-18, 60), w.von(-2.2, 2.4), w() * 6, { f: w.aus([0x3a2a24, 0x20303c, 0x4a1a1a, 0x2a2a2a]) });
     B.flut(21.6, 9.1, 9, -.5); B.flut(45.6, -19.3, 36, -10.6); if (!spar) B.flut(10.5, -19.5, 1, -11.4); k.stHang = k.ding({ art: 'sthang', bau: 'a2', x: 26.9, z: -29.4, w: PI + .22, r: 1.6, f: 0x7d7c76, sperr: [4.4, 1.9] }).nr; B.brand(42.4, 1.0, -3.4, 1.55); if (!spar) B.brand(65, 1.0, -9.8, 1.3);
     if (F.blutAn) for (i = 0; i < 34; i++) F.wirkung.fleck(0, w.von(-26, 66), w.von(-2.6, 2.9), w.von(.4, 1.3), undefined, w.von(.45, .9), w.von(1, 2.4));
-    // ── Die drei Besonderheiten ──
+    // \u2500\u2500 Die drei Besonderheiten \u2500\u2500
     k.stSpur = k.ding({ art: 'spur', x: 0, z: 0, r: 60 }).nr; k.stBr = k.ding({ art: 'ueber', x: BR.x, z: BR.naht, r: 4.4 }).nr; k.stNach = k.ding({ art: 'stnach', x: 72, z: 0, r: .1, fern: 1 }).nr; k.glatt(ST.lache[0], ST.lache[1], 1.15, 1e5);
     k.stufe = .001; k.grund = F.wirkung.hoehe = ST.hang; (function (p, ab) { p.boden = function (x, z, y) { var g = ST.hang(x, z); return g > 0 ? g : ab ? ab.call(p, x, z, y) : 0; }; })(k.puppen, k.puppen.boden); k.sperre(26.4, -22.4, 20.8, .3, 0, 1);
     k.sperre(35, MI + .62, 98, .3, 0, 1); k.sperre(20, 7.9, 130, .3, 0, 1); k.ausgang = ST.aus.slice(); k.weg(ST.aus[0], ST.aus[1], 0);
@@ -10602,14 +10610,14 @@ VS.ORTE.stau = {
     // Bäume: links hinter der Gegenfahrbahn, rechts erst hinter der Brücke
     L = []; for (i = 0; i < (spar ? 60 : 180); i++) { x = w.von(-30, 170); d = w() < .5 ? -24 - Math.pow(w(), 1.4) * 40 : 17 + Math.pow(w(), 1.3) * 42; if (d > 0 && x < 4 || Math.abs(x - BR.x) < 17 && d < 52 && d > -48 || d < 0 && x > -9 && x < 17 && d > -40) continue; L.push([w.aus(['fichte0', 'fichte1']), x, d, w.von(.95, 1.8), w() * 6.28]); } for (i = 0; i < (spar ? 10 : 30); i++) { x = w.von(-24, 120); if (Math.abs(x - BR.x) < 6) continue; L.push(['busch', x, MI + w.von(-.25, .25), w.von(.34, .62), w() * 6.28]); } for (i = 0; i < (spar ? 14 : 46); i++) { e = w(); d = w() < .6 ? 11.4 + Math.pow(w(), 1.3) * 30 : -23.4 - Math.pow(w(), 1.3) * 30; L.push(['busch', x0 - 11 + 11 * e, d, w.von(.5, 1.3), w() * 6.28, BR.y * e - .12]); } for (i = 0; i < (spar ? 8 : 26); i++) L.push(['busch', w.von(-24, 15), w() < .5 ? w.von(11.6, 16) : w.von(-24, -20.6), w.von(.45, 1.1), w() * 6.28]); B.wald(L);
 
-    // ── Treffer auf die Brücke: Solange sie steht, schlägt es oben ein und schützt, was darunter ist ──
+    // \u2500\u2500 Treffer auf die Brücke: Solange sie steht, schlägt es oben ein und schützt, was darunter ist \u2500\u2500
     function drauf(x, z) { return Math.abs(x - BR.x) < BR.t + .3 && z > -33 && z < 22 && (z < BR.a - .2 || z > BR.b || k.dinge[k.stBr].zu === 0); } var KE = k.einschlag;
     k.einschlag = function (art, x, z, y, nx, nz) { if (!(y > 0) && drauf(x, z)) { y = BR.y + .1; nx = -1; nz = 0; } return KE.call(k, art, x, z, y, nx, nz); };
     F.bodenPunkt = function (x, y) { var p = VS.Feld.prototype.bodenPunkt.call(this, x, y), o, r, t, X, Q; o = this.ray.ray.origin; r = this.ray.ray.direction; if (p && r.y < -.001) { X = p.x; Q = p.z; for (t = 0; t < 9; t++) { var hh = ST.hang(X, Q), tt = (hh - o.y) / r.y; X = o.x + r.x * tt; Q = o.z + r.z * tt; } if (hh > .05 && Math.abs(ST.hang(X, Q) - hh) < .3) p = new T.Vector3(X, hh, Q); } if (r.y < -.001 && o.y > BR.y) { t = (BR.y - o.y) / r.y; X = o.x + r.x * t; Q = o.z + r.z * t; if (drauf(X, Q)) { p = new T.Vector3(X, BR.y, Q); p.wand = { x: X, y: BR.y + .1, z: Q, nx: -1, nz: 0, t: t, oben: 1 }; } } return p; };
     F.zielring = function (o) { var h = o && o.y > 5; VS.Feld.prototype.zielring.call(this, h ? { x: o.x, z: o.z, r: o.r, y: 0, nx: 0, nz: 0 } : o); if (h && this.ring) this.ring.position.y = BR.y + .12; };
     B.nahOrte = function (x, z, weiter) { if (z < -19 || ST.hang(x, z) > 0) return []; if (z > 7.6 || Math.abs(x - BR.x) < 9) return null; var L = [], d = weiter || 0, g = z < -5, lo = g ? -17.7 : -2.1, hi = g ? -7.8 : 2.5, m = g ? MX(z, -12.4, .35) : z * .5; [[PI + .14, 8.5, 1.8], [PI - .14, 8.5, 1.8], [PI, 10.5, 2.4], [.12, 8.5, 1.9], [-.12, 9, 2.1], [PI + .22, 11, 3.6], [PI - .2, 12, 4.2]].forEach(function (q, i) { L.push({ x: x + C(q[0]) * (q[1] + d), z: KL(m + S(q[0]) * (q[1] + d), lo, hi), y: q[2], a: q[0], d: q[1] + d, dr: i % 2 ? .05 : -.05 }); }); return L; };
 
-    // ── Wetter: Landregen, ab und zu ein Blitz mit Donner ──
+    // \u2500\u2500 Wetter: Landregen, ab und zu ein Blitz mit Donner \u2500\u2500
     var St = { opt: F.opt, welt: F.welt, szene: F.szene }, R = B.regen = new VS.Regen(St, 1), v = new T.Vector3(), W = B.wetter = { t: 2.6, f: 0, hell: 0, donner: 0 }, G0 = null;
     B.melde = function (m) { melden(F, B, m); };
     B.schritt = function (dt, uhr) {
@@ -10656,7 +10664,7 @@ VS.ORTE.stau = {
   }
 };
 
-// ═══ Anmelden ═══
+// \u2550\u2550\u2550 Anmelden \u2550\u2550\u2550
 if (VS.LICHT) VS.LICHT.regen_stau = {};                                // Der Werfer steht im selben Regen, die Stimmung des Ziels steht schon oben
 (VS.NEUORT = VS.NEUORT || {}).stau = {
   name: 'Autopista bajo la lluvia', wo: 'en el corredor de emergencia', eck: 'DRON · 04:45<br>LONGITUD DESCONOCIDA',
@@ -10670,7 +10678,7 @@ if (VS.LICHT) VS.LICHT.regen_stau = {};                                // Der We
   funk: 'Aquí Foxtrot con el parte de tráfico. Personas en la calzada, muchísimas. A la derecha gotea una cisterna. Por favor, no fumen. Y si ven un destello, no miren atrás.' });
 })();
 ;
-/* Vollserie – Finale e1 „Vollserie“: Stadtmitte, rote Sonne hinter Rauch, vier Werfer, 144 Raketen.
+/* Vollserie \u2013 Finale e1 \u201eVollserie\u201c: Stadtmitte, rote Sonne hinter Rauch, vier Werfer, 144 Raketen.
    Der Platz ist der aus der Geisterstadt, so zerschossen, wie man ihn hinterlassen hat, nur von der anderen Seite gesehen.
    Ablauf: 1 jeder Wagen feuert 24 Raketen wie gewohnt · 2 warten, während sie aus allen Straßen kommen · 3 ein Knopf, 48 Raketen auf einmal,
    das Hochhaus vor der Sonne fällt · 4 Staub, dann Stille und das erste klare Licht · 5 der Bus. Ohne  volle: 1  im Auftrag passiert hier nichts. */
@@ -10681,7 +10689,7 @@ if (VS.LICHT) VS.LICHT.regen_stau = {};                                // Der We
   var MITTE = [0, -8], HB = 25, HT = 15.5;                                 // der Platz: Mitte und halbe Kantenlängen, auf denen gezählt wird
   var KA = { x: 0, y: 2.4, z: 13, zx: 16, zz: -20 }, WEIT = [[-12, 9.5, 27], [10.5, 8.5, -13], 50], WEITH = [[-5, 8.5, 17], [18.5, 11, -14], 52];                      // Kamera mitten vor der Horde und die Totale mit beiden Hochhäusern vor der Sonne
 
-  // ═══ Licht: Die Stadt brennt, die Sonne steht als rote Scheibe im Rauch, erst noch hinter dem Hochhaus ═══
+  // \u2550\u2550\u2550 Licht: Die Stadt brennt, die Sonne steht als rote Scheibe im Rauch, erst noch hinter dem Hochhaus \u2550\u2550\u2550
   var VON = -.86, SO = [.655, .118, -.755];
   VS.LICHT.rauch = {
     fernFarbe: [.84, .50, .35], himmel: { zenit: [.030, .028, .034], mitte: [.122, .067, .053], rand: [.49, .175, .074], sonneF: [2.6, .74, .24], wolkeH: [.330, .125, .060], wolkeD: [.022, .019, .022], unten: [.17, .085, .055], sonne: SO, wolken: .68, sterne: 0, glanz: 0, mond: .030, saat: 4 }, sterne: 0, ferne: [.215, .125, .085, 1],
@@ -10695,7 +10703,7 @@ if (VS.LICHT) VS.LICHT.regen_stau = {};                                // Der We
     nebel: [.270, .255, .245, .0046], nebelS: [1.10, .78, .46, .92], nebelH: [0, .024], nebelP: 1.7, bodenNebel: [.040, 1.5, 1, .45], bodenNebelF: [.420, .360, .290], bild: { hell: 1.04, satt: 1.0, kontr: 1.09, tief: [.006, .007, .012], hoch: [1, .985, .955], leucht: .16, schwelle: 1.1 }
   };
 
-  // ═══ Ströme: Aus vier Richtungen rennt Nachschub auf den Platz ═══
+  // \u2550\u2550\u2550 Ströme: Aus vier Richtungen rennt Nachschub auf den Platz \u2550\u2550\u2550
   // [x, z, Breite quer, Anteil] und wohin sie rennen (Wege 12 bis 16)
   var TORE = [[52.5, 18.2, 7, .30], [12.5, -44.5, 5, .22], [-27.5, -44.5, 6, .24], [-52.5, 17.5, 8, .24]], ZIELE = [[4, -9], [-14, -15], [16, -16], [13, 4], [-12, 1]];
   VS.DING.zustrom = {
@@ -10716,7 +10724,7 @@ if (VS.LICHT) VS.LICHT.regen_stau = {};                                // Der We
     if (!L || !L.length) { L = k.raum = []; for (i = 0; i < k.n; i++) if (u.zu[i] === Z.tot) L.push(i); L.sort(function (a, b) { return ab(a) - ab(b); }); }
     while (L.length) { i = L.pop(); if (u.zu[i] === Z.tot) { k.loeschen(i); return true; } } return false;
   }
-  // Einen losrennen lassen. Gibt −1, wenn alle Plätze belegt sind
+  // Einen losrennen lassen. Gibt \u22121, wenn alle Plätze belegt sind
   VS.zurennen = function (k, x, z) {
     var w = k.w, i, u = k.u, m; for (m = 0; m < 6 && !k.frei(x, z); m++) { x += w.von(-2, 2); z += w.von(-2, 2); }
     if (k.n >= k.max) while (k.freiePl.length <= 24) if (!raeumen(k)) return -1; i = k.dazu(VS.verstuemmelt(w, Object.assign(k.aussehen(w), { x: x, z: z, clip: 'renn' }))); if (i < 0) return -1;
@@ -10728,7 +10736,7 @@ if (VS.LICHT) VS.LICHT.regen_stau = {};                                // Der We
   function drauf(x, z, m) { return Math.abs(x - MITTE[0]) < HB + m && Math.abs(z - MITTE[1]) < HT + m; }
   VS.aufDemPlatz = function (k) { var u = k.u, n = 0, i; for (i = 0; i < k.n; i++) if (u.zu[i] && u.leben[i] && drauf(u.x[i], u.z[i], 0)) n++; return n; };
 
-  // ═══ Der Ort ═══
+  // \u2550\u2550\u2550 Der Ort \u2550\u2550\u2550
   function menge(k) { return Math.min(1, k.max / 1400); }
   // Kraftwerk, Lichtsäule und Waldstreifen am Horizont kennen keinen Nebel. Im dichten Staub blenden sie deshalb hier aus, sonst blitzen sie durch die Lücken
   function ferne(F, B) { var w = F.stadt.g.children.filter(function (q) { return q.userData.fern === 1 && q.position.z < -200 && q.children[1]; })[0], li = B.licht; function setz(a, b) { if (w) { w.children[0].material.opacity = a; w.children[1].material.opacity = b; } } F.saeuleH = .55; B.licht = function () { li.apply(this, arguments); var o = WE(.022, .008, F.welt.u.vwNebel.value.w); F.stadt.ring.material.opacity *= o; setz(o, F.saeuleH * o); }; return function () { setz(1, .55); }; }
@@ -10751,7 +10759,7 @@ if (VS.LICHT) VS.LICHT.regen_stau = {};                                // Der We
     }
   });
 
-  // ═══ Ablauf ═══
+  // \u2550\u2550\u2550 Ablauf \u2550\u2550\u2550
   // Wer noch in den Straßen unterwegs ist, zählt von Anfang an mit
   var innen0 = P.innen; P.innen = function () { var n = innen0.apply(this, arguments), k = this.F && this.F.kern, d = k && k.strom !== undefined && k.dinge[k.strom]; return n + (d ? Math.round(d.rest0) : 0); };
   // Für die große Salve muss man mehr Raketen auf einmal sehen
@@ -10770,7 +10778,7 @@ if (VS.LICHT) VS.LICHT.regen_stau = {};                                // Der We
     if (N.ph === 2) this.finTakt(dt);
   };
 
-  // ── 2: Warten, bis der Platz voll ist. Der Knopf füllt sich mit, die Kamera sinkt an den Rand des Platzes ──
+  // \u2500\u2500 2: Warten, bis der Platz voll ist. Der Knopf füllt sich mit, die Kamera sinkt an den Rand des Platzes \u2500\u2500
   function hochkant(F, f) { return F.breite < F.hoehe ? Math.min(80, f * 1.45) : f; }
   function weitBild(F) { return F.breite < F.hoehe ? WEITH : WEIT; }
   P.finWarten = function () {
@@ -10778,7 +10786,7 @@ if (VS.LICHT) VS.LICHT.regen_stau = {};                                // Der We
     // Jetzt rennt der ganze Rest los. Feuer und Blutlachen halten niemanden mehr auf
     d.je = d.rest0 / 10; d.eil = .8; k.anzuenden = function () { }; k.suppe.fill(0); k.glut.fill(0); for (i = 0; i < k.n; i++) { if (u.feuer[i] > .6) u.feuer[i] = .6 * k.w(); if (u.zu[i] === Z.lebt && u.leben[i] && u.verh[i] !== V.steht && !drauf(u.x[i], u.z[i], 0)) { u.verh[i] = V.rennt; u.ziel[i] = 12 + k.w.ganz(ZIELE.length); u.wx[i] = 2 + 13 * Math.sqrt(k.w()); } }
     N.kam = [[c.x, c.y, c.z], [v.x, v.y, v.z], F.kam.fov]; F.regie = { art: 'frei', t: 0, fov: N.kam[2], kam: N.kam[0].slice(), ziel: N.kam[1].slice() }; this.kinoAn(false); this.kinoAn = function () { };
-    b = N.k = a.el('button', 'vs-voll zu', sym('rohre') + '<span class="t"><b>Siguen llegando …</b><small></small></span><u><i></i></u>', h.querySelector('.ur')); b.type = 'button'; N.kt = b.querySelector('b'); N.kn = b.querySelector('small'); N.kb = b.querySelector('u i'); b.onclick = function (e) { e.stopPropagation(); if (N.offen) S0.finLos(); };
+    b = N.k = a.el('button', 'vs-voll zu', sym('rohre') + '<span class="t"><b>Siguen llegando \u2026</b><small></small></span><u><i></i></u>', h.querySelector('.ur')); b.type = 'button'; N.kt = b.querySelector('b'); N.kn = b.querySelector('small'); N.kb = b.querySelector('u i'); b.onclick = function (e) { e.stopPropagation(); if (N.offen) S0.finLos(); };
     this.pips.forEach(function (p, i) { if (i >= RAUS) p.classList.add('spar'); }); this.spruch('Foxtrot', 'Quedan doce tubos llenos por camión. Esperen a que todos estén en la plaza.', 6);
   };
   P.finTakt = function (dt) {
@@ -10798,7 +10806,7 @@ if (VS.LICHT) VS.LICHT.regen_stau = {};                                // Der We
   }
   var still0 = P.stillZiel; P.stillZiel = function () { raus(this); return still0.apply(this, arguments); };
   ['lage', 'titel'].forEach(function (n) { var alt = P[n]; P[n] = function () { raus(this); return alt.apply(this, arguments); }; });
-  // ── 3: Ein Druck, alle vier Wagen leer ──
+  // \u2500\u2500 3: Ein Druck, alle vier Wagen leer \u2500\u2500
   P.finLos = function () {
     var N = this.fin, F = this.F, S0 = this, d = F.kern.dinge[F.kern.strom]; if (!N || N.ph !== 2) return; N.ph = 3; this.haupt = null; this.ablauf = null; this.zust = 'nach'; this.eing = {}; this.spruch(''); this.kinoAn(true); this.ton.musik(null); this.ton.nah('abzug', 1); this.vib(2); N.vor = F.kern.zahl.tot;
     F.salve.i = F.salve.ladung.length; this.bat.w.forEach(function (m) { m.sl.i = m.sl.ladung.length; m.ring.visible = false; }); d.je = 0;
@@ -10814,7 +10822,7 @@ if (VS.LICHT) VS.LICHT.regen_stau = {};                                // Der We
     this.ablauf = function (dt) { t += dt; while (tief.length && t >= tief[0][0]) { i = tief.shift(); S0.ton.nah(i[1], i[2], i[3], i[4]); } for (i = 0; i < 4; i++) while (n[i] < 36 - RAUS && t >= .32 + i * .035 + n[i] * .11) { S.feuernVon(i, RAUS + n[i]); n[i]++; if (!i) S0.vib(1.4); } if (t > 3.3) { S0.ablauf = null; S0.schwarz(function () { S0.finRegen(); }, .12); } };
   };
 
-  // ── Der Teppich: Die Horde rennt auf die Kamera zu, die Einschläge holen sie ein. Dann die Totale: Beide Hochhäuser fallen, dahinter steht die Sonne ──
+  // \u2500\u2500 Der Teppich: Die Horde rennt auf die Kamera zu, die Einschläge holen sie ein. Dann die Totale: Beide Hochhäuser fallen, dahinter steht die Sonne \u2500\u2500
   P.finRegen = function () {
     if (!this.fin || this.fin.ph !== 3) return; this.S.flugHell = 1; var S0 = this, F = this.F, k = F.kern, u = k.u, w = VS.wuerfel(5), N = this.fin, t0 = k.zeit, vx = KA.zx - KA.x, vz = KA.zz - KA.z, l = H2(vx, vz), i, j, q, d, a, R, U = F.welt.u.vwNebel.value, dichte = U.w, e, nr = 40, weit = 0, X = F.wirkung, G = weitBild(F); vx /= l; vz /= l;
     this.auf('F'); this.zust = 'nach'; e = this.a.neu('vs-hud kino'); delete this.kinoAn; this.kinoAn(true); N.wand = this.a.el('div', 'vs-staubwand', '', e); this.kino.parentNode.insertBefore(N.wand, this.kino); F.einT = null; F.ohneNah = true; F.steuer = 0; delete k.anzuenden; k.dinge[k.strom].eil = .4;
@@ -10839,7 +10847,7 @@ if (VS.LICHT) VS.LICHT.regen_stau = {};                                // Der We
       if (tk > 10) { q = WE(10, 11.8, tk); U.w = MI(dichte, .085, q * q); N.wand.style.backgroundColor = 'rgb(120,84,62)'; N.wand.style.opacity = WE(10.7, 12, tk); if (tk > 12.1) { S0.ablauf = null; S0.finStille(); } }
     };
   };
-  // ── 4: Stille. Unter dem Staub wechselt das Licht, dann wird es klar ──
+  // \u2500\u2500 4: Stille. Unter dem Staub wechselt das Licht, dann wird es klar \u2500\u2500
   function licht(F, st) { var k = F.kuppel; F.szene.remove(k); k.geometry.dispose(); k.material.dispose(); F.himmel.weg(); F.stim = st; F.stimmen(st); if (F.schweif) F.schweif.u.uSonne.value.copy(F.sonneR); if (st.fernFarbe) VS.fernFaerben(F, st.fernFarbe); }
   P.finStille = function () {
     var S0 = this, F = this.F, k = F.kern, u = k.u, N = this.fin, X = F.wirkung, R = F.regie = { art: 'frei', t: 0, fov: hochkant(F, 52), kam: [KA.x, 2.6, KA.z], ziel: [F.breite < F.hoehe ? 23 : KA.zx, 6.5, KA.zz] }, i, t = 0, zeilen = [[3.6, 'Foxtrot', 'Trueno Uno. ¿Oyen eso?', 3.2], [7.0, 'Conductor', 'No oigo nada.', 2.8], [10.0, 'Foxtrot', 'Exacto.', 3.2]], U, ziel;
@@ -10864,7 +10872,7 @@ if (VS.LICHT) VS.LICHT.regen_stau = {};                                // Der We
   P.finEnde = function () { var S0 = this, N = this.fin; if (!N || N.ph !== 4) return; N.ph = 5; this.ablauf = null; this.F.zeitlupe = 0; this.schwarz(function () { if (S0.fin !== N) return; S0.F.regie = null; S0.finBus(); }, .5); };
   var vorbei0 = P.vorbei; P.vorbei = function () { raus(this); return vorbei0.apply(this, arguments); };
 
-  // ═══ Stellplatz am Stadtrand: vier Werfer nebeneinander, vorn die Stadt im Rauch, rechts die Straße ═══
+  // \u2550\u2550\u2550 Stellplatz am Stadtrand: vier Werfer nebeneinander, vorn die Stadt im Rauch, rechts die Straße \u2550\u2550\u2550
   // Zwei Lichter: vor der Salve die rote Sonne im Rauch, danach klarer Morgen. Die beiden gefallenen Hochhäuser fehlen dann auch hier
   var RZ = 15.5, SR = [.895, .100, -.435], STADT = [
     // [x, z, Bild, Drehung, Größe], die ersten beiden fallen
@@ -10910,7 +10918,7 @@ if (VS.LICHT) VS.LICHT.regen_stau = {};                                // Der We
   var wunsch0 = P.platzWunsch; P.platzWunsch = function (A) { return A.volle ? 'stadtrand' : wunsch0.apply(this, arguments); };       // Das Ende spielt immer hier
   var her0 = P.platzHer; P.platzHer = function (A) { if (A.volle) VS.PLATZ.stadtrand.morgen = 0; return her0.apply(this, arguments); };
 
-  // ── 5: Der Bus ──
+  // \u2500\u2500 5: Der Bus \u2500\u2500
   Object.assign(VS.STELLKAM, {
     finale: function (t) { return [[-26.5 + t * .10, 2.2, 10.2], [10, 4.9, -2.6], 45]; }, finalehoch: function (t) { var p = WE(3.2, 6.4, t), a = MI(-.45, -.045, p); return [[-26 + t * .08, 2.1, 8], [-26 + 30 * C(a), MI(8, 7, p), 8 + 30 * S(a)], 74]; },
     volle: function (t) { return [[-15.5, 1.5, 12.5 - t * .3], [5, 6.2, -5], 58]; }, vollehoch: function (t) { return [[-22 - t * .2, 1.7, 4.2], [2, 12.5, -1.5], 74]; }
@@ -10930,7 +10938,7 @@ if (VS.LICHT) VS.LICHT.regen_stau = {};                                // Der We
   };
   // Aus den leeren Rohren zieht noch Rauch
   P.finRauch = function (W, w) { var g = W.g, p; if (!g || w() < .5) return; p = g.position; this.S.wirkung.rauchBallen(p.x + 1.6 + w.von(-.3, .3), 4.7 + w.von(-.2, .3), p.z + w.von(-.9, .9), .5, { vx: .1, vy: .55, vz: .1, deck: .34, tempo: .35, ein: .3, ab: .3, wachs: 1.5, wind: 1 }); };
-  // ═══ Anmelden ═══
+  // \u2550\u2550\u2550 Anmelden \u2550\u2550\u2550
   (VS.NEUORT = VS.NEUORT || {}).stadtmitte = {
     name: 'Centro', wo: 'en el centro', eck: 'FOTO AÉREA · 07:38<br>ALTURA 76 M',
     punkte: [['auge', 'Llegan a la plaza desde <b>todas las calles</b>'], ['pause', 'Doce tubos por camión se quedan cargados'], ['ziel', '¿Plaza llena? Entonces <b>todo a la vez</b>']], marken: [],
@@ -10939,7 +10947,7 @@ if (VS.LICHT) VS.LICHT.regen_stau = {};                                // Der We
   };
   (VS.NEUAUF = VS.NEUAUF || []).push({ id: 'e1', ort: 'stadtmitte', name: 'Salva Total', uhr: '07:40', licht: 'rauch', spuren: ['g1'], werfer: 4, volle: 1, rohre: RAUS, schnitte: [['reihe', 3.0], ['reiheseite', 2.5], ['reihehinten', 3.4]], n: 800, saat: 9, takt: .8, bewohner: [0, 0],
     plan: ['splitter', 'splitter', 'brand', 'splitter', 'splitter', 'splitter'], muni: ['splitter', 'brand', 'oel', 'sirene', 'stickstoff', 'minen'],
-    funk: 'Foxtrot a todos los Truenos. Trueno Cuatro estaba en el atasco, ahora están todos. También en la plaza. ‘Todos’ vuelve a valer la pena.' });
+    funk: 'Foxtrot a todos los Truenos. Trueno Cuatro estaba en el atasco, ahora están todos. También en la plaza. \u2018Todos\u2019 vuelve a valer la pena.' });
 
   var e = document.createElement('style'); e.textContent = `
 .vs-voll{position:relative;display:flex;align-items:center;gap:14px;min-width:268px;min-height:74px;padding:9px 20px 14px 16px;border-radius:7px;overflow:hidden;text-align:left;background:linear-gradient(180deg,#e2402c,#ad1f13 58%,#8b160d);box-shadow:inset 0 1px 0 rgba(255,220,205,.5),inset 0 0 0 1px rgba(255,150,130,.28),0 4px 26px rgba(190,30,14,.5);transition:filter .15s,transform .06s}
@@ -10951,10 +10959,10 @@ if (VS.LICHT) VS.LICHT.regen_stau = {};                                // Der We
   document.head.appendChild(e);
 })();
 ;
-/* Vollserie – Klang (26.12.2026). Hängt sich von außen an vs-ton.js und vs-spiel.js, dort bleibt alles, wie es ist. Nach vs-spiel.js laden.
+/* Vollserie \u2013 Klang (26.12.2026). Hängt sich von außen an vs-ton.js und vs-spiel.js, dort bleibt alles, wie es ist. Nach vs-spiel.js laden.
    1. Neue Geräusche (gebacken/vs-daten-klang.js) werden erst geholt und entpackt, wenn sie jemand braucht, und danach wieder vergessen.
    2. Regen ohne klingende Tropfen, Wasser unter den Reifen, richtiger Donner, Hall im Tunnel. Die Sirene auf dem eigenen Dach (f3) läuft einmal hoch und von selbst wieder aus.
-   3. Musik je Kapitel. Fehlt ein Stück, spielt „menue“ oder „jagd“ wie bisher.
+   3. Musik je Kapitel. Fehlt ein Stück, spielt \u201emenue\u201c oder \u201ejagd\u201c wie bisher.
    Ohne Datendatei klingt alles wie vorher, nichts fällt aus. */
 (function () {
   'use strict';
@@ -10964,7 +10972,7 @@ if (VS.LICHT) VS.LICHT.regen_stau = {};                                // Der We
   function KL(x, a, b) { return x < a ? a : x > b ? b : x; }
   function daten() { return VS.TONNEU ? Promise.resolve() : VS.holen ? VS.nach('klang') : Promise.reject(new Error('Faltan los datos de sonido')); }
 
-  // ═══ 1. Holen, wenn es gebraucht wird ═══
+  // \u2550\u2550\u2550 1. Holen, wenn es gebraucht wird \u2550\u2550\u2550
   T.hatNeu = function (name) { var p = this.puffer[name]; return !!(p && p.length); };
   T.neuLaden = function (name) {
     var s = this, H = s.holt = s.holt || {}, q; if (!s.ctx || !NEU[name]) return Promise.resolve(); if (H[name]) return H[name].p;
@@ -10984,7 +10992,7 @@ if (VS.LICHT) VS.LICHT.regen_stau = {};                                // Der We
     return spiel0.call(this, name, o);
   };
 
-  // ═══ 2. Wetter ═══
+  // \u2550\u2550\u2550 2. Wetter \u2550\u2550\u2550
   T.donner = function (o) {
     if (!this.hatNeu('gewitter')) { this.neuLaden('gewitter'); return spiel0.call(this, 'rumms', o); } var w = Math.random(), l = (o.laut || .5) * 1.1, n = w < .16 ? 0 : w < .48 ? 1 : w < .78 ? 2 : 3;
     return spiel0.call(this, 'gewitter', { bus: 'nah', laut: l, nr: n, hoch: .93 + Math.random() * .14, seite: Math.random() * 1.2 - .6, dumpf: o.laut < .4 ? 700 : undefined });
@@ -10992,7 +11000,7 @@ if (VS.LICHT) VS.LICHT.regen_stau = {};                                // Der We
   // Unter Beton: Alles, was am Wagen und drum herum klingt, kommt von den Wänden zurück. t = 0 draußen, 1 mitten im Tunnel
   function rohr(c) {
     var L = Math.floor(c.sampleRate * 3), b = c.createBuffer(2, L, c.sampleRate), w = VS.wuerfel ? VS.wuerfel(77) : Math.random, k, i, d, z, t, m, e;
-    for (k = 0; k < 2; k++) { d = b.getChannelData(k); z = 0; for (i = 0; i < L; i++) { t = i / c.sampleRate; m = .46 - .34 * Math.min(1, t / 1.2); z += ((w() * 2 - 1) * Math.exp(-t / .95) * Math.min(1, t / .006) - z) * m; d[i] = z * Math.min(1, (L - i) / 6000); } e = 0; for (i = 0; i < L; i++) e += d[i] * d[i]; e = 1 / Math.sqrt(e); for (i = 0; i < L; i++) d[i] *= e; }   // Gesamtkraft eins: Der Hall ist so stark wie der Klang selbst, „halle“ stellt ihn ein
+    for (k = 0; k < 2; k++) { d = b.getChannelData(k); z = 0; for (i = 0; i < L; i++) { t = i / c.sampleRate; m = .46 - .34 * Math.min(1, t / 1.2); z += ((w() * 2 - 1) * Math.exp(-t / .95) * Math.min(1, t / .006) - z) * m; d[i] = z * Math.min(1, (L - i) / 6000); } e = 0; for (i = 0; i < L; i++) e += d[i] * d[i]; e = 1 / Math.sqrt(e); for (i = 0; i < L; i++) d[i] *= e; }   // Gesamtkraft eins: Der Hall ist so stark wie der Klang selbst, \u201ehalle\u201c stellt ihn ein
     return b;
   }
   T.halle = function (t) {
@@ -11004,7 +11012,7 @@ if (VS.LICHT) VS.LICHT.regen_stau = {};                                // Der We
   // Ein neues Geräusch an einer Stelle auf dem Feld. Falsch = noch nicht da, dann nimmt der Aufrufer das alte
   VS.klangAm = function (F, name, x, z, laut, o) { var t = F && F.ton, h, a; if (!t || !t.wach) return false; if (!t.hatNeu(name)) { t.neuLaden(name); return false; } o = o || {}; h = F.hoer(x, z); a = 1 / (1 + Math.pow(h[0] / (o.weit || 30), 1.25)); t.spiel(name, { laut: laut * a * 1.7, dumpf: o.dumpf || 17000 / (1 + Math.pow(h[0] / (o.weit || 34), 1.5)), seite: h[1] * .75, nr: o.nr, hoch: o.hoch, spaeter: o.spaeter }); return true; };
 
-  // ═══ 3. Welche Musik wann? ═══
+  // \u2550\u2550\u2550 3. Welche Musik wann? \u2550\u2550\u2550
   var KAPITEL = { '04:10': 'standspur', '05:50': 'geister', '06:25': 'gleis', '07:05': 'sonne', '08:00': 'sonne' }, TAT = { m1: 'jagd', m2: 'walze', p1: 'jagd', a1: 'walze', a2: 'jagd', f2: 'jagd', r1: 'walze', f3: 'jagd', g5: 'walze', e1: 'jagd' }, FEHLT = {};
   function stueck(S0, name) {
     var A = S0.A, K, n = name; if (name === 'jagd') { n = A && (A.musik || TAT[A.id]) || (A && VS.HAUPT && VS.HAUPT.indexOf(A) % 2 ? 'walze' : 'jagd'); }
@@ -11016,7 +11024,7 @@ if (VS.LICHT) VS.LICHT.regen_stau = {};                                // Der We
     if (n !== name && !l.sicher) { l.sicher = 1; s.liedLaden(n).catch(function () { FEHLT[n] = 1; if (s.lied === l) { s.lied = null; l.weg = true; delete s.liedPuffer[n]; musik0.call(s, name, laut); if (s.lied) s.lied.tat = name === 'jagd'; } }); }
   };
 
-  // ═══ Am Spiel festmachen, wenn alle anderen Dateien geladen sind ═══
+  // \u2550\u2550\u2550 Am Spiel festmachen, wenn alle anderen Dateien geladen sind \u2550\u2550\u2550
   function braucht(A, K) { var L = [], P = VS.PLATZ || {}, p = A && P[A.platz || (VS.ORTE[A.ort] || {}).platz]; if (K && K.licht === 'regen' || A && (A.licht === 'regen' || /^a\d/.test(A.id))) L.push('regen', 'gewitter', 'spritz'); else if (p && p.regen) L.push('regen'); if (A && (/^r\d/.test(A.id) || A.ort === 'bahnhof')) L.push('zug', 'zughorn', 'kuppeln', 'bremsluft', 'container', 'regen'); if (A && A.weg && A.weg.jagd && A.weg.jagd.sirene > 1) L.push('sirenedach'); return L; }
   var fest = false;
   function festmachen() {
@@ -11034,17 +11042,17 @@ if (VS.LICHT) VS.LICHT.regen_stau = {};                                // Der We
   var lade0 = VS.Spiel.prototype.ladebild; VS.Spiel.prototype.ladebild = function () { festmachen(); var S0 = this; if (this.ton) this.ton.wahl = function (n) { return stueck(S0, n); }; return lade0.apply(this, arguments); };
 })();
 ;
-/* Vollserie – das brennende Lazarett.
-   l6 „Blaulicht“ (06:45): Der rechte Flügel und sein Dach brennen, das Haus steht nur im Hintergrund.
-   l9 „Volles Haus“ (06:55): Alles brennt, drinnen sind auch noch welche. Vier Teile lassen sich einschießen: Erst fallen drinnen die Decken,
+/* Vollserie \u2013 das brennende Lazarett.
+   l6 \u201eBlaulicht\u201c (06:45): Der rechte Flügel und sein Dach brennen, das Haus steht nur im Hintergrund.
+   l9 \u201eVolles Haus\u201c (06:55): Alles brennt, drinnen sind auch noch welche. Vier Teile lassen sich einschießen: Erst fallen drinnen die Decken,
    dann kippt die Vorderwand mit den brennenden Fenstern auf den Hof und begräbt, wer davor steht.
-   Wie stark es brennt, steht am Auftrag: hausbrand 0…1 (fehlt es, brennt nur l9). Alles hängt sich von außen ein, keine fremde Datei wird geändert.
+   Wie stark es brennt, steht am Auftrag: hausbrand 0\u20261 (fehlt es, brennt nur l9). Alles hängt sich von außen ein, keine fremde Datei wird geändert.
    Zustand steht als einfache Zahl am Ding, alle Bewegungen rechnet die Grafikkarte aus der Zeit seit dem Einsturz: Zeitlupe und Wiederholung zeigen dasselbe. */
 (function () {
   'use strict';
   var VS = window.VS, T, S = Math.sin, C = Math.cos, H2 = Math.hypot, PI = Math.PI, KL = VS.klemm, WE = VS.weich, MI = VS.misch, KP = VS.Kern.prototype, D = VS.DING, V = VS.VERH, Z = VS.ZUST;
 
-  // ═══ Maße. u läuft die Front entlang, v zeigt auf den Hof, y nach oben ═══
+  // \u2550\u2550\u2550 Maße. u läuft die Front entlang, v zeigt auf den Hof, y nach oben \u2550\u2550\u2550
   var AB = 46 / 18, SH = 3.42, U0 = -23, HX = 13, HZ = -64.8, HW = -.04, cw = C(HW), sw = S(HW), FB = .775, FU = .90, FO = 2.55, DI = .34;
   // Abschnitte: erste und letzte Achse, Stockwerke, Vorder- und Rückkante, so viel hält er aus, so viele sind drin
   var TEIL = [
@@ -11070,7 +11078,7 @@ if (VS.LICHT) VS.LICHT.regen_stau = {};                                // Der We
   // Wie es dort gerade brennt: lichterloh, noch, nur Glut oder schon ausgebrannt. In Nestern, nicht jedes Fenster gleich
   function wut(a, s, kr) { var b = brennt(a, s, kr), r = ((a * 61 + s * 43 + 5) % 83) / 83, n = .5 + .30 * S(a * .92 + s * 1.35 + 1.1) + .24 * S(a * .47 - s * 1.9 + 4) + (r - .5) * .42; return b <= 0 ? 0 : b * (n > .52 ? 1 : n > .38 ? .76 : n > .22 ? .42 : .13); }
 
-  // ═══ Netz: Ecken mit Kennung. aP = Abschnitt, Stockwerk, Bauteil, Zufall · aQ = je nach Bauteil ═══
+  // \u2550\u2550\u2550 Netz: Ecken mit Kennung. aP = Abschnitt, Stockwerk, Bauteil, Zufall · aQ = je nach Bauteil \u2550\u2550\u2550
   var WAND = 0, DACHV = 1, DECKE = 2, HINTEN = 3, SEITE = 4, DACH = 5, SCHILD = 6, STUECK = 7, SCHUTT = 8;
   function Netz() { this.p = []; this.n = []; this.a = []; this.q = []; this.ix = []; }
   Netz.prototype = {
@@ -11085,7 +11093,7 @@ if (VS.LICHT) VS.LICHT.regen_stau = {};                                // Der We
     fertig: function () { var g = new T.BufferGeometry(), f = function (a, n) { return new T.BufferAttribute(new Float32Array(a), n); }; g.setAttribute('position', f(this.p, 3)); g.setAttribute('normal', f(this.n, 3)); g.setAttribute('aP', f(this.a, 4)); g.setAttribute('aQ', f(this.q, 4)); g.setIndex(this.ix); return g; }
   };
 
-  // Buchstaben aus Balken: [x0, y0, x1, y1] im Kästchen 0…1 oder schräg [x0, y0, x1, y1, 1]
+  // Buchstaben aus Balken: [x0, y0, x1, y1] im Kästchen 0\u20261 oder schräg [x0, y0, x1, y1, 1]
   var BST = { K: [[0, 0, .24, 1], [.18, .44, .96, 1, 1], [.30, .60, 1, 0, 1]], R: [[0, 0, .24, 1], [.24, .80, .84, 1], [.24, .42, .84, .60], [.72, .56, .96, .86], [.40, .46, .94, 0, 1]], A: [[0, 0, .46, 1, 1], [.54, 1, 1, 0, 1], [.24, .24, .76, .40]], N: [[0, 0, .24, 1], [.76, 0, 1, 1], [.12, 1, .88, 0, 1]], E: [[0, 0, .24, 1], [.24, .80, .94, 1], [.24, .41, .84, .60], [.24, 0, .94, .20]], H: [[0, 0, .24, 1], [.76, 0, 1, 1], [.24, .41, .76, .60]], U: [[0, .10, .24, 1], [.76, .10, 1, 1], [.08, 0, .92, .21]], S: [[.06, .80, .96, 1], [0, .50, .24, .90], [.10, .41, .90, .60], [.76, .10, 1, .50], [.04, 0, .92, .20]],
     O: [[0, .10, .24, .90], [.76, .10, 1, .90], [.08, .80, .92, 1], [.08, 0, .92, .20]], P: [[0, 0, .24, 1], [.24, .80, .86, 1], [.24, .40, .86, .60], [.74, .48, .98, .92]], I: [[.38, 0, .62, 1]], T: [[0, .80, 1, 1], [.38, 0, .62, .80]], L: [[0, 0, .24, 1], [.24, 0, .94, .20]] };   // die zweite Zeile ist für HOSPITAL (Englisch, Spanisch)
   var WORT = 'HOSPITAL', BB = .92, BH = 1.55, BA = 1.32, BU = -10.22 - (WORT.length * BA - (BA - BB)) / 2, BY = 21.55, BV = 6.75;      // Buchstabe breit, hoch, Abstand · Anfang · Unterkante · Tiefe
@@ -11132,7 +11140,7 @@ if (VS.LICHT) VS.LICHT.regen_stau = {};                                // Der We
     return [N, G, FZ];
   }
 
-  // ═══ Bewegung: steht, wankt, fällt. Dieselbe Rechnung für Wand, Fenster und Schatten ═══
+  // \u2550\u2550\u2550 Bewegung: steht, wankt, fällt. Dieselbe Rechnung für Wand, Fenster und Schatten \u2550\u2550\u2550
   var KOPF = `
 attribute vec4 aP, aQ; uniform vec4 uFa, uWa; uniform float uBu[11], uUhrB;
 varying vec3 vBo, vBn; varying float vBt; flat varying vec4 vBp, vBq;
@@ -11192,7 +11200,7 @@ void bhLage(vec3 p0, vec3 n0, out vec3 p, out vec3 n, out float t){
   f *= mix(vec3(1.), vec3(.075,.068,.062), clamp(ru, 0., 1.) * .93); f = mix(f, f * .62, smoothstep(2.6, 3.8, vBt) * step(te, .5)); diffuseColor.rgb = f; bhGl = gl;
 }`;
 
-  // ── Fenster: dahinter ein echtes Zimmer (Decke, Wände, Boden aus dem Blickwinkel gerechnet), darin das Feuer ──
+  // \u2500\u2500 Fenster: dahinter ein echtes Zimmer (Decke, Wände, Boden aus dem Blickwinkel gerechnet), darin das Feuer \u2500\u2500
   var GLASV = KOPF + 'varying vec3 vP; void main(){ vec3 p, n; float t; bhLage(position, normal, p, n, t); vBo = position; vBn = normal; vBt = t; vBp = aP; vBq = aQ; vec4 w = modelMatrix * vec4(p, 1.); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }';
   function glasF() {
     return VS.DUNST_KOPF + KARTE + `uniform sampler2D tLe; uniform vec3 uKam; varying vec3 vP;
@@ -11216,17 +11224,17 @@ void main(){
 }`;
   }
 
-  // ── Feuerwand: steht im Haus und wird erst sichtbar, wenn die Vorderwand geht ──
+  // \u2500\u2500 Feuerwand: steht im Haus und wird erst sichtbar, wenn die Vorderwand geht \u2500\u2500
   var GLUTV = 'attribute vec4 aG, aH; uniform vec4 uFa, uGl, uWa; varying vec3 vQ; varying vec3 vP; varying float vS, vH; void main(){ int ab = int(aG.x + .5); float t = uFa[ab], H = ab == 1 ? 20.5 : 13.7, h, fuss = 0.; if (aH.x < .5) { h = t < 0. ? 0. : mix(max(H + 3. - 3.5 * t * t, 0.) * step(t, 3.), 7.5, smoothstep(.8, 2.2, t)) * mix(1., .62, smoothstep(5., 16., t)); vS = t < 0. ? 0. : uGl[ab] * smoothstep(.05, .5, t) * mix(1., .55, smoothstep(6., 20., t)); } else { h = aH.y * (.45 + .55 * uGl[ab]) * (1. + .5 * uWa[ab]); fuss = H - .7; vS = smoothstep(.10, .55, uGl[ab]) * aH.w; if (t >= 0.) { fuss = max(1., fuss - 3.5 * t * t); h *= 1. + .7 * smoothstep(.1, .9, t); vS *= 1. - smoothstep(1.5, 3., t); } } vQ = vec3(aG.y + position.x * aG.z + aH.z, position.y, position.x * 2.); vH = h; vec4 w = modelMatrix * vec4(aG.y + position.x * aG.z, fuss + position.y * h, aG.w, 1.); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; if (vS <= 0.) gl_Position = vec4(2., 2., 2., 1.); }';
   function glutF() { return VS.DUNST_KOPF + 'uniform sampler2D tRa; uniform float uUhrB; varying vec3 vQ; varying vec3 vP; varying float vS, vH; void main(){ float t = uUhrB, x = vQ.x, y = vQ.y * vH, fy = vQ.y; vec2 vz = (texture2D(tRa, vec2(x * .05 + .1, y * .06 - t * .22)).rg - .5) * vec2(.9, 1.6) * (.3 + fy); x += vz.x; y += vz.y; float n = texture2D(tRa, vec2(x * .052, y * .030 - t * .17)).r * .46 + texture2D(tRa, vec2(x * .130 + .3, y * .062 - t * .34)).g * .34 + texture2D(tRa, vec2(x * .31 + .6, y * .15 - t * .72)).b * .20, f = smoothstep(.27 + .47 * fy, .56 + .44 * fy, n) * smoothstep(1., .62, fy) * smoothstep(1., .82, abs(vQ.z)); float se = smoothstep(1., .55, abs(vQ.z)); vec3 c = mix(vec3(.70,.105,.009), vec3(2.9,1.05,.20), smoothstep(.14, .90, f)) * f * 1.5 + vec3(.30,.062,.010) * pow(max(0., 1. - fy), 3.) * se * smoothstep(.0, .05, fy); vec4 d = vwDunstW(vP); gl_FragColor = vec4(c * vS * (1. - d.a * .74), 1.); }'; }
 
-  // ── Flammen, die breit aus den Fenstern schlagen und an der Wand hochlaufen ──
+  // \u2500\u2500 Flammen, die breit aus den Fenstern schlagen und an der Wand hochlaufen \u2500\u2500
   function zungF() { return VS.DUNST_KOPF + KARTE + `varying vec3 vP; void main(){ float ta = 1. - smoothstep(.10, .55, vBt); if (vBt > .55) discard; vec4 F = bhF(vBq.x, vBp.y); float g = smoothstep(.62, .95, F.r); if (g < .02) discard; float s1 = bhZ(vec2(vBq.x, vBp.y)), s2 = bhZ(vec2(vBp.y + 3., vBq.x)), t = uUhrB, x = vBo.x - vBq.z, y = vBo.y - vBp.y * 3.42 - 1.15, hoch = 2.1 + 2.3 * s2 * g, fy = y / hoch; if (fy > 1.05) discard;
   vec2 vz = (texture2D(tRa, vec2(x * .13 + s1 * 5., y * .10 - t * .42)).rg - .5) * vec2(.95, 1.1) * (.25 + fy); float xx = x + vz.x + .12 * sin(t * 1.7 + s1 * 20.) * fy, yy = y + vz.y, n = texture2D(tRa, vec2(xx * .115 + s1 * 3., yy * .062 - t * .33)).r * .44 + texture2D(tRa, vec2(xx * .29 + s2 * 5., yy * .15 - t * .66)).g * .36 + texture2D(tRa, vec2(xx * .70 + s1, yy * .38 - t * 1.25)).b * .20;
   float hw = vBq.y > .5 ? 1.05 : .74, br = hw * mix(1.02, .62, clamp(fy, 0., 1.)) + .22 * fy, f = smoothstep(.29 + .40 * fy, .56 + .40 * fy, n + .05) * smoothstep(br, br * .62, abs(xx)) * smoothstep(0., .55, y) * smoothstep(1.02, .70, fy) * ta * g;
   vec3 c = mix(vec3(.80,.130,.010), vec3(2.5,.90,.17), smoothstep(.12, .95, f) * (1. - .50 * fy)); vec4 d = vwDunstW(vP); gl_FragColor = vec4(c * f * 1.25 * (1. - d.a * .72) + d.rgb * d.a * f * .3, f * .55); }`; }
 
-  // ── Rauch: wenige hohe Fahnen statt vieler Wolken. Unten rot angeleuchtet, oben schwarz, mit dem Wind geneigt ──
+  // \u2500\u2500 Rauch: wenige hohe Fahnen statt vieler Wolken. Unten rot angeleuchtet, oben schwarz, mit dem Wind geneigt \u2500\u2500
   var RAUCHV = 'attribute vec4 aO, aR; uniform vec2 uWi; varying vec2 vQ; varying vec3 vP; varying float vS, vK, vB, vL; void main(){ float t = position.y, d = pow(t, 1.35) * aO.w * .62; vec3 m = aO.xyz + vec3(uWi.x * d, t * aO.w, uWi.y * d); vec3 zu = cameraPosition - m; vec2 r = normalize(vec2(zu.z, -zu.x)); float b = mix(aR.x, aR.y, pow(t, .72)); vec3 p = m + vec3(r.x, 0., r.y) * position.x * b; vP = p; vQ = vec2(position.x * b, t * aO.w); vS = aR.z; vK = aR.w; vB = position.x * 2.; vL = t; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); if (aR.w < .01) gl_Position = vec4(2., 2., 2., 1.); }';
   function rauchF(zwei) {
     return VS.DUNST_KOPF + `uniform sampler2D tRa; uniform float uUhrB; uniform vec3 uHiF, uSoF; varying vec2 vQ; varying vec3 vP; varying float vS, vK, vB, vL;
@@ -11237,7 +11245,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   vec4 d = vwDunstW(vP); k = mix(k, d.rgb, d.a * .50); gl_FragColor = vec4(k * A, A); }`;
   }
 
-  // ── Funken: steigen aus Dach und Fenstern, schießen beim Einsturz heraus, laufen beim Aufschlag über den Boden ──
+  // \u2500\u2500 Funken: steigen aus Dach und Fenstern, schießen beim Einsturz heraus, laufen beim Aufschlag über den Boden \u2500\u2500
   var FUNKV = 'attribute vec4 aS; uniform vec4 uFa, uGl; uniform float uUhrB, uPx; uniform vec2 uWi; varying vec3 vP; varying float vK, vI; float h1(float n){ return fract(sin(n * 12.9898 + .4) * 4375.8545); }\n' +
     'void main(){ float i = position.x, art = aS.w, a = h1(i), b = h1(i + .37), c = h1(i + .71), e = h1(i + 5.3), t = uUhrB; int ab = int(aS.x + .5); float ti = uFa[ab], H = ab == 1 ? 20.5 : 13.7, vf = ab == 1 ? 7. : 6.5, u = mix(aS.y, aS.z, b); vec3 p = vec3(0., -90., 0.); float an = 0.;\n' +
     'if (art < .5) { float D = 3.2 + 3.4 * a, z = t / D + c, ph = fract(z), ru = h1(i + floor(z) * 17.3), g = ph * D; u = mix(aS.y, aS.z, ru); float y0 = ti < 0. ? H + .4 : 2.; p = vec3(u, y0 + g * (2.6 + 2.6 * e) - .16 * g * g, mix(-4., 5., h1(i + floor(z) * 7.7))); p.xz += uWi * g * (3.2 + 2. * b) + vec2(sin(t * (1.1 + a) + i), cos(t * (.9 + b) + i * 1.7)) * .5 * g * .5; an = uGl[ab] * pow(1. - ph, 1.3) * smoothstep(0., .06, ph); }\n' +
@@ -11253,7 +11261,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
     var t = new T.CanvasTexture(c); t.colorSpace = T.NoColorSpace || ''; t.minFilter = T.LinearFilter; t.generateMipmaps = false; return t;
   }
 
-  // ═══ Das Haus im Bild ═══
+  // \u2550\u2550\u2550 Das Haus im Bild \u2550\u2550\u2550
   var FEST = null;                                                          // Netze einmal bauen und behalten
   function Haus(F, B, d) {
     T = window.THREE; var S0 = this, spar = !!F.opt.einfach, kr = d.kr, i, a, s, L, g, m; this.F = F; this.B = B; this.nr = d.nr; this.plan = []; this.spar = spar; this.teile = []; if (!FEST || FEST.spar !== spar) { L = bauen(spar); FEST = { spar: spar, w: L[0].fertig(), g: L[1].fertig(), z: L[2].fertig(), le: gestalten() }; }
@@ -11315,13 +11323,13 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
     },
     weg: function () { var F = this.F; F.szene.remove(this.g); F.szene.remove(this.rauch); this.teile.concat(this.rauch).forEach(function (m) { m.material.dispose(); if (m.geometry !== FEST.w && m.geometry !== FEST.g && m.geometry !== FEST.z) m.geometry.dispose(); }); this.feu.dispose(); if (this.fl) this.fl.weg(); this.fl = null; },
 
-    // ═══ Große Augenblicke ═══
+    // \u2550\u2550\u2550 Große Augenblicke \u2550\u2550\u2550
     planen: function (d) {
       var F = this.F, k = F.kern, L = this.plan, q, i; for (i = 0; i < L.length; i++) { q = L[i]; if (q.fertig) continue; if (q.R.kand) platzSuchen(F, q.R); if (q.merk && !q.gemerkt && k.zeit > q.t - q.R.vor - .2) { q.gemerkt = 1; F.festMerken('brandhaus', q.R, q.t - k.zeit); } if (k.zeit > q.t - q.R.vor - .12) { if (F.regie && F.regie.art === 'fest' && k.zeit < q.t - .6) continue; q.fertig = 1; if (k.zeit < q.t + .1) F.regieFest(q.R, q.t - k.zeit); } }
     }
   };
 
-  // ═══ Kameras ═══
+  // \u2550\u2550\u2550 Kameras \u2550\u2550\u2550
   function blick(o, a, b, fov, t) { o[0] = a[0]; o[1] = a[1]; o[2] = a[2]; o[3] = b[0]; o[4] = b[1]; o[5] = b[2]; o[6] = fov; o[7] = t; }
   function lauf(d, a, b, vor, zart, nach) { return d < a ? vor : d < b ? MI(zart, vor, KL((a + .12 - d) / .12, 0, 1)) : MI(zart, nach, KL((d - b) / .5, 0, 1)); }
   /* Von der Seite und tief: Man sieht die Wand im Profil kippen, davor die Menge als Schatten im Feuerschein. d = Sekunden bis zum Aufschlag */
@@ -11342,7 +11350,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   // Zum Schluss fällt alles nacheinander: ein langer Blick über den ganzen Hof
   function schlussRegie(dauer) { var P = ort(-2, 0, 14); return { x: P[0], z: P[2], vor: .9, lang: dauer, bild: function (d, o) { var a = WE(-1, dauer, d); blick(o, ort(MI(15, 4, a), MI(5.4, 9.5, a), MI(47, 52, a)), ort(MI(8, -3, a), MI(9.5, 7, a), 4), 52, d > dauer - 1.2 ? .9 : .62); } }; }
 
-  // ═══ Regeln ═══
+  // \u2550\u2550\u2550 Regeln \u2550\u2550\u2550
   function neu(d, n) { return (d[n] = d[n].slice()); }                      // Felder am Ding immer ersetzen, nie ändern: Die Wiederholung hat sie sich gemerkt
   function steht(d, i) { return d.ph[i] < 2 || d.tt[i] < .6; }
   function viel(k) { return k.br.qx.length < 400 ? .5 : 1; }
@@ -11396,7 +11404,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   function restVon(d) { return d.rest[0] + d.rest[1] + d.rest[2] + d.rest[3]; }
   var innen0 = VS.turmInnen; VS.turmInnen = function (k) { var d = haus(k); return (innen0 ? innen0(k) : 0) + (d ? d.inh[0] + d.inh[1] + d.inh[2] + d.inh[3] + restVon(d) : 0); };
 
-  // ═══ Zielen auf die Vorderwand (wie beim Hochhaus) ═══
+  // \u2550\u2550\u2550 Zielen auf die Vorderwand (wie beim Hochhaus) \u2550\u2550\u2550
   var WS = KP.wandStrahl, WP = KP.wandPunkt, WM = KP.wandMitte, WK = KP.wandKlemm, AW = KP.auswaerts, FL = KP.wandFleck, AU = .50 / .8, AV = -.34 / .8;
   function offen(k) { var d = haus(k); return d && !d.fest ? d : null; }
   KP.wandStrahl = function (o, r) {
@@ -11409,7 +11417,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   KP.auswaerts = function (i) { var d = this.dinge[this.u.grp[i] - 100], q; if (!d || d.art !== 'brandhaus') return AW.call(this, i); q = this.w.von(-.45, .45); return [sw + cw * q, cw - sw * q]; };
   KP.wandFleck = function (x, y, z, r) { if (this.brandhaus === undefined) FL.call(this, x, y, z, r); };
 
-  // ═══ Was man sieht und hört ═══
+  // \u2550\u2550\u2550 Was man sieht und hört \u2550\u2550\u2550
   var BETON = [.150, .142, .130], STAUBD = [.100, .094, .086], RUSSW = [.024, .021, .019];
   function meldung(F, H, m) {
     var X = F.wirkung, w = X.w, a = m[0], x = m[1], z = m[2], g = X.guete, i, t, P, l, q, k = F.kern, d = k.dinge[H.nr], v;
@@ -11432,7 +11440,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
     else return false; return true;
   }
 
-  // ═══ Einbau in den Ort: Das alte Haus im Hintergrund wird ausgetauscht ═══
+  // \u2550\u2550\u2550 Einbau in den Ort: Das alte Haus im Hintergrund wird ausgetauscht \u2550\u2550\u2550
   var LETZT = null;          // der Kern, aus dem die Schadensmeldung die Verschütteten liest (die Dinge darin werden beim Zurückspulen ausgetauscht)
   function einbauen(F, a, B, kr) {
     T = window.THREE; var k = F.kern, i, d = null; for (i = 0; i < k.dinge.length && !d; i++) if (k.dinge[i].bau === 'kh') d = k.dinge[i]; if (!d) return B; var offenH = kr > .9;
@@ -11476,9 +11484,9 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   };
 })();
 ;
-/* Vollserie – Verfolger: Ein Pulk Renner hetzt hinter dem Wagen her. Wird er langsam, holen sie auf, springen an Heck, Leiter und Seiten und krallen sich fest.
+/* Vollserie \u2013 Verfolger: Ein Pulk Renner hetzt hinter dem Wagen her. Wird er langsam, holen sie auf, springen an Heck, Leiter und Seiten und krallen sich fest.
    Schlenkern wirft sie ab, knapp an Autos, Masten oder Hauswänden vorbei streift sie ab. Eine Masse, die quer über die Straße läuft, hält den Pulk auf.
-   Einschalten im Auftrag:  weg: { teile: …, jagd: { n: 60, tempo: 1, ab: 60, hart: 1, sirene: 1, quer: [Meter, …] } }   (jagd: true nimmt die Vorgaben)
+   Einschalten im Auftrag:  weg: { teile: \u2026, jagd: { n: 60, tempo: 1, ab: 60, hart: 1, sirene: 1, quer: [Meter, \u2026] } }   (jagd: true nimmt die Vorgaben)
      n: so viele hetzen mit · tempo: wie schnell sie aufholen · ab: ab diesem Meter · hart: Schaden durch Festgekrallte · quer: Stellen für Massen (0 = keine)
    Hängt sich nur von außen an VS.Fahrt (vs-fahren.js, vs-pflug.js) und VS.Spiel (vs-marsch.js). Ohne jagd läuft jede Fahrt wie vorher.
    Achsen wie dort: s = Meter auf der Straße, q = quer, am Wagen la = nach vorn, q = nach rechts. Ein Land darf mithelfen: streift(F, seite, la) = Wand in Reichweite, spiegel(F) = Netze für den Rückspiegel (in der Geisterstadt baut sich der Spiegel die Häuser selbst). */
@@ -11495,7 +11503,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   var J = Jagd.prototype;
   J.weg = function () { var F = this.F, q = this.sp, L = F.lagen; if (L) this.L.forEach(function (e) { delete L[e.i]; }); this.L = []; if (!q) return; this.sp = null; if (q.haus) { F.szene.remove(q.haus); q.haus.geometry.dispose(); q.haus.material.map.dispose(); q.haus.material.dispose(); } F.szene.remove(q.aug); q.aug.geometry.dispose(); q.aug.material.dispose(); q.z.dispose(); q.m.dispose(); q.g.dispose(); };
 
-  // ═══ Vor der Fahrt: Wo kreuzt eine Masse? ═══
+  // \u2550\u2550\u2550 Vor der Fahrt: Wo kreuzt eine Masse? \u2550\u2550\u2550
   J.planen = function () {
     var F = this.F, o = this.o, w = this.w, k = F.kern, H = this.H, X = [], x; if (Array.isArray(o.quer)) X = o.quer; else if (o.quer !== 0) for (x = o.ab + w.von(105, 135); x < F.lang - 125; x += w.von(170, 215)) X.push(x);
     this.E = X.map(function (x) {
@@ -11516,7 +11524,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
     }
   };
 
-  // ═══ Der Pulk ═══
+  // \u2550\u2550\u2550 Der Pulk \u2550\u2550\u2550
   J.spurBei = function (s) { return this.spur[KL(Math.floor(s), 0, Math.max(0, this.spurX - 1))]; };
   J.los = function () { this.an = 1; this.t = 0; this.vor = 32; this.naechst = this.w.von(3.5, 5); this.rammN = this.F.m.hart; };
   J.nehmen = function (i, s, q, v) {
@@ -11582,7 +11590,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   // Neben dem Wagen in ein stehendes Auto gerannt
   J.aufprall = function (e) { var F = this.F, k = F.kern, u = k.u, w = this.w, i = e.i, b = u.b[i], x = u.x[i], z = u.z[i]; k.melde('treffer', x, 1.1, z, C(b) * 3, -S(b) * 3, 1.1); F.klang('blech', x, z); if (w() < .4) k.abreissen(i, w.aus([4, 16, 64, 256, 1]), x + C(b), z - S(b), 4, 3); k.werfen(i, C(b), -S(b), 1, w.von(1.5, 4), w.von(1.5, 3.6)); k.sterben(i, 2); this.zahl.streif++; };
 
-  // ── Vorstoß: Wer springt wohin? ──
+  // \u2500\u2500 Vorstoß: Wer springt wohin? \u2500\u2500
   J.vorstoss = function () {
     var F = this.F, M = F.m, k = F.kern, w = this.w, L = this.L, H = this.heck, S0 = this, n = 4 + w.ganz(this.vor < 9 ? 4 : 3), A = L.filter(function (e) { return !e.rolle && M.x - e.s < 34; }).sort(function (a, b) { return b.s - a.s; }).slice(0, n + 3), j, e, fr, seiten = [-1, 1].filter(function (s) { for (var d = -4, p; d < 13; d += 1.6) { p = F.bahn.ort(M.x + d, M.q + s * 2.05); if (!k.frei(p[0], p[1])) return false; } return true; });
     n = Math.min(n, (M.v < .72 * F.tempoZ ? 8 : 6) - F.halten.length - this.rennen); for (j = 0; j < n && A.length; j++) { e = A.splice(w.ganz(Math.min(3, A.length)), 1)[0]; fr = HQ.map(function (q, i) { return i; }).filter(function (i) { return !H[i]; }); if (fr.length && (!seiten.length || w() < .60)) { e.rolle = 1; e.g = w.aus(fr); H[e.g] = 1; } else if (seiten.length) { e.rolle = 2; e.sei = w.aus(seiten); e.zl = w.von(-3.3, -1.1); e.warte = w.von(.1, .9); } else return; e.rt = w.von(8, 10); e.dran = 0; e.stolpert = w() < .14 ? w.von(1, 3) : 0; }
@@ -11601,7 +11609,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
     e.dran = 1; F.halten.push(h); F.halteN[s] = h; k.u.t[i] = 9; this.zahl.sprung++; F.klang('pochen', k.u.x[i], k.u.z[i], .75); F.wipp.v -= .10; if (F.beiKrallen) F.beiKrallen(h); if (e.g === 4) this.sag('leiter', 'Copiloto', 'Uno encontró la escalera.');
   };
 
-  // ═══ Festgekrallt ═══
+  // \u2550\u2550\u2550 Festgekrallt \u2550\u2550\u2550
   J.halten = function (ds) {
     var F = this.F, M = F.m, k = F.kern, u = k.u, w = k.w, L = F.halten, X = F.wirkung, wahl = F.wagen.wahl || {}, o = F.o, quer = Math.abs(M.om * M.v) + Math.abs(M.vq - (M.vq0 || 0)) / Math.max(ds, .004) * .35, n, h, pruef, oben = 0, schad; M.vq0 = M.vq; M.quer = quer; this.aR += (-M.om * M.v - this.aR) * Math.min(1, ds * 12); this.streifT -= ds; pruef = this.streifT <= 0; if (pruef) this.streifT = .05;
     // Ein einzelner Schwenk rüttelt sie nur durch. Links, rechts, links: Dann verlieren sie den Halt
@@ -11638,7 +11646,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
     a = sei * w.von(3.4, 6.2); k.melde('splitter', u.x[i], 1.1, u.z[i], M.vx * .3 + M.s * a, M.vz * .3 + M.c * a, .9); k.werfen(i, M.vx * .45 + M.s * a, M.vz * .45 + M.c * a, 1, 1, w.von(1, 2.6)); if (w() < .6) k.sterben(i, 2); M.ueber++; A.zahl.streif++; this.wipp.rv += sei * .12;
   };
 
-  // ── Gliederpuppe am Heck, auf der Leiter und auf den Rohren. Hände immer unter den Schultern, nie ein erhobener Arm ──
+  // \u2500\u2500 Gliederpuppe am Heck, auf der Leiter und auf den Rohren. Hände immer unter den Schultern, nie ein erhobener Arm \u2500\u2500
   var paw0 = P.puppeAmWagen; P.puppeAmWagen = function (n, P0, b, A, it) {
     var h = this.halteN && this.halteN[n]; if (!h || !h.eigen) return paw0.call(this, n, P0, b, A, it); if (h.t < 0) return false;
     var M = this.m, c = M.c, s = M.s, X = M.X, Q = M.Z, dt = this.kern.dt, gr = this.kern.puppen.gr[n], kk = KL(h.t / .22, 0, 1), auf = this.wipp.h, bob = .022 * S(this.uhr * 7 + n * 1.7), j, m, la, q, y, dx, dz, sl, sy, hq = h.q + h.sq, top, rad, fl, z = S(h.ph) * .5 + .5;
@@ -11664,13 +11672,13 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
     return true;
   };
 
-  // ═══ MG: hilft nach hinten, soweit die Rohre nicht im Weg sind ═══
+  // \u2550\u2550\u2550 MG: hilft nach hinten, soweit die Rohre nicht im Weg sind \u2550\u2550\u2550
   // Das MG sitzt vorn auf dem Dach. Die Schusslinie muss vor dem Rohrpaket zur Seite hinaus sein
   function mgFrei(la, q) { if (la > -.3) return true; var t = 3.35 / (2.95 - la); return Math.abs(.42 + (q - .42) * t) > 1.10; }
   J.mgWahl = function () { var F = this.F, M = F.m, u = F.kern.u, L = this.L, n, b = 1e9, z = -1, w = this.w; if (w() < .22) return -1; for (n = 0; n < L.length; n++) { var e = L[n], dx = u.x[e.i] - M.X, dz = u.z[e.i] - M.Z, la = dx * M.c - dz * M.s, q = dx * M.s + dz * M.c, d = H2(la, q); if (d < 3 || d > 30 || !mgFrei(la, q)) continue; d -= e.rolle ? 14 : 0; if (d < b) { b = d; z = e.i; } } return z; };
   var mg0 = P.mgSchritt; P.mgSchritt = function (ds) { var A = this.jagd, G = this.mg, i; if (A && A.an && !G.n) { A.mgT -= ds; if (A.mgT <= 0) { A.mgT = .16; i = A.mgWahl(); if (i >= 0) { G.ziel = i; G.such = .30; } } } mg0.apply(this, arguments); };
 
-  // ═══ Liegen geblieben: Er rollt aus, dann sind sie da ═══
+  // \u2550\u2550\u2550 Liegen geblieben: Er rollt aus, dann sind sie da \u2550\u2550\u2550
   J.liegen = function () { var F = this.F, M = F.m; M.leben = 0; M.phase = 'liegt'; this.lt = 0; this.schub = 0; this.weit = 0; if (F.beiLiegt) F.beiLiegt(); };
   J.ueberfall = function (ds) {
     var F = this.F, M = F.m, k = F.kern, u = k.u, L = this.L, w = this.w, n, i, dx, dz; this.lt += ds;
@@ -11678,7 +11686,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
     if (M.v < .5 && !this.zu) { this.zu = 1; k.sperre(M.X - M.c * .3, M.Z + M.s * .3, 8.6, 2.3, M.b, 1); } if (this.lt > 1.5) { this.fallT -= ds; if (this.fallT <= 0) { this.fallT = w.von(.12, .4); F.wipp.rv += w.von(-.34, .34); F.wipp.hv -= .06; F.wp(w.von(-3.5, 3), 1, w() < .5 ? -1.3 : 1.3, F.o); F.klang(w() < .55 ? 'pochen' : w() < .4 ? 'blech' : w() < .6 ? 'schrei' : 'bruell', F.o.x, F.o.z, 1); } }
   };
 
-  // ═══ Reden: selten, jede Zeile einmal ═══
+  // \u2550\u2550\u2550 Reden: selten, jede Zeile einmal \u2550\u2550\u2550
   J.sag = function (k, wer, t) { if (this.ges[k]) return; if (!this.F.beiRede || this.F.beiRede(k, wer, t)) this.ges[k] = 1; };
   J.reden = function () {
     var M = this.F.m, S0 = this; if (M.phase !== 'fahrt') return; if (this.an && this.t > 1.6) this.sag('spiegel', 'Copiloto', 'No mires el espejo.'); if (this.ges.spiegel && this.t > 5.5 && this.t < 30) this.sag('spaet', 'Conductor', 'Demasiado tarde.');
@@ -11692,11 +11700,11 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   var lad0 = P.laden; P.laden = function () { var r = lad0.apply(this, arguments); if (this.jagd) { this.jagd.planen(); this.jagd.spiegelBauen(); } return r; };
   var rae0 = P.raeumen; P.raeumen = function () { if (this.jagd && this.jagd.sp) this.jagd.weg(); return rae0.apply(this, arguments); };
 
-  // ═══ Licht nach hinten: Rücklicht und Arbeitsscheinwerfer, damit man im Spiegel etwas sieht ═══
+  // \u2550\u2550\u2550 Licht nach hinten: Rücklicht und Arbeitsscheinwerfer, damit man im Spiegel etwas sieht \u2550\u2550\u2550
   var HINTEN = [[7.6, 5.4, .46, .47, .44, 0], [6.4, 3.4, .55, .10, .06, 1], [10.5, 6, .66, .64, .58, 1], [16.5, 7.5, .52, .49, .45, 1], [24, 9, .28, .27, .25, 1], [32, 10, .13, .125, .125, 1]];
   var li0 = P.wagenLicht; P.wagenLicht = function (karte) { li0.apply(this, arguments); var A = this.jagd, M = this.m, j, e, p; if (!A || !A.an) return; A.hl = KL(A.t * .8, 0, 1) * (M.phase === 'liegt' ? .35 + .65 * (S(A.t * 31) * S(A.t * 17) > -.2 ? 1 : 0) * WE(5, 2, A.lt) : 1); for (j = 0; j < HINTEN.length; j++) { e = HINTEN[j]; p = this.bahn.ort(M.x - e[0], A.spurBei(M.x - e[0])); karte.dazu(p[0], p[1], e[1], e[2] * A.hl, e[3] * A.hl, e[4] * A.hl, e[5]); } };
 
-  // ═══ Kamera: rückt ab, sobald sie nah sind, damit Heck und Spitze des Pulks im Bild sind ═══
+  // \u2550\u2550\u2550 Kamera: rückt ab, sobald sie nah sind, damit Heck und Spitze des Pulks im Bild sind \u2550\u2550\u2550
   var kam0 = P.kameraStellen; P.kameraStellen = function (dt) { kam0.apply(this, arguments); if (this.jagd) this.jagd.kamera(dt); };
   J.kamera = function (dt) {
     var F = this.F, M = F.m, c = F.kam, q = this.sp, liegt = M.phase === 'liegt', nah = this.an && !this.muede ? Math.max(WE(24, 13, this.vor), KL(F.halten.length * .4, 0, 1), this.rennen ? .85 : 0) : 0, hoch = F.breite < F.hoehe, t = F.kb2, b = F.kb, k, zu, auf, vor, fo, sq, du, wi, cb, sb, w = F.ruettel, z = F.v1;
@@ -11710,7 +11718,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
     cb = C(wi); sb = S(wi); c.fov = fo; c.position.set(M.X - cb * zu + sb * sq + w[0] * .22, auf + w[1] * .22, M.Z + sb * zu + cb * sq); z.set(M.X + C(b) * vor, .9, M.Z - S(b) * vor); c.up.set(0, 1, 0); c.lookAt(z); c.rotateZ(w[2] * .010); c.updateProjectionMatrix(); c.updateMatrixWorld();
   };
 
-  // ═══ Rückspiegel ═══  kleines Bild nach hinten, jedes zweite Bild neu: nur Boden, Himmel, Waldrand und die Verfolger
+  // \u2550\u2550\u2550 Rückspiegel \u2550\u2550\u2550  kleines Bild nach hinten, jedes zweite Bild neu: nur Boden, Himmel, Waldrand und die Verfolger
   var GLAS = ['varying vec2 q; uniform sampler2D t; uniform vec4 uF, uG; uniform vec3 uH;',
     'float hs(float n){ return fract(sin(n * 12.9898) * 43758.5453); }',
     'float rr(vec2 p, vec2 b, float r){ vec2 d = abs(p) - b + r; return length(max(d, 0.)) + min(max(d.x, d.y), 0.) - r; }',
@@ -11762,7 +11770,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   // Beim Laden einmal verdeckt mitzeichnen, damit später nichts ruckelt
   var vab0 = Object.prototype.hasOwnProperty.call(P, 'vorab') ? P.vorab : null; P.vorab = function () { (vab0 || F0.vorab).apply(this, arguments); var A = this.jagd, q = A && A.sp; if (!q || !this.kern) return; q.da = 1; q.n = 0; A.spiegelBild(); A.spiegelAuf(this.bild.klein); q.da = 0; q.n = 0; this.r.setRenderTarget(null); };
 
-  // ═══ Im Spiel ═══
+  // \u2550\u2550\u2550 Im Spiel \u2550\u2550\u2550
   var SP = VS.Spiel && VS.Spiel.prototype; if (!SP) return;
   var CSS = '.hoch .vs-fahr.jagd .vs-spruch{top:calc(182px + env(safe-area-inset-top))}.hoch .vs-fahr.jagd .melde{top:calc(254px + env(safe-area-inset-top))}';
   function stil() { if (document.getElementById('vs-stil-jagd')) return; var e = document.createElement('style'); e.id = 'vs-stil-jagd'; e.textContent = CSS; document.head.appendChild(e); }
@@ -11771,7 +11779,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
     fdr0.apply(this, arguments); var S0 = this, ab0 = F.beiAb; F.beiAb = function (h, art) { if (!F.jagd) { if (ab0) ab0(h); return; } if (art) S0.melden('<b>Arrancado</b>', ['arrancados', '']); else S0.melden('<b>Sacudido</b>', ['sacudidos', '']); };
     F.beiRede = function (k, wer, t) { var g = S0.sagen, R = S0.A.reden; if (S0.zust !== 'fahren' || F.lupen.jetzt || !g || g.zuletzt > S0.fahrT - 3.4) return false; if (R && R[k] !== undefined) { if (!R[k]) return true; wer = R[k][0]; t = R[k][1]; } g.zuletzt = S0.fahrT; S0.spruch(wer, t, 2.8); return true; }; F.beiLiegt = function () { S0.liegenGeblieben(); };
   };
-  // Platz für den Spiegel: hochkant rechts unter der Zahl neben dem Knopf „Ansicht“, sonst links unter den Knöpfen
+  // Platz für den Spiegel: hochkant rechts unter der Zahl neben dem Knopf \u201eAnsicht\u201c, sonst links unter den Knöpfen
   SP.spiegelPlatz = function () {
     var A = this.M && this.M.jagd, c, W, H, r, x, y, b, h, u; if (!A || !this.hudB || !this.sichtK) return; c = this.r.domElement.getBoundingClientRect(); W = c.width; H = c.height; if (!W || !H) return; if (W < H) { r = this.hudB.getBoundingClientRect(); u = this.sichtK.getBoundingClientRect(); y = this.hudN.parentNode.getBoundingClientRect(); if (y.bottom > r.bottom) r = y; b = Math.min(236, W - 12 - (u.right - c.left + 9)); if (b < 150) b = 150; x = W - 11 - b; } else { r = this.sichtK.getBoundingClientRect(); b = H < 520 ? Math.min(188, W * .23) : KL(W * .22, 220, 330); x = Math.max(12, (this.sichtK.parentNode.getBoundingClientRect().left || 12) - c.left); } y = r.bottom - c.top + (W < H ? 5 : H < 520 ? 7 : 9); h = b / 2.4; A.platz = [x / W, y / H, b / W, h / H];
   };
@@ -11792,7 +11800,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   };
 })();
 ;
-/* Vollserie – Feldzug „Stellungswechsel“: eine Nacht am Stück. Kapitel, Reihenfolge, Freischalten, Funk davor und danach, geschenkte Geräte,
+/* Vollserie \u2013 Feldzug \u201eStellungswechsel\u201c: eine Nacht am Stück. Kapitel, Reihenfolge, Freischalten, Funk davor und danach, geschenkte Geräte,
    Gedächtnis der Welt (was kaputt ist, liegt beim nächsten Mal da) und die Zahl, die von Hand auf jeder Schadensmeldung steht.
    Neue Orte liegen in eigenen Dateien und melden sich so an: VS.NEUAUF.push({ Auftrag }) und VS.NEUORT.name = { Angaben wie in ORTINFO }.
    Wird als letzter Baustein geladen, weil er den fertigen Spielablauf ergänzt. */
@@ -11801,7 +11809,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   var VS = window.VS, P = VS.Spiel.prototype, sym = VS.sym, A0 = VS.auftrag;
   (VS.NEUAUF || []).forEach(function (A) { if (!A0(A.id)) VS.AUFTRAG.push(A); }); Object.assign(VS.ORTINFO, VS.NEUORT || {});
 
-  // ═══ Kapitel ═══  auf: Pflicht, neben: freiwillig. Fehlt ein Auftrag noch, wird er übersprungen. {n} = so viele sind durchgekommen
+  // \u2550\u2550\u2550 Kapitel \u2550\u2550\u2550  auf: Pflicht, neben: freiwillig. Fehlt ein Auftrag noch, wird er übersprungen. {n} = so viele sind durchgekommen
   var F = 'Foxtrot', W = 'Conductor', KAP = [
     { name: 'Primer golpe', uhr: '19:10', wo: 'Hospital de las afueras', licht: 'abend', auf: ['l1'], funk: [[F, 'Trueno Uno, aquí Foxtrot. ¿Cuántos cohetes les quedan?'], [W, 'Todos.'], [F, 'Bien. Vamos a cambiar eso.']] },
     { name: 'Sin vuelta atrás', uhr: '19:55', wo: 'Carretera del bosque', auf: ['m1'], funk: [[F, 'Eso se oyó.'], [W, '¿Dónde?'], [F, 'En todas partes. Van todos hacia ustedes. Arranquen y no paren.']] },
@@ -11819,7 +11827,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   // Freiwillig, aus den Nächten davor: Das Lazarett steht dort noch. Offen, sobald der genannte Auftrag erledigt ist
   var FRUEHER = [['l2', 'l1'], ['l4', 'm1'], ['l5', 'm2'], ['l7', 'l3'], ['l8', 'g1']];
 
-  // ═══ Was die Geschichte an den Aufträgen ändert: Uhrzeit, Licht, Spuren, Geschenke, Funk ═══
+  // \u2550\u2550\u2550 Was die Geschichte an den Aufträgen ändert: Uhrzeit, Licht, Spuren, Geschenke, Funk \u2550\u2550\u2550
   var NEU = {
     l1: { uhr: '19:10', licht: 'abend', funk: 'Trueno Uno, aquí Foxtrot. El hospital de campaña de las afueras ha caído. Unos trescientos siguen dando vueltas por ahí, y ninguno es paciente. En el patio hay un camión cisterna, lleno hasta arriba. Salva total y fuera de ahí de inmediato.', nach: [[F, 'Más dos.'], [W, '¿Más dos qué?'], [F, 'No es importante, Trueno Uno. Sigan.']] },
     m1: Object.assign({}, VS.BRUECKENAUF, { uhr: '20:20', name: 'Sin vuelta atrás', gabe: [['front', 'pflug'], ['licht', 'rundum']], fahrtText: 'Primero conducir: por en medio de la horda, pero esquivando autos y árboles', ankunft: 'Ya cruzamos. Construido en 1961, aguanta doce toneladas.', funk: 'Trueno Uno, aquí Foxtrot. Todo lo que tiene orejas va hacia ustedes. El servicio de nieve les dejó un quitanieves. Por el bosque, crucen el puente y después, abajo con él.', nach: [[W, 'Con eso queda resuelto el camino a casa.'], [F, 'Más dos.']] }),
@@ -11857,7 +11865,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   VS.nummer = function (A) { var i = HAUPT.indexOf(A); return i >= 0 ? i + 1 : ''; };
   VS.auftragsTitel = function (A) { var i = HAUPT.indexOf(A); return i >= 0 ? 'Misión ' + (i + 1) : WO[A.id] ? 'Misión secundaria' : 'Misión anterior'; };
 
-  // ═══ Fortschritt der Geschichte. Eigenes Feld im Spielstand: Alte Sterne, Sold und Anbauten bleiben, wie sie sind ═══
+  // \u2550\u2550\u2550 Fortschritt der Geschichte. Eigenes Feld im Spielstand: Alte Sterne, Sold und Anbauten bleiben, wie sie sind \u2550\u2550\u2550
   VS.kapGesehen = function (f, K) { return f.kap[K.uhr] || f.kap[K.name]; };   // früher am Namen gemerkt, jetzt an der Uhrzeit (gilt in jeder Sprache)
   function neuFz() { return { ab: {}, kap: {}, gabe: {}, welt: {}, zahl: {} }; }
   P.fz = function () { var f = this.st.fz; if (!f || !f.ab) f = this.st.fz = neuFz(); return f; };
@@ -11870,12 +11878,12 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   P.naechster = function () { for (var i = 0; i < HAUPT.length; i++) if (!this.durch(HAUPT[i])) return HAUPT[i]; return HAUPT[HAUPT.length - 1]; };
   P.danach = function (A) { var i = HAUPT.indexOf(A), n = this.naechster(); if (i >= 0 && HAUPT[i + 1] && this.durch(HAUPT[i + 1])) return HAUPT[i + 1]; return n === A ? null : n; };
 
-  // ═══ Licht am Startplatz: passt zur Uhrzeit des Auftrags ═══
+  // \u2550\u2550\u2550 Licht am Startplatz: passt zur Uhrzeit des Auftrags \u2550\u2550\u2550
   function startLicht(n) { return n ? VS.startStunde(n) : undefined; }
   VS.startVon = function (A) { return startLicht(A.start || A.licht) || VS[(VS.ORTE[A.ort] || {}).start]; };
   P.titelLicht = function () { var K = WO[this.naechster().id]; return K && K.licht !== 'nacht' ? startLicht(K.licht) : undefined; };
 
-  // ═══ Kapitelbild: der Werfer im Licht der Stunde, dazu ein paar Zeilen Funk. Tippen holt die nächste Zeile, Weiter ist immer da ═══
+  // \u2550\u2550\u2550 Kapitelbild: der Werfer im Licht der Stunde, dazu ein paar Zeilen Funk. Tippen holt die nächste Zeile, Weiter ist immer da \u2550\u2550\u2550
   function fuell(S0, t) { return t.replace('{n}', S0.gerettet()).replace('{m}', HAUPT.length * 2); }
   function funkZeile(a, S0, q, wo) { return a.el('p', q[0] === W ? 'wir' : '', '<small>' + q[0] + '</small>' + fuell(S0, q[1]), wo); }
   P.kapitel = function (K, weiter) {
@@ -11890,17 +11898,17 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
 
   var zur0 = P.zurueck; P.zurueck = function () { if (this.zust === 'kapitel' && !this.pausiert && !this.dia) { this.titel(); return true; } return zur0.call(this); };
 
-  // ═══ Geschenkte Geräte: gehören Dir ab da und hängen schon dran ═══
+  // \u2550\u2550\u2550 Geschenkte Geräte: gehören Dir ab da und hängen schon dran \u2550\u2550\u2550
   P.geben = function (A) { var f = this.fz(), st = this.st; if (!A.gabe || f.gabe[A.id]) return; f.gabe[A.id] = 1; this.gabeNeu = A.id; A.gabe.forEach(function (g) { st.hat[g[1]] = 1; st.an[g[0]] = g[1]; }); this.sichern(); this.lackieren(); this.fahrtFuer = null; };
   VS.gabenText = function (S0, A) { if (!A.gabe || S0.gabeNeu !== A.id) return ''; return '<li>' + sym('werk') + '<span>Nuevo en el camión, de regalo: <b>' + A.gabe.map(function (g) { return VS.TEILE[g[0]][1][g[1]][0]; }).join(' y ') + '</b></span></li>'; };
 
-  // ═══ Lage: davor das Kapitelbild, falls ein neues Kapitel beginnt ═══
+  // \u2550\u2550\u2550 Lage: davor das Kapitelbild, falls ein neues Kapitel beginnt \u2550\u2550\u2550
   var lage0 = P.lage; P.lage = function (A) {
     var K = WO[A.id], f = this.fz(), S0 = this; if (K && K.auf[0] === A && !VS.kapGesehen(f, K) && !this.o.zuruf) { this.kapitel(K, function () { f.kap[K.uhr] = 1; S0.sichern(); S0.lage(A); }); return; }
     this.geben(A); lage0.call(this, A);
   };
 
-  // ═══ Gedächtnis: Was ist seit dem letzten Mal liegen geblieben? ═══  Fehlt etwas, gilt das Drehbuch
+  // \u2550\u2550\u2550 Gedächtnis: Was ist seit dem letzten Mal liegen geblieben? \u2550\u2550\u2550  Fehlt etwas, gilt das Drehbuch
   VS.SPUR0 = {
     l1: { e: [[0, 30, -14.5], [1, 22, -8], [0, -20, 4], [0, 4, -6], [0, -6, 10], [2, 12, 6], [0, -30, 8], [0, 36, -20], [1, -14, -18], [0, 18, 12], [0, 0, 0], [0, -24, -10]] }, l3: { e: [[0, 44, -22], [1, 46, -14], [0, 40, -26]] },
     g1: { e: [[0, 25, -26, 2, -.33, .94], [1, 0, -10], [0, -8, -14], [0, 12, 2], [0, 20, -18], [1, 27, 14], [0, -20, 14], [0, 4, -4], [0, -14, -6]], rad: [32.7, -10.7, -.33, -.64, -1, 1.54, 0, 0], haus: [1, 2] },
@@ -11914,7 +11922,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   var ziel0 = P.ziel; P.ziel = function () { ziel0.apply(this, arguments); if (this.F && this.F.kern && this.A && HAUPT.indexOf(this.A) >= 0) this.F.kern.spur = []; };
   var vorbei0 = P.vorbei; P.vorbei = function () { if (this.A && this.F && this.F.kern && this.F.kern.spur && this.F.kern.spur.length && VS.spurNehmen) { var q = VS.spurNehmen(this.F); q.e = duenn(q.e, 30); this.fz().welt[this.A.id] = q; } vorbei0.apply(this, arguments); };
 
-  // ═══ Das Riesenrad am Startplatz ═══  Es steht nur, bis es einer umgeschossen hat. Danach liegt es da, und seit der Umleitung liegt es weiter hinten in der Straße
+  // \u2550\u2550\u2550 Das Riesenrad am Startplatz \u2550\u2550\u2550  Es steht nur, bis es einer umgeschossen hat. Danach liegt es da, und seit der Umleitung liegt es weiter hinten in der Straße
   function radLage(S0, A) {
     var g = A0('g1'), f2 = A0('f2'), w = S0.fz().welt.g1, i = A ? HAUPT.indexOf(A) : -1, d; if (A && i < 0 && WO[A.id]) i = HAUPT.indexOf(WO[A.id].auf[0]) + .5; if (!g || i < 0) return null;
     if (A === g && S0.noch && S0.noch.nr > 0 && S0.F && S0.F.kern) { d = S0.F.kern.dinge.filter(function (q) { return q.art === 'riesenrad'; })[0]; return d && d.zu ? [d.cx, d.cz, d.w, d.a, d.seit, d.kipp, 0] : null; }
@@ -11928,7 +11936,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   var auf0 = P.auf; P.auf = function (sz) { if (sz === 'S') this.radRichten(this.zust === 'titel' ? this.naechster() : this.radFuer || this.A); return auf0.apply(this, arguments); };
   var her1 = P.platzHer; P.platzHer = function (A) { this.radRichten(A); return her1.apply(this, arguments); };
 
-  // ═══ Schadensmeldung: abhaken, die Zahl von Hand, Funk danach ═══
+  // \u2550\u2550\u2550 Schadensmeldung: abhaken, die Zahl von Hand, Funk danach \u2550\u2550\u2550
   function blattEng(a) { var b = a.seite && a.seite.querySelector('.vs-blatt'), s = a.seite, z; if (!b || !b.vorab) return; function lang() { return b.scrollHeight > b.clientHeight + 1; } z = b.vorab(); s.classList.remove('eng', 'enger'); for (var m = 9; m >= 0 && lang(); m--) { s.style.setProperty('--m', m / 10); s.classList.add('eng'); s.classList.toggle('enger', m < 4); } z(); }
   var meld0 = P.meldung; P.meldung = function () { meldung1.call(this); blattEng(this.a); }; function meldung1() {
     var E = this.erg, A = this.A, f = this.fz(), i = HAUPT.indexOf(A), neu = E && !E.gebucht, a = this.a, S0 = this; if (neu && E.s > 0) { E.erst = !f.ab[A.id]; f.ab[A.id] = 1; if (i >= 0) f.zahl[A.id] = Math.max(f.zahl[A.id] || 0, E.s > 1 ? 2 : 1); }
@@ -11943,7 +11951,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   // Nach dem Schlussbild: Der Bus steht nur dort
   ['lage', 'titel'].forEach(function (n) { var alt = P[n]; P[n] = function () { var q = VS.PLATZ.stadtrand; if (q) q.busX = null; return alt.apply(this, arguments); }; });
 
-  // ═══ Alle Aufträge: nach Kapiteln. Erledigtes lässt sich immer noch einmal spielen ═══
+  // \u2550\u2550\u2550 Alle Aufträge: nach Kapiteln. Erledigtes lässt sich immer noch einmal spielen \u2550\u2550\u2550
   P.liste = function () {
     var S0 = this, a = this.a, s = a.neu('vs-liste kap'), dran = this.naechster(), BI = VS.BILDCHEN && VS.BILDCHEN.auf || {}, letzter = null, f = this.fz(); this.zust = 'liste'; this.haupt = null; this.kopf(s, 'Misiones', function () { S0.titel(); }); var r = a.el('div', 'vs-roll', '', s);
     function karte(A, g, art, wo) { var frei = S0.istFrei(A), e = S0.st.auf[A.id] || {}, bi = BI[A.id], b = a.el('button', 'vs-auf' + (bi ? ' b' : '') + (frei ? '' : ' zu') + (A === dran && !S0.durch(A) ? ' neu' : ''), (bi ? '<span class="vb" style="background-image:url(' + bi + ')"></span><span class="tx">' : '') + '<i>' + (art || VS.auftragsTitel(A)) + (VS.ORTINFO[A.ort].name === wo ? '' : '<u>' + VS.ORTINFO[A.ort].name + '</u>') + '</i><b>' + A.name + '</b><span class="u"><span class="vs-st">' + VS.sterne(e.s || 0) + '</span><span>' + (frei ? e.p ? 'Récord ' + e.p + ' %' : 'Nuevo' : sym('schloss')) + '</span></span>' + (bi ? '</span>' : ''), g); b.type = 'button'; if (A === dran) letzter = b; if (frei) b.onclick = function () { a.klick(); S0.lage(A); }; else b.title = 'Primero completa la misión anterior'; }
@@ -11971,14 +11979,14 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   document.head.appendChild(e);
 })();
 ;
-/* Vollserie – Marschkarte: das ganze Gebiet als Geländemodell bei Nacht, schräg von oben. Jeder Auftrag ist eine Nadel, die gefahrene Strecke leuchtet rot,
+/* Vollserie \u2013 Marschkarte: das ganze Gebiet als Geländemodell bei Nacht, schräg von oben. Jeder Auftrag ist eine Nadel, die gefahrene Strecke leuchtet rot,
    und was kaputt ist, liegt auch hier kaputt da. Das Licht geht mit der Uhrzeit der Geschichte. Wer lieber eine Liste mag, schaltet oben um.
-   Ersetzt P.liste aus vs-feldzug.js (die alte Liste bleibt als „Als Liste“). Gerechnet wird alles hier, es gibt keine Bilddateien. */
+   Ersetzt P.liste aus vs-feldzug.js (die alte Liste bleibt als \u201eAls Liste\u201c). Gerechnet wird alles hier, es gibt keine Bilddateien. */
 (function () {
   'use strict';
   var VS = window.VS, P = VS.Spiel.prototype, sym = VS.sym, T, S = Math.sin, C = Math.cos, PI = Math.PI, TAU = PI * 2, H2 = Math.hypot, KL = VS.klemm, MI = VS.misch, WE = VS.weich;
 
-  // ═══ Das Gebiet ═══  x von West nach Ost, z von Nord nach Süd. Am breiten Schirm wird z gestreckt, hochkant schaut man nach Osten, dann liegt der Anfang unten
+  // \u2550\u2550\u2550 Das Gebiet \u2550\u2550\u2550  x von West nach Ost, z von Nord nach Süd. Am breiten Schirm wird z gestreckt, hochkant schaut man nach Osten, dann liegt der Anfang unten
   var ORT = { l1: [-27, -12], m1: [-62, -12], m2: [-92, 12], p1: [-103, 29], l3: [-7, -20], a1: [-28, 29], a2: [6, 19], g1: [45, 24], g2: [45, 38], g3: [60, 36], f2: [76, 29], g7: [92, 36], r1: [110, -22], r2: [92, -31], l6: [-24, -32], l9: [-9, -4], g4: [45, -12], g6: [60, 0], f3: [92, 3], g5: [76, -13], e1: [76, 12], frueher: [-41, -23] };
   // Wo der Werfer steht, wenn der Auftrag erledigt ist, und auf welchem Weg er hinkommt. l3 wird vom Feld aus geschossen: kein Weg, nur eine Flugbahn
   var WEG = {
@@ -12003,7 +12011,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   var REST = { l1: 'El estacionamiento es puro cráter.', m1: 'El puente ya no está.', m2: 'El maíz está perdido.', p1: 'Ahora hay un pasillo en medio del campo.', l3: 'En los contenedores ya no golpea nada.', a1: 'El corredor de emergencia sigue abierto.', a2: 'Aquí ya solo arde la cisterna.', g1: 'La noria está apoyada en el bloque.', g2: 'Las cortinas cayeron, el edificio también.', g3: 'La piscina cubierta ya no tiene techo.', f2: 'La calle principal está libre.', g7: 'Cinco autobuses, ninguno circula.', r1: 'Trueno Tres va en camino.', r2: 'La estación se quemó.', l6: 'Está ardiendo.', l9: 'Del hospital no queda nada.', g4: 'Tres torres atravesadas en la calle.', g6: 'Tres agujeros, bien ventilados.', f3: 'Todos van camino de la plaza.', g5: 'En la Casa de Cultura ya no hay luz.', e1: 'Silencio.' };
   var LINKS = -156, RECHTS = 176, HALB = 118;
 
-  // ═══ Kleinkram ═══
+  // \u2550\u2550\u2550 Kleinkram \u2550\u2550\u2550
   function hs(x, z) { var n = S(x * 127.1 + z * 311.7) * 43758.5453; return n - Math.floor(n); }
   function ns(x, z) { var i = Math.floor(x), k = Math.floor(z), u = x - i, v = z - k; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v); return MI(MI(hs(i, k), hs(i + 1, k), u), MI(hs(i, k + 1), hs(i + 1, k + 1), u), v); }
   function fb(x, z) { return ns(x, z) * .52 + ns(x * 2.1 + 7, z * 2.1 + 3) * .30 + ns(x * 4.3 + 1, z * 4.3 + 9) * .18; }
@@ -12019,7 +12027,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   function laenge(L) { for (var i = 1, s = [0]; i < L.length; i++) s.push(s[i - 1] + H2(L[i][0] - L[i - 1][0], L[i][1] - L[i - 1][1])); return s; }
   function beiS(L, l, s) { var a = 0, b = l.length - 1, m, t; s = KL(s, 0, l[b]); while (b - a > 1) { m = (a + b) >> 1; if (l[m] > s) b = m; else a = m; } t = (s - l[a]) / ((l[b] - l[a]) || 1); return [MI(L[a][0], L[b][0], t), MI(L[a][1], L[b][1], t), Math.atan2(-(L[b][1] - L[a][1]), L[b][0] - L[a][0])]; }
 
-  // ═══ Sammler: viele Kisten, Dächer und Rohre in einem Netz ═══  Farbe je Ecke, dazu Glut (leuchtet von selbst) und Fenster (Raster auf der Wand)
+  // \u2550\u2550\u2550 Sammler: viele Kisten, Dächer und Rohre in einem Netz \u2550\u2550\u2550  Farbe je Ecke, dazu Glut (leuchtet von selbst) und Fenster (Raster auf der Wand)
   var FL = [[[0, 1, 0], [[-.5, 1, .5], [.5, 1, .5], [.5, 1, -.5], [-.5, 1, -.5]]], [[0, 0, 1], [[-.5, 0, .5], [.5, 0, .5], [.5, 1, .5], [-.5, 1, .5]]], [[0, 0, -1], [[.5, 0, -.5], [-.5, 0, -.5], [-.5, 1, -.5], [.5, 1, -.5]]], [[1, 0, 0], [[.5, 0, .5], [.5, 0, -.5], [.5, 1, -.5], [.5, 1, .5]]], [[-1, 0, 0], [[-.5, 0, -.5], [-.5, 0, .5], [-.5, 1, .5], [-.5, 1, -.5]]], [[0, -1, 0], [[-.5, 0, -.5], [.5, 0, -.5], [.5, 0, .5], [-.5, 0, .5]]]];
   var m1, n1, q1, e1, v1, v2, FARB = {};
   function farb(h) { var c = FARB[h]; if (!c) { c = new T.Color(h); c = FARB[h] = [c.r, c.g, c.b]; } return c; }
@@ -12036,7 +12044,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   // Schutt: kleine Brocken und ein paar schräge Platten auf einem Haufen
   SP.schutt = function (x, z, a, b, n, f, hoch) { var w = this.w, i, u, v, k; for (i = 0; i < n; i++) { u = w.von(-1, 1); v = w.von(-1, 1); k = Math.max(0, 1 - H2(u, v)); this.kiste(x + u * a, (this.y0 || 0) + k * (hoch || .6) - .1, z + v * b, w.von(.25, 1.5), w.von(.12, .4), w.von(.25, 1.1), w() * PI, f, { kx: w.von(-.5, .5), kz: w.von(-.5, .5) }); } };
 
-  // ═══ Farbregeln: alles bekommt den Kartenrand (läuft ins Dunkle) und den Lichtkegel auf dem gewählten Ort ═══
+  // \u2550\u2550\u2550 Farbregeln: alles bekommt den Kartenrand (läuft ins Dunkle) und den Lichtkegel auf dem gewählten Ort \u2550\u2550\u2550
   function rand(m, U, ex) {
     m.onBeforeCompile = function (s) {
       s.uniforms.uRand = U.rand; s.uniforms.uMitte = U.mitte; s.uniforms.uLampe = U.lampe; s.uniforms.uTief = U.tief;
@@ -12048,14 +12056,14 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   // Rauch, Feuerschein, Lampen, Blinker: kleine Bilder, die immer zum Betrachter schauen. art: Größe, Versatz, Sorte (0 Rauch, 1 Feuer, 2 Lampe, 3 Blinker, 4 Nebel, 5 Lichtfleck am Boden, 6 Schatten am Boden), Tempo
   var GV = 'attribute vec3 ort; attribute vec4 art, farbe; uniform float uZeit; varying vec2 q; varying vec4 vF; varying float vS, vG; void main(){ q = position.xy * 2.; vec3 p = ort; float s = art.x, a = farbe.a, vor = 1.; vec2 gr = vec2(s); vS = art.z; vG = 0.; if (art.z < .5) { float wi = art.y * 40.; q = mat2(cos(wi), sin(wi), -sin(wi), cos(wi)) * q; float t = fract(uZeit * art.w + art.y); p += vec3(7.5 * t * t + .5 * sin(art.y * 60.) * t, 12. * t * (1.15 - .35 * t), 3.2 * t * t) * art.x * .30; vG = exp(-t * 11.); gr *= .30 + 1.25 * t; a *= smoothstep(0., .07, t) * pow(1. - t, 1.35); } else if (art.z < 1.5) { vor = s * .5; a *= .74 + .26 * sin(uZeit * (6. + 3. * art.y) + art.y * 40.) * sin(uZeit * 3.7 + art.y * 17.); } else if (art.z < 2.5) vor = s * .4; else if (art.z < 3.5) { vor = s * .4; a *= step(.52, fract(uZeit * .85 + art.y)); } else if (art.z < 4.5) { p.x += 2.5 * sin(uZeit * .05 + art.y * 6.3); gr *= vec2(1.7, .72); vor = 2.; } else { p.xz += position.xy * s; gr = vec2(0.); vor = 1.4; } vec4 m = viewMatrix * vec4(p, 1.); m.xyz -= normalize(m.xyz) * vor; m.xy += position.xy * gr; gl_Position = projectionMatrix * m; vF = vec4(farbe.rgb, a); }';
   var GF = 'uniform sampler2D tWolke; uniform vec3 uRauch; varying vec2 q; varying vec4 vF; varying float vS, vG; void main(){ if (vS < .5 || vS > 3.5 && vS < 4.5) { float a = vF.a * texture2D(tWolke, q * .5 + .5).a; gl_FragColor = vec4((vF.rgb * uRauch + vec3(1.5, .42, .08) * vG) * a, a); } else { float r = dot(q, q), g = exp(-r * 5.) * (1. - smoothstep(.7, 1., r)); gl_FragColor = vS > 5.5 ? vec4(0., 0., 0., vF.a * g) : vec4(vF.rgb * vF.a * g, 0.); } }';
-  function schein(L, U) { // L: [[x, y, z, Größe, Versatz, Sorte, Tempo, r, g, b, a], …]
+  function schein(L, U) { // L: [[x, y, z, Größe, Versatz, Sorte, Tempo, r, g, b, a], \u2026]
     var g = new T.InstancedBufferGeometry(), n = L.length, o = new Float32Array(n * 3), a = new Float32Array(n * 4), f = new Float32Array(n * 4); g.setAttribute('position', new T.Float32BufferAttribute([-.5, -.5, 0, .5, -.5, 0, .5, .5, 0, -.5, .5, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
     L.forEach(function (q, i) { o.set(q.slice(0, 3), i * 3); a.set(q.slice(3, 7), i * 4); f.set(q.slice(7, 11), i * 4); }); g.setAttribute('ort', new T.InstancedBufferAttribute(o, 3)); g.setAttribute('art', new T.InstancedBufferAttribute(a, 4)); g.setAttribute('farbe', new T.InstancedBufferAttribute(f, 4)); g.instanceCount = n;
     var m = new T.Mesh(g, new T.ShaderMaterial({ uniforms: { uZeit: U.zeit, tWolke: U.wolke, uRauch: U.rauch }, vertexShader: GV, fragmentShader: GF, side: T.DoubleSide, transparent: true, depthWrite: false, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor })); m.frustumCulled = false; return m;
   }
   function wolkenBild() { var c = document.createElement('canvas'), n = 96, x, d, i, k, u, v, r, a; c.width = c.height = n; x = c.getContext('2d'); d = x.createImageData(n, n); for (k = 0; k < n; k++) for (i = 0; i < n; i++) { u = (i + .5) / n * 2 - 1; v = (k + .5) / n * 2 - 1; r = H2(u, v); a = WE(1, .25, r + (fb(u * 2.6 + 9, v * 2.6 + 4) - .5) * .9); d.data.set([255, 255, 255, 255 * KL(a, 0, 1) * WE(1, .8, r)], (k * n + i) * 4); } x.putImageData(d, 0, 0); return new T.CanvasTexture(c); }
 
-  // ═══ Licht nach Uhrzeit ═══  sf, sk, sd: Sonne oder Mond (Farbe, Kraft, Richtung), hf, hb, hk: Himmel und Boden, tief: Kartenrand
+  // \u2550\u2550\u2550 Licht nach Uhrzeit \u2550\u2550\u2550  sf, sk, sd: Sonne oder Mond (Farbe, Kraft, Richtung), hf, hb, hk: Himmel und Boden, tief: Kartenrand
   var LICHT = [
     [1150, { sf: [1, .74, .52], sk: 2.5, sd: [-.80, .46, .10], hf: [.20, .32, .50], hb: [.05, .07, .09], hk: 2.1, tief: [.008, .011, .016], rauch: [.42, .40, .42] }],
     [1235, { sf: [.50, .69, .90], sk: 2.7, sd: [-.55, .70, -.40], hf: [.16, .25, .37], hb: [.04, .05, .06], hk: 1.5, tief: [.004, .006, .010], rauch: [.20, .24, .32] }],
@@ -12067,7 +12075,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   function uhrText(m) { m = Math.floor(m) % 1440; return (m < 600 ? '0' : '') + Math.floor(m / 60) + ':' + (m % 60 < 10 ? '0' : '') + m % 60; }
   function lichtUm(min) { for (var i = 0; i < LICHT.length - 2 && min > LICHT[i + 1][0]; i++); var a = LICHT[i], b = LICHT[i + 1], t = KL((min - a[0]) / (b[0] - a[0]), 0, 1), o = {}; for (var k in a[1]) o[k] = Array.isArray(a[1][k]) ? a[1][k].map(function (x, j) { return MI(x, b[1][k][j], t); }) : MI(a[1][k], b[1][k], t); return o; }
 
-  // ═══ Karte ═══
+  // \u2550\u2550\u2550 Karte \u2550\u2550\u2550
   VS.Karte = function (S0) { T = window.THREE; this.S0 = S0; this.r = S0.r; this.bild = S0.bild; this.spar = !!S0.sparsam; this.uhr = 0; this.zu = 0; this.v = 0; this.kam = new T.PerspectiveCamera(22, 1, 30, 1600); this.fr = [0, 0, 1, 1]; this.neu = true; };
   var K = VS.Karte.prototype;
   K.weg = function () { if (!this.sz) return; this.sz.traverse(function (o) { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } if (o.isInstancedMesh) o.dispose(); }); if (this.sonne.shadow.map) this.sonne.shadow.map.dispose(); if (this.U) this.U.wolke.value.dispose(); this.sz = null; this.schl = ''; };
@@ -12089,7 +12097,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
     var ab = st.ab, w = VS.wuerfel(77), G = this.G = { x0: LINKS, x1: RECHTS, z0: -(44 * zf + 64), z1: 44 * zf + 26 }, mx = (G.x0 + G.x1) / 2, mz = (G.z0 + G.z1) / 2, li = lichtUm(st.zeit), blut = !!S0.st.einst.blut, self = this;
     var U = this.U = { zeit: { value: 0 }, rand: { value: new T.Vector2((G.x1 - G.x0) / 2, (G.z1 - G.z0) / 2) }, mitte: { value: new T.Vector2(mx, mz) }, lampe: { value: new T.Vector4(0, 0, 13, 0) }, tief: { value: new T.Color().fromArray(li.tief) }, rauch: { value: new T.Color().fromArray(li.rauch) }, wolke: { value: wolkenBild() } }, sz = this.sz = new T.Scene(); sz.background = new T.Color().fromArray(li.tief);
     function o(p) { return [p[0], p[1] * zf]; } function z(L) { return L.map(o); }
-    // ── Linien im Gelände ──
+    // \u2500\u2500 Linien im Gelände \u2500\u2500
     var fluss = bahn(z(FLUSS), 1), auto = bahn(z(AUTOB), .8), gleis = bahn(z(GLEIS), .8), strassen = STR.map(function (L) { return bahn(z(L), .8); }), wege = FOLGE.map(function (id) { return bahn(z(WEG[id]), .8); }), sx = [38, 52, 68, 84, 100, 112], szr = [-18, -6, 6, 18, 30, 42];
     var rx = G.x1 - G.x0 + 1, rz = Math.ceil(G.z1 - G.z0) + 1, naW = new Float32Array(rx * rz).fill(99), naF = new Float32Array(rx * rz).fill(99);
     function raster(R, L, r) { L.forEach(function (p) { var x, y, d, a = Math.max(0, Math.floor(p[0] - r - G.x0)), b = Math.min(rx - 1, Math.ceil(p[0] + r - G.x0)), c = Math.max(0, Math.floor(p[1] - r - G.z0)), e = Math.min(rz - 1, Math.ceil(p[1] + r - G.z0)); for (y = c; y <= e; y++) for (x = a; x <= b; x++) { d = H2(x + G.x0 - p[0], y + G.z0 - p[1]); if (d < R[y * rx + x]) R[y * rx + x] = d; } }); }
@@ -12097,19 +12105,19 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
     raster(naF, fluss, 12); wege.concat(strassen).forEach(function (L) { raster(naW, L, 7); }); raster(naW, auto, 9); raster(naW, gleis, 7);
     function stadt(x, q) { return WE(33, 39, x) * WE(120, 111, x) * WE(-24, -18, q) * WE(48, 43, q); }
     function wald(x, q) { var v = Math.max(WE(-42, -56, x) * .96, WE(-35, -45, q), WE(45, 55, q) * .95, WE(117, 127, x) * .95); v *= 1 - loch(x, q, -98, 21, 24, 17); v *= 1 - loch(x, q, -16, -19, 25, 17); v = Math.max(v, x > -46 && x < 34 ? .95 * WE(.585, .64, fb(x / 10 + 20, q / 10 + 5)) * (1 - loch(x, q, -16, -19, 25, 17)) : 0); return KL(v * (.62 + .8 * fb(x / 15 + 3, q / 15 + 8)), 0, 1) * (1 - stadt(x, q)); }
-    // ── Höhen: Hügel im Wald, eben an Straßen und Orten, der Fluss schneidet sich ein ──
+    // \u2500\u2500 Höhen: Hügel im Wald, eben an Straßen und Orten, der Fluss schneidet sich ein \u2500\u2500
     var gr = spar ? 3.4 : 2.3, nx = Math.round((G.x1 - G.x0) / gr), nz = Math.round((G.z1 - G.z0) / gr), H = new Float32Array((nx + 1) * (nz + 1)), i, k, x, y, q, h, d;
     for (k = 0; k <= nz; k++) for (i = 0; i <= nx; i++) { x = MI(G.x0, G.x1, i / nx); y = MI(G.z0, G.z1, k / nz); q = y / zf; h = Math.max(WE(-40, -74, x), WE(-33, -56, q), WE(47, 70, q), WE(116, 150, x)) * (1 - loch(x, q, -98, 21, 27, 20)) * (1 - loch(x, q, -16, -19, 26, 17)); h = h * (fb(x / 24 + 5, y / 24 + 2) * 15 - 3.4) + fb(x / 9, y / 9) * .5; h = Math.max(-.2, h) * (.16 + .84 * WE(1.5, 7, lies(naW, x, y))); d = lies(naF, x, y); h = MI(-1.7, h, MI(WE(4.4, 10.5, d), WE(3.3, 6.0, d), 1 - WE(1.6, 4.6, lies(naW, x, y)))); H[k * (nx + 1) + i] = h; }
     var hoehe = this.hoehe = function (x, y) { var u = KL((x - G.x0) / (G.x1 - G.x0), 0, .9999) * nx, v = KL((y - G.z0) / (G.z1 - G.z0), 0, .9999) * nz, i = Math.floor(u), k = Math.floor(v), a = k * (nx + 1) + i; u -= i; v -= k; return MI(MI(H[a], H[a + 1], u), MI(H[a + nx + 1], H[a + nx + 2], u), v); };
 
-    // ── Häuserblocks planen: Höfe mit Gras, Wegen, Garagen ──
+    // \u2500\u2500 Häuserblocks planen: Höfe mit Gras, Wegen, Garagen \u2500\u2500
     var FEST = {}, BL = [], GF2 = [0x8b9091, 0x7d8386, 0x969a98, 0x73797c]; ['g1', 'g2', 'g3', 'g7', 'g4', 'g6', 'e1', 'g5'].forEach(function (id) { FEST[ORT[id][0] + '|' + (id === 'g4' || id === 'g5' ? -12 : id === 'g2' ? 36 : ORT[id][1])] = id; });
     for (i = 0; i < 5; i++) for (k = 0; k < 5; k++) { var b0 = { x: (sx[i] + sx[i + 1]) / 2, z: (szr[k] + szr[k + 1]) / 2, b: sx[i + 1] - sx[i] - 4.2, t: 12 * zf - 4.2, L: [], G: [] }; b0.fest = FEST[b0.x + '|' + b0.z]; b0.z *= zf; BL.push(b0); if (b0.fest) continue; var art = w(), bw = b0.b, bt = b0.t, cx = b0.x, cz = b0.z;
       if (art < .4) for (d = -bt / 2 + 1.2; d <= bt / 2 - 1; d += 4.6) b0.L.push([cx + w.von(-.4, .4), cz + d, Math.min(bw, w.von(7.5, 10.5)), w.von(2.4, 4.4), 1.8, 0, GF2[w.ganz(4)]]);
       else if (art < .7) { b0.L.push([cx - bw / 2 + 1.2, cz, bt * .92, w.von(2.4, 3.8), 1.8, PI / 2, GF2[w.ganz(4)]], [cx + bw / 2 - 1.4, cz, bt * .8, w.von(2, 3.4), 1.8, PI / 2, GF2[w.ganz(4)]]); b0.K = [cx, cz, 2.6, 2.2]; }
       else { b0.L.push([cx, cz - bt / 2 + 1.2, bw, w.von(3, 5.6), 2, 0, GF2[w.ganz(4)]]); for (d = 0; d < 4; d++) if (d * 2.5 + 2.2 < bw) b0.G.push([cx - bw / 2 + 1.3 + d * 2.5, cz + bt / 2 - 1.2]); k !== 2 && b0.L.push([cx + 1, cz + .6, 5, 2.1, 1.7, 0, GF2[w.ganz(4)]]); } }
 
-    // ── Boden malen ──
+    // \u2500\u2500 Boden malen \u2500\u2500
     var px = (spar ? 2048 : 3072) / (G.x1 - G.x0), cv = document.createElement('canvas'), c, bi, kl = document.createElement('canvas'), kc; cv.width = Math.round((G.x1 - G.x0) * px); cv.height = Math.round((G.z1 - G.z0) * px); c = cv.getContext('2d'); kl.width = rx; kl.height = rz; kc = kl.getContext('2d'); bi = kc.createImageData(rx, rz);
     for (k = 0; k < rz; k++) for (i = 0; i < rx; i++) { x = i + G.x0; y = k + G.z0; q = y / zf; var wa = wald(x, q), sm = stadt(x, q), n = .74 + .5 * fb(x / 5, y / 5); bi.data.set([MI(MI(64, 34, wa), 88, sm) * n, MI(MI(74, 42, wa), 92, sm) * n, MI(MI(62, 37, wa), 93, sm) * n, 255], (k * rx + i) * 4); }
     kc.putImageData(bi, 0, 0); c.imageSmoothingQuality = 'high'; c.drawImage(kl, 0, 0, cv.width, cv.height); c.setTransform(px, 0, 0, px, -G.x0 * px, -G.z0 * px); c.lineCap = c.lineJoin = 'round';
@@ -12152,7 +12160,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
     (function () { var p = [], s = [], ix = [], l = laenge(fluss), a = neben(fluss, 3.9), b = neben(fluss, -3.9), g = new T.BufferGeometry(); a.forEach(function (q, i) { p.push(q[0], -1.15, q[1], b[i][0], -1.15, b[i][1]); s.push(-1, l[i], 1, l[i]); if (i) ix.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2, i * 2 - 1, i * 2 + 1); }); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('s', new T.Float32BufferAttribute(s, 2)); g.setIndex(ix);
       U.himmel = { value: new T.Color() }; U.glanz = { value: new T.Color() }; var m = new T.ShaderMaterial({ side: T.DoubleSide, transparent: true, depthWrite: false, uniforms: { uZeit: U.zeit, uRand: U.rand, uMitte: U.mitte, uTief: U.tief, uHimmel: U.himmel, uGlanz: U.glanz }, vertexShader: 'attribute vec2 s; varying vec2 v; varying vec3 w; void main(){ v = s; w = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }', fragmentShader: 'varying vec3 w; varying vec2 v; uniform float uZeit; uniform vec2 uRand, uMitte; uniform vec3 uTief, uHimmel, uGlanz; float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); } float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1., 0.)), f.x), mix(h(i + vec2(0., 1.)), h(i + vec2(1., 1.)), f.x), f.y); } void main(){ float t = n(vec2(v.x * 1.3 + 3., v.y * .13 - uZeit * .04)), a = n(vec2(v.x * 9., v.y * .80 - uZeit * .34)) * .58 + n(vec2(v.x * 21. + 5., v.y * 2.1 - uZeit * .70)) * .42, g = smoothstep(.62, .90, a), r = abs(v.x) + (n(vec2(v.x * 2., v.y * .8)) - .5) * .20; vec3 c = uHimmel * (.20 + .62 * t) + uGlanz * g * (.04 + .55 * t * t) + uHimmel * .40 * smoothstep(.60, .84, r); vec2 e = abs(w.xz - uMitte) / uRand; float m = (1. - smoothstep(.70, 1., e.x)) * (1. - smoothstep(.66, 1., e.y)); gl_FragColor = vec4(mix(uTief, c, m), (1. - smoothstep(.78, .96, r)) * .94); }' }), n = new T.Mesh(g, m); n.renderOrder = 1; sz.add(n); })();
 
-    // ── Alles, was steht ──
+    // \u2500\u2500 Alles, was steht \u2500\u2500
     var M = new Sammler(w), Q = [], BETON = 0x8d9293, RUINE = 0x5c5a58, kohle = 0x1b1a1a;
     function licht(x, y, z, g, r, gg, b, a, s) { Q.push([x, y, z, g, w(), s === undefined ? 2 : s, 1, r, gg, b, a]); }
     function feuer(x, z, g, rauch) { var y = hoehe(x, z), i; for (i = 0; i < 3; i++) Q.push([x + w.von(-.5, .5) * g, y + .4 + i * .25 * g, z + w.von(-.5, .5) * g, (1.7 - i * .4) * g, w(), 1, 1, 3.4, 1.15 + i * .4, .22, .95]); Q.push([x, y + .8, z, 4.6 * g, w(), 1, 1, 1.0, .32, .06, .5]); Q.push([x, y + .15, z, 11 * g, w(), 5, 1, 1.2, .36, .07, .46]); qualm(x, z, g, rauch); }
@@ -12180,7 +12188,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
     (function () { var p = o([-97, 7]); M.kiste(p[0], hoehe(p[0], p[1]), p[1], 3.2, 1.25, 2.1, .25, 0x9a9b92, { f: 1 }); M.dach(p[0], hoehe(p[0], p[1]) + 1.25, p[1], 3.4, 1, 2.4, .25, 0x4c3a37); if (!ab.m2) licht(p[0] + .9, 1, p[1] + 1.1, .8, 2.8, 1.7, .7, .9); p = o([-87, 13]); M.kiste(p[0], hoehe(p[0], p[1]), p[1], 4.8, 1.5, 2.8, -.15, 0x66625a); M.dach(p[0], hoehe(p[0], p[1]) + 1.5, p[1], 5.1, 1.3, 3.1, -.15, 0x3c4246); M.rohr(p[0] - 1, hoehe(p[0], p[1]), p[1] - 3, .85, 3, 10, 0x8c9496); M.rohr(p[0] - 1, hoehe(p[0], p[1]) + 3, p[1] - 3, .85, .7, 10, 0x747c80, { r2: .1 }); auto1(p[0] - 4, p[1] + .4, .5, 0x46543f, true); })();
     // Autobahn: der Stau. Nach der Rettungsgasse ist in der Mitte Platz
     (function () { var l = laenge(auto), s, L = [-2.05, -.95, .95, 2.05], b = 0; L.forEach(function (d, j) { for (s = 98 + w() * 2; s < 206 * (zf > 1 ? 1.06 : 1); s += w.von(1.9, 2.9) * (spar ? 1.5 : 1)) { var p = beiS(auto, l, s); if (p[0] < -54 || p[0] > 17 || w() < .10) continue; var dd = d, r = p[2] + w.von(-.05, .05), ka = ab.a2 && H2(p[0] - 6, p[1] - 19 * zf) < 8; if (ab.a1 && j > 1 && p[0] < 0) { dd = j === 2 ? .42 + w.von(-.1, .1) : 2.75 + w.von(-.1, .4); r += w.von(-.9, .9); } var x = p[0] + S(p[2]) * dd, z = p[1] + C(p[2]) * dd; if (j < 2) r += PI; if (w() < .16) laster(x, z, r, [0x7a8186, 0x50606c, 0x6c5a4c][w.ganz(3)], !ka); else auto1(x, z, r, WF[w.ganz(7)], !ka); if (!ka && w() < (ab.a1 ? .07 : .15) && b++ < 26) licht(x + C(r) * .55, .45, z - S(r) * .55, .62, 3.2, 1.35, .10, .95, 3); } }); if (ab.a2) feuer(6, 19 * zf, 1.3, 12); })();
-    // ── Geisterstadt ──
+    // \u2500\u2500 Geisterstadt \u2500\u2500
     function block(x, z, l, h, t, r, f, oo) { M.kiste(x, 0, z, l, h, t, r, f, Object.assign({ f: 1, dach: 0x5d6265 }, oo)); M.kiste(x + w.von(-l / 4, l / 4) * C(r), h, z, .9, .35, .8, r, 0x6a7073); if (w() < .5) M.kiste(x + w.von(-l / 3, l / 3) * C(r), h, z, .08, 1.1, .08, 0, 0x4d5458); }
     BL.forEach(function (q) { q.L.forEach(function (h) { block.apply(null, h); if (h[3] > 3) M.kiste(h[0], h[3], h[1], h[2] * .97, .12, h[4] * .94, h[5], 0x565c5f); }); if (q.K) M.kiste(q.K[0], 0, q.K[1], q.K[2], .8, q.K[3], 0, 0x6f7678); q.G.forEach(function (h) { M.kiste(h[0], 0, h[1], 2.1, .75, 1.5, 0, 0x6b7174, { dach: 0x4b5053 }); }); });
     [[41, 30], [57, 18], [68, 40], [88, 18], [100, 12], [74, -18], [61, -18], [84, 24]].forEach(function (p) { auto1(p[0] + .8, p[1] * zf + .7, w() * 6, WF[w.ganz(7)], w() < .6); });
@@ -12220,7 +12228,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
     for (i = 0; i < 14; i++) { d = fluss[Math.round(MI(25, fluss.length - 30, i / 13))]; Q.push([d[0] + w.von(-3, 3), .6, d[1], w.von(20, 32), w(), 4, 1, .8, .9, 1, .13]); } for (i = 0; i < 9; i++) Q.push([w.von(-44, 30), 1, w.von(4, 42) * zf, w.von(14, 22), w(), 4, 1, .8, .9, 1, .14]);
     this.haus = M.netz(rand(new T.MeshStandardMaterial({ vertexColors: true, roughness: .9, metalness: 0 }), U, 1)); sz.add(this.haus);
 
-    // ── Bäume, Mais, Horde: viele gleiche kleine Dinge ──
+    // \u2500\u2500 Bäume, Mais, Horde: viele gleiche kleine Dinge \u2500\u2500
     function viele(g, L, stoff) { var m = new T.InstancedMesh(g, stoff, L.length), a = new T.Matrix4(), f = new T.Color(); L.forEach(function (q, i) { a.compose(v1.set(q[0], q[1], q[2]), q1.setFromEuler(e1.set(0, q[3], 0)), v2.set(q[4], q[5], q[4])); m.setMatrixAt(i, a); m.setColorAt(i, f.setRGB(q[6], q[7], q[8])); }); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; return m; }
     var BS = new Sammler(function () { return .5; }), B = [], sch = spar ? 1.95 : 1.62; if (spar) BS.rohr(0, 0, 0, .52, 1.75, 5, 0xffffff, { r2: 0 }); else { BS.rohr(0, .1, 0, .56, 1.0, 6, 0xffffff, { r2: .12 }); BS.rohr(0, .72, 0, .40, 1.1, 6, 0xffffff, { r2: 0 }); }
     for (y = G.z0; y < G.z1; y += sch) for (x = G.x0; x < G.x1; x += sch) { var u = x + w.von(-.48, .48) * sch, v = y + w.von(-.48, .48) * sch; q = v / zf; d = wald(u, q); if (d < .2 || d < w() * .9 || lies(naW, u, v) < 2.5 || lies(naF, u, v) < 4.4 || H2(u - 104, q + 30) < 17 && q > -39) continue; h = w.von(.75, 1.45) * (spar ? 1.2 : 1.08); n = w.von(.7, 1.15); B.push([u, hoehe(u, v) - .06, v, w() * 6, h * w.von(.85, 1.15), h * 1.1, .040 * n, .062 * n, .046 * n]); }
@@ -12233,7 +12241,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
     var HS = new Sammler(function () { return .5; }); HS.rohr(0, 0, 0, .13, .62, 4, 0xffffff, { r2: .35 }); var MA = []; for (y = 20.4; y < 35.4; y += (spar ? .95 : .62) / zf) for (x = -115; x < -91; x += spar ? .9 : .6) { u = x + w.von(-.14, .14); v = y; if (ab.m2 && H2(u + 97, (v - 20) * 1.2) < 6.4 || ab.p1 && Math.abs(v - 27.5 - 3.4 * S(u * .28)) < 1.25 || lies(naW, u, v * zf) < 1.4) continue; n = w.von(.8, 1.2); MA.push([u, hoehe(u, v * zf), v * zf, w() * 6, w.von(.8, 1.2), w.von(.8, 1.25), .20 * n, .185 * n, .095 * n]); }
     if (MA.length) sz.add(viele(HS.netz().geometry, MA, rand(new T.MeshStandardMaterial({ roughness: 1, metalness: 0 }), U)));
 
-    // ── Strecke: gefahren leuchtet sie, das nächste Stück ist gestrichelt ──
+    // \u2500\u2500 Strecke: gefahren leuchtet sie, das nächste Stück ist gestrichelt \u2500\u2500
     var ganz = [], enden = [], idx = 0; st.wege.concat(st.naechster ? [st.naechster] : []).forEach(function (q) { ganz = ganz.concat(ganz.length ? q[1].slice(1) : q[1]); enden.push(q[1][q[1].length - 1]); });
     this.L = ganz.length ? bahn(z(ganz), .6) : null; this.l = this.L && laenge(this.L); this.halt = [0]; enden.forEach(function (p) { p = o(p); while (idx < self.L.length - 1 && H2(self.L[idx][0] - p[0], self.L[idx][1] - p[1]) > .5) idx++; self.halt.push(self.l[idx]); }); this.ufer = 0; if (this.L) for (i = 0; i < this.L.length && this.l[i] < (this.halt[1] || 0); i++) if (this.L[i][0] > -51.5) this.ufer = this.l[i]; U.bis = { value: 0 };
     function band(L, b, stoff, y0) { var p = [], l = laenge(L), e = [], ix = [], a = neben(L, b / 2), c = neben(L, -b / 2), g = new T.BufferGeometry(); L.forEach(function (q, i) { var h = Math.max(hoehe(q[0], q[1]), -.1) + y0 + (Math.abs(q[0] + 62) < 6.5 && Math.abs(q[1] + 12 * zf) < 3 ? .55 : Math.abs(q[0] + 61) < 8 && Math.abs(q[1] - 34.5 * zf) < 5 ? .5 : 0); p.push(a[i][0], h, a[i][1], c[i][0], h, c[i][1]); e.push(l[i], 1, l[i], -1); if (i) ix.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2, i * 2 - 1, i * 2 + 1); }); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('l', new T.Float32BufferAttribute(e, 2)); g.setIndex(ix); var m = new T.Mesh(g, stoff); m.frustumCulled = false; return m; }
@@ -12242,10 +12250,10 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
     if (ab.l3 && !ab.a1) { var fb1 = [], a0 = o([-101, 24]), b0 = o([-7, -20]); for (i = 0; i <= 60; i++) { h = i / 60; fb1.push(MI(a0[0], b0[0], h), .8 + 26 * 4 * h * (1 - h), MI(a0[1], b0[1], h)); } g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(fb1, 3)); h = new T.Line(g, new T.LineDashedMaterial({ color: new T.Color(1.6, .55, .28), dashSize: 1.6, gapSize: 1.3, transparent: true, opacity: .8 })); h.computeLineDistances(); h.frustumCulled = false; sz.add(h); }
 
     if (st.zeit > 1660 && st.zeit < 1765) (function () { var n = spar ? 300 : 800, p = [], f = [], g = new T.BufferGeometry(), i, x, y, v; for (i = 0; i < n; i++) { x = w.von(-128, 134); y = w.von(-50, 46) * zf; v = w(); p.push(x, 0, y, x, 1, y); f.push(v, 0, v, 1); } g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('f', new T.Float32BufferAttribute(f, 2)); var m = new T.LineSegments(g, new T.ShaderMaterial({ uniforms: { uZeit: U.zeit }, transparent: true, depthWrite: false, vertexShader: 'attribute vec2 f; uniform float uZeit; varying float a; void main(){ float t = fract(uZeit * 1.35 + f.x * 7.3); vec3 p = vec3(position.x + f.y * .5 + t * 9., 44. * (1. - t) + f.y * 2.8, position.z); a = f.y; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); }', fragmentShader: 'varying float a; void main(){ gl_FragColor = vec4(.50, .60, .72, .05 + .20 * a); }' })); m.frustumCulled = false; m.renderOrder = 5; sz.add(m); })();
-    // ── Der Werfer, und mit Abstand hinter ihm: ein kleiner Bus mit Licht ──
+    // \u2500\u2500 Der Werfer, und mit Abstand hinter ihm: ein kleiner Bus mit Licht \u2500\u2500
     var W1 = new Sammler(function () { return .5; }); werfer(W1, 0, 0, 0, 0, 0x66745a); var wg = W1.netz(this.haus.material); this.wagen = []; for (i = 0; i < st.zahl; i++) { q = i ? new T.Mesh(wg.geometry, this.haus.material) : wg; q.castShadow = false; q.receiveShadow = true; this.wagen.push(q); sz.add(q); } W1 = new Sammler(function () { return .5; }); W1.kiste(0, .12, 0, 2.5, .8, .78, 0, 0x8f959a); W1.kiste(0, .5, 0, 2.52, .26, .8, 0, 0xe9c98a, { g: 1.5 }); this.bus = W1.netz(this.haus.material); this.bus.castShadow = false; sz.add(this.bus); if (st.ab.r2 && !st.ab.e1) { q = new T.Mesh(wg.geometry, this.haus.material); q.position.set(101.5, Math.max(hoehe(101.5, -21.4 * zf), 0), -21.4 * zf); q.rotation.y = PI - .5; q.scale.setScalar(1.35); q.castShadow = false; q.receiveShadow = true; sz.add(q); }
     this.mobil = []; for (i = 0; i <= st.zahl; i++) { q = i === st.zahl; [[q ? .75 : 1.0, 2, .85], [q ? .75 : 1.0, 2, .85], [q ? 5.5 : 8, 5, q ? .34 : .5], [q ? 3.6 : 5.4, 6, .75]].forEach(function (k) { self.mobil.push([0, -50, 0, k[0], 0, k[1], 1, 2.4, 2.1, 1.5, k[2]]); }); } this.mobilM = schein(this.mobil, U); sz.add(this.mobilM);
-    // ── Die Horde: alle laufen der Strecke nach. Am nächsten Ort stehen schon welche ──
+    // \u2500\u2500 Die Horde: alle laufen der Strecke nach. Am nächsten Ort stehen schon welche \u2500\u2500
     var nH = st.wege.length && !st.alle ? Math.min(spar ? 260 : 620, 60 + st.wege.length * 48) : 0, nZ = st.dran ? spar ? 70 : 150 : 0, FG = new Sammler(function () { return .5; }); FG.kiste(0, 0, 0, .17, .46, .15, 0, 0xffffff); this.leute = []; for (i = 0; i < nH; i++) this.leute.push([w(), (w() + w() - 1) * 1.15, w() * 6, w.von(.8, 1.2)]); this.steher = []; if (nZ) { q = o(ortVon(st.dran.id) || [0, 0]); for (i = 0; i < nZ; i++) { var a = w() * TAU, r = Math.sqrt(w()) * 6.4; this.steher.push([q[0] + C(a) * r, q[1] + S(a) * r * .8, w() * 6]); } }
     var L0 = []; for (i = 0; i < nH + nZ; i++) { n = w.von(.75, 1.2); L0.push([0, 0, 0, 0, 1, 1, .42 * n, .44 * n, .44 * n]); } this.horde = L0.length ? viele(FG.netz().geometry, L0, rand(new T.MeshStandardMaterial({ roughness: 1, metalness: 0 }), U)) : null; if (this.horde) { this.horde.castShadow = false; sz.add(this.horde); }
     this.glut = schein(Q, U); this.glut.renderOrder = 3; this.mobilM.renderOrder = 4; sz.add(this.glut);
@@ -12267,7 +12275,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
     M.kiste(1.45, .52, 0, 1.0, .74, .98, 0, f); M.kiste(1.62, .86, 0, .70, .32, 1.0, 0, 0x1c242b); M.kiste(-.72, .56, 0, 2.2, .22, .92, 0, 0x4a5346); M.kiste(-.85, .74, 0, 2.3, .60, .98, 0, f, { kz: .10, unten: 1 }); M.kiste(-1.995, .74, 0, .03, .50, .88, 0, 0x101212, { kz: .10 }); M.kiste(1.9, .4, 0, .14, .5, 1.5, 0, 0x8a2f22, { kz: .2 }); M.basis = b;
   }
 
-  // ═══ Wer steht wo ═══  Die Werfer hintereinander auf der Strecke, der Bus eine Haltestelle dahinter. Ganz am Ende steht er vor ihnen
+  // \u2550\u2550\u2550 Wer steht wo \u2550\u2550\u2550  Die Werfer hintereinander auf der Strecke, der Bus eine Haltestelle dahinter. Ganz am Ende steht er vor ihnen
   K.aufstellen = function () {
     var h = this.hoehe, st = this.st, U = this.mobil, s = this.sJetzt, i, p, y, n = st.zahl, self = this, a = this.mobilM.geometry.attributes.ort, vor = st.alle, g = this.gross = this.nah ? MI(1.65, 1.15, WE(0, 1, this.nah.u)) : 1.65; this.U.bis.value = s;
     function ort(s) { if (!self.L) return [-20, 14 * self.zf, PI / 2 + .2]; var p = beiS(self.L, self.l, s); return s < 0 ? [p[0], p[1] - s, PI / 2 + .2] : p; }
@@ -12286,7 +12294,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
     for (i = 0; i < this.steher.length; i++) { q = this.steher[i]; hV.set(q[0] + .25 * S(t * .21 + q[2]), 0, q[1] + .25 * C(t * .17 + q[2] * 2)); hV.y = Math.max(h(hV.x, hV.z), 0) + .02; hQ.setFromAxisAngle(hA, q[2]); H.setMatrixAt(n + i, hM.compose(hV, hQ, hS.setScalar(g))); } H.instanceMatrix.needsUpdate = true;
   };
 
-  // ═══ Kamera ═══  fr = freies Fenster in Bildpunkten (links, oben, rechts, unten), zu = Verschiebung entlang der Strecke
+  // \u2550\u2550\u2550 Kamera \u2550\u2550\u2550  fr = freies Fenster in Bildpunkten (links, oben, rechts, unten), zu = Verschiebung entlang der Strecke
   K.massNehmen = function () { var S0 = this.S0, b = S0.b, h = S0.h, f = this.fr, NG = 57 * PI / 180, k, fh = f[3] - f[1], fb = f[2] - f[0]; this.ng = NG; if (this.hoch) { k = b / 86; this.sicht = fh / 2 / (k * S(NG)); } else { k = h < 520 ? fh / 79 : Math.min(fb / 240, fh / (S(NG) * 88 * this.zf) * 1.03); this.sicht = fb / 2 / k; } this.k = k; this.grenze = Math.max(0, HALB + 4 - this.sicht); this.zu = KL(this.zu, -this.grenze, this.grenze); this.kam.aspect = b / h; this.neu = true; };
   K.kamera = function () {
     var S0 = this.S0, b = S0.b, h = S0.h, f = this.fr, c = this.kam, u = this.nah ? WE(0, 1, this.nah.u) : 0, k = this.k, W = this.wagenOrt, a = this.sanft || [0, 0], ng = this.ng, x, z, d; if (u) { k = MI(k, this.nah.k, u); ng = MI(ng, .84, u); } d = h / 2 / Math.tan(c.fov * PI / 360) / k; x = this.zu + (this.hoch ? 2 : a[0]); z = this.hoch ? 0 : -1 * this.zf - (h < 520 ? 3.5 : 0) + a[1]; if (u) { x = MI(x, this.nah.x, u); z = MI(z, this.nah.z, u); }
@@ -12302,7 +12310,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   };
   K.malen = function (ziel) { if (!this.sz) return; if (this.neu) { this.kamera(); this.neu = false; if (this.nadeln) this.nadeln(); } var e = this.bild.mEnde.uniforms; e.w1.value.w = e.w2.value.w = 0; e.zeit.value = (this.uhr * 60 | 0) % 97; this.bild.malen(this.sz, this.kam, ziel); };
 
-  // ═══ Einhängen in den Spielablauf ═══
+  // \u2550\u2550\u2550 Einhängen in den Spielablauf \u2550\u2550\u2550
   var takt0 = P.takt; P.takt = function (dt) { if (this.szene !== 'K') return takt0.apply(this, arguments); if (this.pausiert) return; this.uhr += dt; if (this.ablauf) this.ablauf(dt); this.K.schritt(dt); if (this.K.spar && !this.K.neu && (this.kBild = !this.kBild)) { this.tonTakt(dt); return; } var m = !this.o.zuruf && this.stoppuhr(); this.K.malen(); if (m && this.gpu && this.gpu.q) this.r.getContext().endQuery(this.gpu.e.TIME_ELAPSED_EXT); this.tonTakt(dt); };
   var auf0 = P.auf; P.auf = function (szene) { if (szene !== 'K') return auf0.apply(this, arguments); this.szene = 'K'; this.K.zeigen(); this.bild.mEnde.uniforms.rot.value = 0; };
   var gr0 = P.groesse; P.groesse = function () { gr0.apply(this, arguments); if (this.szene === 'K' && this.karteMass) this.karteMass(); };
@@ -12310,7 +12318,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   // Auf dem Handy den Speicher freigeben, sobald ein Auftrag beginnt
   ['laden', 'losGehts'].forEach(function (n) { var alt = P[n]; if (alt) P[n] = function () { if (this.K && this.sparsam) this.K.weg(); return alt.apply(this, arguments); }; });
 
-  // ═══ Bildschirm ═══
+  // \u2550\u2550\u2550 Bildschirm \u2550\u2550\u2550
   // Kleine Bilder für Aufträge, die in gebacken/vs-daten-liste.js noch fehlen. Steht dort eins, gilt das dort
   function bilderDazu() { var B = VS.BILDCHEN || (VS.BILDCHEN = {}), A = B.auf || (B.auf = {}), n; for (n in BILD) if (!A[n]) A[n] = BILD[n]; }
   var liste0 = null; function einhaengen() { if (liste0) return; liste0 = P.liste; P.liste = function (vor) { bilderDazu(); this.vonKarte = 1; if (this.st.einst.alsListe) listeZeigen(this); else karteZeigen(this, vor && vor.id ? vor : null); }; reiseEinhaengen(); }
@@ -12333,7 +12341,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
       if (A.id === 'frueher') { t = a.el('div', 'tx', '<div class="vs-ue">Opcionales, dan créditos</div><h3>Misiones anteriores</h3><div class="wo">Las noches previas</div>', f); var R = a.el('div', 'reihe', '', f); frueher.forEach(function (q) { var fr = S0.istFrei(q), e = stand(q), b = a.el('button', 'fr' + (fr ? '' : ' zu'), '<b>' + q.name + '</b><span>' + (fr ? '<span class="vs-st">' + VS.sterne(e.s || 0) + '</span>' : sym('schloss')) + '</span>', R); b.type = 'button'; if (fr) b.onclick = function () { a.klick(); S0.lage(q); }; else b.disabled = true; }); }
       else {
         var bild = BI[A.id]; if (!bild) VS.AUFTRAG.concat(HA).some(function (x) { return x.ort === A.ort && (bild = BI[x.id]); }); if (bild) a.el('span', 'vb' + (fr ? '' : ' zu'), '', f).style.backgroundImage = 'url(' + bild + ')'; t = a.el('div', 'tx', '<div class="vs-ue">' + (i >= 0 ? 'Misión ' + (i + 1) : 'Opcional') + ' · ' + (A.uhr || '') + ' h</div><h3>' + A.name + '</h3><div class="wo">' + (Q ? '<span class="kapi">Capítulo ' + Q.nr + ', ' + Q.name + ' · </span>' : '') + (VS.ortInfo ? VS.ortInfo(A) : VS.ORTINFO[A.ort]).name + '</div>', f);
-        var zeile = a.el('div', 'u', fr ? '<span class="vs-st">' + VS.sterne(e.s || 0) + '</span><span>' + (e.p ? 'Récord ' + e.p + ' %' : 'Nuevo') + '</span><span class="art">' + arten(A) + '</span>' : sym('schloss') + '<span>' + (i > 0 ? 'Completa “' + HA[i - 1].name + '” primero' : 'Primero avanza en la historia') + '</span>', t); if (fr && zeile.offsetHeight > 27) zeile.lastChild.style.display = 'none'; if (S0.durch(A) && REST[A.id]) a.el('div', 'rest', REST[A.id], t);
+        var zeile = a.el('div', 'u', fr ? '<span class="vs-st">' + VS.sterne(e.s || 0) + '</span><span>' + (e.p ? 'Récord ' + e.p + ' %' : 'Nuevo') + '</span><span class="art">' + arten(A) + '</span>' : sym('schloss') + '<span>' + (i > 0 ? 'Completa \u201c' + HA[i - 1].name + '\u201d primero' : 'Primero avanza en la historia') + '</span>', t); if (fr && zeile.offsetHeight > 27) zeile.lastChild.style.display = 'none'; if (S0.durch(A) && REST[A.id]) a.el('div', 'rest', REST[A.id], t);
         var los = a.knopf(fr ? 'haupt los' : 'los', fr ? 'los' : 'schloss', fr ? S0.durch(A) || e.s ? 'Otra vez' : 'Vamos' : 'Cerrado', function () { S0.lage(A); }, f); if (fr) S0.haupt = los; else los.disabled = true;
       }
       a.knopf('rund leise blatt rechts', 'rechts', '', function () { blaettern(1); }, f).setAttribute('aria-label', 'Misión siguiente'); unterkante(); KA.wahl = A.id; if (KA.ziele && KA.ziele[A.id]) { var p = KA.ziele[A.id], z = p[0]; if (sanft) { KA.hin = KL(z, -KA.grenze, KA.grenze); KA.v = 0; } else { KA.zu = KL(z, -KA.grenze, KA.grenze); KA.hin = null; } KA.neu = true; }
@@ -12351,7 +12359,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
     if (Object.keys(S0.fz().ab).length) { var v = a.knopf('klein leise vorn', 'nochmal', 'Reiniciar', function () { S0.vonVorn(); }, k); v.title = 'Empezar la historia de nuevo'; k.insertBefore(v, k.querySelector('.um')); }
   }
 
-  // ═══ Reise ═══  Vor einem neuen Kapitel: Der Werfer fährt auf der Karte weiter, die Uhr läuft mit, das Licht auch. Tippen überspringt. VS.REISE = false schaltet sie ab
+  // \u2550\u2550\u2550 Reise \u2550\u2550\u2550  Vor einem neuen Kapitel: Der Werfer fährt auf der Karte weiter, die Uhr läuft mit, das Licht auch. Tippen überspringt. VS.REISE = false schaltet sie ab
   function faellig(S0, A) { var KP = VS.kapitelVon(A), i = VS.HAUPT.indexOf(A); return VS.REISE !== false && (!S0.o.zuruf || VS.REISETEST) && KP && KP.auf[0] === A && !VS.kapGesehen(S0.fz(), KP) && i > 0 && S0.durch(VS.HAUPT[i - 1]) && S0.naechster() === A ? KP : null; }
   function reise(S0, A, KP, weiter) {
     var a = S0.a, KA = S0.K || (S0.K = new VS.Karte(S0)), vor = VS.HAUPT[VS.HAUPT.indexOf(A) - 1], von = uhrMin(vor.uhr), bis = uhrMin(KP.uhr), aus = false, t = 0, dauer = 4, s, b, uhr, m; S0.zust = 'reise'; S0.haupt = null; S0.ablauf = null; S0.kinoAn(false); KA.nadeln = null; if (bis < von) bis = von;
@@ -12365,7 +12373,7 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   function reiseEinhaengen() {
     var lage1 = P.lage, meld1 = P.meldung, zur1 = P.zurueck, tit1 = P.titel;
     P.titel = function () { this.vonKarte = 0; return tit1.apply(this, arguments); };
-    // Wer aus der Karte kommt, landet mit „Zurück“ wieder auf der Karte
+    // Wer aus der Karte kommt, landet mit \u201eZurück\u201c wieder auf der Karte
     function zurKarte(S0) { var z, k; if (!S0.vonKarte || S0.zust !== 'lage') return; S0.vonKarte = 0; z = S0.a.seite && S0.a.seite.querySelector('button[aria-label="Atrás"]'); if (!z) return; k = S0.a.knopf('leise', 'zurueck', '', function () { S0.auf('S'); S0.liste(S0.A); }, z.parentNode); k.setAttribute('aria-label', 'Atrás'); z.replaceWith(k); }
     P.lage = function (A) { var S0 = this, KP = this.zust !== 'reise' && faellig(this, A); if (KP) { reise(this, A, KP, function () { lage1.call(S0, A); zurKarte(S0); }); return; } lage1.apply(this, arguments); zurKarte(this); };
     // Die Karte wird schon während der Schadensmeldung gebaut, dann geht es ohne Warten los
@@ -12401,14 +12409,14 @@ void main(){ float f1, f2, n = ra(vQ, f1), rand = 1. - pow(abs(vB), 2.2), dk = r
   };
 })();
 ;
-/* Vollserie – „Noch eine Salve?“ Eine Salve hört man kilometerweit. Kaum ist der letzte Einschlag verhallt, laufen Neue aufs Gelände.
+/* Vollserie \u2013 \u201eNoch eine Salve?\u201c Eine Salve hört man kilometerweit. Kaum ist der letzte Einschlag verhallt, laufen Neue aufs Gelände.
    Noch einmal laden und draufhalten bringt extra Sold, aber ein Teil läuft nicht zum Krater, sondern zu Euch: Der Abstand schmilzt, die nächste Fahrt wird enger
    (st.fz.nah, 0 bis 2). Nie wird Erreichtes weggenommen: Sterne und Prozente der ersten Salve bleiben stehen, auch wenn von den Neuen welche übrig bleiben.
-   Ablauf: ziel → vorbei → frage → (nachladen → richten → bereit → start → ziel) … → Schadensmeldung. Muss nach vs-feldzug.js geladen werden (äußerste Hülle). */
+   Ablauf: ziel \u2192 vorbei \u2192 frage \u2192 (nachladen \u2192 richten \u2192 bereit \u2192 start \u2192 ziel) \u2026 \u2192 Schadensmeldung. Muss nach vs-feldzug.js geladen werden (äußerste Hülle). */
 (function () {
 'use strict';
 var VS = window.VS, P = VS.Spiel.prototype, S = Math.sin, C = Math.cos, H2 = Math.hypot, PI = Math.PI, Z = VS.ZUST, V = VS.VERH, FF = 'Foxtrot', W = 'Trueno Uno', nix = function () { };
-var FAKT = [1, 1.5, 2], ABST = [[1200, 860], [610, 380]];                 // Sold je Untotem der 1., 2., 3. Salve · Abstand in Metern: gleich nach der Salve → wenn man wartet
+var FAKT = [1, 1.5, 2], ABST = [[1200, 860], [610, 380]];                 // Sold je Untotem der 1., 2., 3. Salve · Abstand in Metern: gleich nach der Salve \u2192 wenn man wartet
 // mal = so oft höchstens noch einmal · neu = Größe der neuen Horde (Anteil der ersten) · sammel = dort laufen sie zusammen · renn = so viele davon rennen
 // kam = Blick während der Frage: auf Augenhöhe ihnen entgegen [x, y, z, Blickpunkt x, y, z, Bildwinkel quer, hochkant]
 VS.NOCHMAL = {
@@ -12418,7 +12426,7 @@ VS.NOCHMAL = {
 };
 function Zahl(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
 
-// ═══ Wo kommen sie herein? Am Rand des Geländes, am liebsten außerhalb des Bildes und mit freiem Weg zur Mitte ═══
+// \u2550\u2550\u2550 Wo kommen sie herein? Am Rand des Geländes, am liebsten außerhalb des Bildes und mit freiem Weg zur Mitte \u2550\u2550\u2550
 function eingaenge(F, cx, cz) {
   var k = F.kern, f = k.feld, w = VS.wuerfel(77), L = [], O = [], i, x, z, d, b, c, wg; for (i = 0; i < 60 && !k.frei(cx, cz); i++) { cx += C(i * 2.4) * (.6 + i * .12); cz += S(i * 2.4) * (.6 + i * .12); } k.weg(cx, cz, 8); wg = k.wege[8].d;
   for (i = 0; i < 240; i++) {
@@ -12454,7 +12462,7 @@ P.nochPlatz = function () {
   for (i = 0; i < k.n; i++) if (u.zu[i] === Z.tot) L.push([i, H2(u.x[i] - K[0], u.z[i] - K[2]) + q.w() * 9]); L.sort(function (a, b) { return b[1] - a[1]; });
   n = Math.max(q.rest + 40 - (k.max - k.n + k.freiePl.length), L.length - (this.sparsam ? 32 : 210)); for (i = 0; i < Math.min(n, L.length); i++) k.loeschen(L[i][0]); q.voll = 0;
 };
-// ═══ Die neue Horde: strömt in kleinen Gruppen herein und sammelt sich dort, wo es gekracht hat ═══
+// \u2550\u2550\u2550 Die neue Horde: strömt in kleinen Gruppen herein und sammelt sich dort, wo es gekracht hat \u2550\u2550\u2550
 P.nochRuf = function () {
   var F = this.F, k = F.kern, A = this.A, N = VS.NOCHMAL[A.id], q = this.noch, L = q.L = sammeln(F, N, q.K), i, mx = 0, mz = 0; q.rest = q.soll = Math.min(this.sparsam ? 310 : 1e4, Math.round((A.n || 270) * N.neu[q.nr])); this.nochPlatz();
   for (i = 0; i < L.length; i++) { mx += L[i][0] / L.length; mz += L[i][1] / L.length; } q.ein = eingaenge(F, mx, mz); q.ziele = L.length; for (i = 0; i < L.length; i++) k.weg(L[i][0], L[i][1], 8 + i);
@@ -12481,7 +12489,7 @@ var takt0 = P.takt; P.takt = function (dt) {
   F.klang = nix; try { F.schritt(dt, {}); this.nochStrom(dt); } finally { delete F.klang; }
 };
 
-// ═══ Nach der Salve: Frage statt Schadensmeldung ═══
+// \u2550\u2550\u2550 Nach der Salve: Frage statt Schadensmeldung \u2550\u2550\u2550
 function stand(S0) { var k = S0.F.kern, g = Math.max(S0.gesamt, k.zahl.da + S0.innen()), l = k.lebende() + S0.innen() + (S0.durchN || 0); return { ges: g, tot: g - l, p: Math.min(100, Math.floor((g - l) / g * 100)) }; }
 P.nochDarf = function () { var N = this.A && VS.NOCHMAL[this.A.id], q = this.noch; return !!N && !this.such && !(VS.PRUEF && !VS.PRUEFNOCH) && !(this.stelle !== null && this.folge()[this.stelle]) && !(q && q.nr >= N.mal); };
 var vorbei0 = P.vorbei; P.vorbei = function () {
@@ -12533,7 +12541,7 @@ var abr0 = P.abrechnen; P.abrechnen = function () {
 };
 // Wer durchkommt, hat sie abgehängt. Bleibt der Wagen liegen, sind es beim nächsten Versuch weniger, und sie sind nicht mehr so bissig
 P.nochAb = function (E) { var f = this.st.fz, id = (this.A || {}).id, p; if (!f || !E || !id) return; p = f.pech = f.pech || {}; if (E.s > 0) { delete p[id]; if (f.nahBei === id) { f.nah = 0; f.nahBei = null; } } else if (E.liegt) { p[id] = Math.min(3, (p[id] || 0) + 1); if (f.nahBei === id) f.nah = Math.max(0, (f.nah || 0) - 1); } };
-// ═══ Vorsprung: Wer lange feuert, hat auf der nächsten Fahrt Gesellschaft (st.fz.nah 0 bis 2, nahBei = für welche Fahrt) ═══
+// \u2550\u2550\u2550 Vorsprung: Wer lange feuert, hat auf der nächsten Fahrt Gesellschaft (st.fz.nah 0 bis 2, nahBei = für welche Fahrt) \u2550\u2550\u2550
 P.nochVorsprung = function (n) { var f = this.st.fz, H = VS.HAUPT || [], i = H.indexOf(this.A), j; if (!f || i < 0) return; for (j = i + 1; j < Math.min(H.length, i + 4); j++) if ((H[j].folge || [])[0] === 'fahrt') { f.nah = n; f.nahBei = H[j].id; this.fahrtFuer = null; return; } f.nah = 0; f.nahBei = null; };
 var JAGD = [null, { n: 34, tempo: .92, ab: 90, hart: .7, quer: 0 }, { n: 60, tempo: 1, ab: 70, hart: 1 }];
 P.nochNah = function (A) { var f = this.st.fz; return VS.Jagd && f && A && f.nahBei === A.id ? f.nah || 0 : -1; };

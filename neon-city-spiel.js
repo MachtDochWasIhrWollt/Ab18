@@ -1,18 +1,18 @@
-/* Spiele-Ecke – gemeinsamer Startbildschirm für alle Spiele (12.12.2026)
+/* Spiele-Ecke \u2013 gemeinsamer Startbildschirm für alle Spiele (12.12.2026)
    Ein Teil für alle: jedes Spiel gibt Farbwelt, Titel, Maskottchen und Knöpfe dazu.
    SpielStartbild.zeige(wurzel, cfg) legt den Startbildschirm über das Spiel; das Spiel darf darunter als bewegter
    Hintergrund weiterlaufen (hintergrund: 'demo') oder es gibt einen eigenen bunten Hintergrund (hintergrund: 'voll').
    Akku: alle Bewegungen (Glanz, Wackeln, Schweben) hören nach einigen Durchgängen von selbst auf.
-   Spielschrift „Lilita One“ von Juan Montoreano, frei unter der SIL Open Font License 1.1 (scripts.sil.org/OFL), eingebettet. */
-/* ═══ Bilderschutz (19.12.2026) ═══
+   Spielschrift \u201eLilita One\u201c von Juan Montoreano, frei unter der SIL Open Font License 1.1 (scripts.sil.org/OFL), eingebettet. */
+/* \u2550\u2550\u2550 Bilderschutz (19.12.2026) \u2550\u2550\u2550
    Liegt das Spiel am Handy im Hintergrund, wirft das Gerät gern alles weg, was auf der Grafikkarte liegt: gemalte Bilder sind dann
    leer, in 3D fehlen Licht und Spiegelungen. Darum: gemerkte Bilder liegen im normalen Speicher (getContext mit willReadFrequently),
    alles andere wird hier beim Zurückkommen neu gemalt. */
 (function () {
 'use strict';
 var SB = window.SpielBilder = window.SpielBilder || {}, OFFEN = [];
-if (SB.fassung >= 2) return;   /* in einer App liegen mehrere Spiele auf derselben Seite: Es gilt die neueste Fassung */
-SB.fassung = 2;
+if (SB.fassung >= 3) return;   /* in einer App liegen mehrere Spiele auf derselben Seite: Es gilt die neueste Fassung */
+SB.fassung = 3;
 /* ruft fn(), sobald das Spiel (el) wieder zu sehen ist oder ein Bild darin verloren war. Ist das Spiel gerade ausgehängt (in einer
    App ein anderer Bereich gewählt), wird es nachgeholt, sobald es wieder da ist. weg() beendet das. */
 SB.wieder = function (el, fn) {
@@ -65,8 +65,8 @@ function lichtMerken(T) {
     };
   }
 }
-/* 3D: merkt sich, woraus das Licht (Spiegelungen) eines Renderers gemacht wurde, und macht es nach einem Ausfall neu –
-   gleich nach „new WebGLRenderer“ aufrufen; malen() zeichnet danach ein frisches Bild */
+/* 3D: merkt sich, woraus das Licht (Spiegelungen) eines Renderers gemacht wurde, und macht es nach einem Ausfall neu \u2013
+   gleich nach \u201enew WebGLRenderer\u201c aufrufen; malen() zeichnet danach ein frisches Bild */
 SB.drei = function (T, r, malen) {
   lichtMerken(T);
   r.seLicht = [];
@@ -81,8 +81,26 @@ SB.drei = function (T, r, malen) {
     if (malen) [0, 300, 1200].forEach(function (ms) { setTimeout(function () { if (r.shadowMap) r.shadowMap.needsUpdate = true; try { malen(); } catch (x) { /* Spiel ist schon zu */ } }, ms); });
   });
 };
+/* Ein Bild nur kurz auspacken (26.12.2026). Was als <img> auf eine Malfläche kommt, behält der Browser fertig ausgepackt in seinem
+   Vorrat, auch wenn das Spiel längst zu ist: 45 bis 300 MB je Spiel, und die üblichen Messungen zeigen das nicht. Ein Bitmap ist nach
+   close() wirklich weg. bitmap(adresse) liefert es, auspacken(adresse, tu) macht alles in einem: tu(bild) malt oder liest es, danach
+   ist es wieder weg, höchstens drei zugleich. Auf alten Geräten ohne Bitmap kommt es wie früher als <img>. */
+SB.bitmap = function (a) {
+  function alt() { return new Promise(function (ok, nein) { var im = new Image(); im.onload = function () { ok(im); }; im.onerror = function () { nein(new Error('Bild kaputt')); }; im.src = a; }); }
+  return new Promise(function (ok) {
+    var m = /^data:([^;,]+);base64,/.exec(a), b, u, i; if (!m || !window.createImageBitmap) return ok(alt());
+    b = atob(a.slice(m[0].length)); u = new Uint8Array(b.length); for (i = 0; i < u.length; i++) u[i] = b.charCodeAt(i);
+    ok(createImageBitmap(new Blob([u], { type: m[1] }), { colorSpaceConversion: 'none' }));
+  }).catch(alt);
+};
+var packOffen = 0, packWartet = [];
+function packWeiter() {
+  if (packOffen >= 3 || !packWartet.length) return; packOffen++; var q = packWartet.shift();
+  SB.bitmap(q[0]).then(function (im) { try { return q[1](im); } finally { if (im.close) im.close(); } }).then(q[2], q[3]).then(function () { packOffen--; packWeiter(); });
+}
+SB.auspacken = function (adresse, tu) { return new Promise(function (ok, nein) { packWartet.push([adresse, tu, ok, nein]); packWeiter(); }); };
 /* 3D: fertig gemalte Bilder schlank machen (26.12.2026). Liegt ein gemaltes Bild auf der Grafikkarte, braucht seine Malfläche niemand
-   mehr – sie belegt aber weiter Speicher (2048 × 2048 Punkte = 16 MB). Kettenkrach hatte 19 davon, rund 300 MB: So hungrige Spiele
+   mehr \u2013 sie belegt aber weiter Speicher (2048 × 2048 Punkte = 16 MB). Kettenkrach hatte 19 davon, rund 300 MB: So hungrige Spiele
    macht das Handy einfach zu. schlank(t) hebt statt der Malfläche ein gepacktes Bild auf (1 bis 3 MB) und gibt die Malfläche frei.
    Was schon auf der Grafikkarte liegt, bleibt, wie es ist; nach einem Ausfall kommt es aus dem gepackten Bild zurück.
    Nur für Bilder, an denen danach niemand mehr malt. Klappt etwas nicht, bleibt einfach alles beim Alten. art: 'image/jpeg' für Bilder
@@ -106,7 +124,7 @@ SB.schlank = function (t, art, guete) {
   });
 };
 /* dasselbe nebenbei für viele Bilder: liefert eine Liste, in die das Spiel seine fertig gemalten Bilder legt. Gepackt wird jedes erst,
-   wenn es auf der Grafikkarte liegt – dort bleibt das Original, das gepackte ist nur die Reserve für einen Ausfall. Eins nach dem
+   wenn es auf der Grafikkarte liegt \u2013 dort bleibt das Original, das gepackte ist nur die Reserve für einen Ausfall. Eins nach dem
    anderen mit Pausen, damit nichts ruckelt. liste.aus = true beendet es (Spiel verlassen). */
 SB.schlankAlle = function (r) {
   var liste = [], ruhe = 0;
@@ -268,9 +286,9 @@ function zeige(wurzel, cfg) {
   if (cfg.z) st.setProperty('--sbz', cfg.z);
 
   var titel = cfg.titel || ['Spiel'], groessen = cfg.titelGroesse || [46, 62];
-  var fig = cfg.maskottchen || '🎮';
+  var fig = cfg.maskottchen || '\ud83c\udfae';
   var h = '<div class="sb-grund"></div><div class="sb-deko"></div>' +
-    '<div class="sb-oben">' + (cfg.heim ? '<button type="button" class="sb-heim" data-sb="heim" title="Zurück zu allen Spielen">🏠<span> Alle Spiele</span></button>' : '') +
+    '<div class="sb-oben">' + (cfg.heim ? '<button type="button" class="sb-heim" data-sb="heim" title="Zurück zu allen Spielen">\ud83c\udfe0<span> Alle Spiele</span></button>' : '') +
       '<span class="sb-luecke"></span><span class="sb-pillen"></span></div>' +
     '<div class="sb-mitte"><div class="sb-maskott"><div class="sb-strahl"></div><div class="sb-figur">' + (cfg.figurHtml || (fig.indexOf('<svg') === 0 ? fig : esc(fig))) + '</div></div>' +
       '<h1 class="sb-logo">' + titel.map(function (z, i) {
@@ -335,7 +353,7 @@ function zeige(wurzel, cfg) {
     var quer = W > H * 1.15 && H < 620;
     root.classList.toggle('sb-quer', quer);
     root.classList.toggle('sb-kurz', !quer && H < 700);
-    /* schmal: „Alle Spiele“ nur als 🏠, damit Geld & Co. in eine Zeile passen */
+    /* schmal: \u201eAlle Spiele\u201c nur als \ud83c\udfe0, damit Geld & Co. in eine Zeile passen */
     engPruefen();
     var faktor = quer ? 0.7 : H < 700 ? 0.84 : 1;
     if (W < 380 && !quer) faktor *= 0.92;
@@ -389,12 +407,12 @@ function zeige(wurzel, cfg) {
 window.SpielStartbild = { zeige: zeige, schriftLaden: schriftLaden, version: 1 };
 })();
 
-/* ═══ Spielstand zurücksetzen (19.12.2026) ═══
+/* \u2550\u2550\u2550 Spielstand zurücksetzen (19.12.2026) \u2550\u2550\u2550
    Für alle Spiele gleich: klare Rückfrage (was ist weg, was bleibt), der alte Stand wird vorher aufgehoben, gleich danach gibt es
-   „↩ Rückgängig“ – und später noch in den Einstellungen. Aufgehoben werden die letzten zwei Stände (Eintrag <Schlüssel>-vorher).
-   1) Anmelden:       window.MeinSpiel = { start: SpielStand.huelle(start) }   → das Spiel kann an Ort und Stelle neu anfangen
+   \u201e\u21a9 Rückgängig\u201c \u2013 und später noch in den Einstellungen. Aufgehoben werden die letzten zwei Stände (Eintrag <Schlüssel>-vorher).
+   1) Anmelden:       window.MeinSpiel = { start: SpielStand.huelle(start) }   \u2192 das Spiel kann an Ort und Stelle neu anfangen
    2) Im Spiel:       var stand = SpielStand.fuer({ platz, opts, key, welt, kurz(), weg(), bleibt, behalten, frisch, leer(), beende() })
-   3) Einstellungen:  stand.fuelle(element, function (sym, titel, unter) { return '<button …>' oder ein Element; })
+   3) Einstellungen:  stand.fuelle(element, function (sym, titel, unter) { return '<button \u2026>' oder ein Element; })
    Ohne huelle (Kettenkrach) wird die Seite kurz neu geladen; beende() sichert vorher und sperrt das Speichern. */
 (function () {
 'use strict';
@@ -461,7 +479,7 @@ function liste(key) {
   var l = null; try { l = JSON.parse(localStorage.getItem(key + '-vorher') || 'null'); } catch (e) { /* leer */ }
   return Array.isArray(l) ? l.filter(function (x) { return x && typeof x.d === 'string'; }) : [];
 }
-/* passen nicht alle in den Speicher, fällt der älteste weg – false, wenn nicht einmal einer passt */
+/* passen nicht alle in den Speicher, fällt der älteste weg \u2013 false, wenn nicht einmal einer passt */
 function merke(key, l) {
   l = l.slice(0, MAX);
   while (l.length) { try { localStorage.setItem(key + '-vorher', JSON.stringify(l)); return true; } catch (e) { l.pop(); } }
@@ -515,10 +533,10 @@ function frage(cfg) {
   ring.innerHTML = PFEIL;
   cfg.weg().forEach(function (x) { var li = elem('li'); li.append(elem('i', '', x[0]), elem('span', '', x[1])); ul.appendChild(li); });
   t.append(ring, elem('h2', '', 'Spielstand zurücksetzen?'), elem('p', '', 'Dann ist das hier weg:'), ul);
-  if (cfg.bleibt) t.appendChild(elem('p', '', '✔ Das bleibt: ' + cfg.bleibt));
-  t.appendChild(elem('p', '', 'Keine Sorge: Dein alter Stand wird aufgehoben. Mit „↩ Rückgängig“ ist er gleich wieder da – und auch später noch in den Einstellungen.'.replace('↩ ', '↩\u00a0')));
+  if (cfg.bleibt) t.appendChild(elem('p', '', '\u2714 Das bleibt: ' + cfg.bleibt));
+  t.appendChild(elem('p', '', 'Keine Sorge: Dein alter Stand wird aufgehoben. Mit \u201e\u21a9 Rückgängig\u201c ist er gleich wieder da \u2013 und auch später noch in den Einstellungen.'.replace('\u21a9 ', '\u21a9\u00a0')));
   var nein = knopf('sst-k', 'Nein, behalten', function () { SP.zu(); });
-  kn.append(nein, knopf('sst-k sst-ja', '↺ Ja, zurücksetzen', function () { SP.zu(); wechsel(cfg, null); }));
+  kn.append(nein, knopf('sst-k sst-ja', '\u21ba Ja, zurücksetzen', function () { SP.zu(); wechsel(cfg, null); }));
   k.append(t, kn); v.appendChild(k);
   v.addEventListener('click', function (e) { if (e.target === v) SP.zu(); });
   platzVon(cfg).appendChild(v); offen = v;
@@ -526,18 +544,18 @@ function frage(cfg) {
   try { nein.focus({ preventScroll: true }); } catch (e) { /* egal */ }
 }
 
-/* ---- kurze Meldung danach, mit „↩ Rückgängig“ ---- */
+/* ---- kurze Meldung danach, mit \u201e\u21a9 Rückgängig\u201c ---- */
 function band(cfg, art) {
   stil();
   var platz = platzVon(cfg), alt = platz.querySelector('.sst-band'); if (alt) alt.remove();
   var b = elem('div', 'sst-band'), uhr = 0;
   function zu() { clearTimeout(uhr); window.removeEventListener('pointerdown', weiter, true); b.remove(); }
-  function weiter(e) { if (b.contains(e.target)) return; window.removeEventListener('pointerdown', weiter, true); clearTimeout(uhr); uhr = setTimeout(zu, 5000); }   /* wer weiterspielt, hat das Feld bald wieder frei – zurück geht es auch in den Einstellungen */
+  function weiter(e) { if (b.contains(e.target)) return; window.removeEventListener('pointerdown', weiter, true); clearTimeout(uhr); uhr = setTimeout(zu, 5000); }   /* wer weiterspielt, hat das Feld bald wieder frei \u2013 zurück geht es auch in den Einstellungen */
   farben(b, cfg); abschirmen(b); b.setAttribute('role', 'status');
   b.appendChild(elem('b', '', art === 'weg' ? 'Alles auf Anfang!' : art === 'da' ? 'Dein Spielstand ist wieder da!' :
-    art === 'leer' ? 'Hier gibt es noch nichts zurückzusetzen – du fängst gerade erst an.' : 'Auf dem Gerät ist kein Platz zum Aufheben. Darum bleibt alles, wie es ist.'));
-  if (art === 'weg' && liste(cfg.key).length) b.appendChild(knopf('sst-zur', '↩ Rückgängig', function () { zu(); wechsel(cfg, 0); }));
-  var x = knopf('sst-x', '✕', zu); x.title = 'Schließen'; x.setAttribute('aria-label', 'Schließen'); b.appendChild(x);
+    art === 'leer' ? 'Hier gibt es noch nichts zurückzusetzen \u2013 du fängst gerade erst an.' : 'Auf dem Gerät ist kein Platz zum Aufheben. Darum bleibt alles, wie es ist.'));
+  if (art === 'weg' && liste(cfg.key).length) b.appendChild(knopf('sst-zur', '\u21a9 Rückgängig', function () { zu(); wechsel(cfg, 0); }));
+  var x = knopf('sst-x', '\u2715', zu); x.title = 'Schließen'; x.setAttribute('aria-label', 'Schließen'); b.appendChild(x);
   platz.appendChild(b);
   uhr = setTimeout(zu, art === 'weg' ? 20000 : 6000); if (art === 'weg') setTimeout(function () { if (b.isConnected) window.addEventListener('pointerdown', weiter, true); }, 600);
 }
@@ -563,8 +581,8 @@ SP.fuer = function (cfg) {
     fuelle: function (el, mach) {
       if (!el) return null;
       el.textContent = '';
-      zeile(el, mach, '↺', 'Spielstand zurücksetzen', 'Ganz von vorn – fragt vorher nach', function () { frage(cfg); });
-      liste(cfg.key).forEach(function (x, i) { zeile(el, mach, '↩', 'Alten Spielstand zurückholen', (x.k ? x.k + ' · ' : '') + wann(x.z), function () { wechsel(cfg, i); }); });
+      zeile(el, mach, '\u21ba', 'Spielstand zurücksetzen', 'Ganz von vorn \u2013 fragt vorher nach', function () { frage(cfg); });
+      liste(cfg.key).forEach(function (x, i) { zeile(el, mach, '\u21a9', 'Alten Spielstand zurückholen', (x.k ? x.k + ' · ' : '') + wann(x.z), function () { wechsel(cfg, i); }); });
       return el;
     },
     frage: function () { frage(cfg); }
@@ -596,9 +614,9 @@ SP.huelle = function (innen) {
   };
 };
 })();
-;/* Neon-City – Bäume. Statt Kugeln: echte Kronen aus vielen Blattbüscheln (gemalte Blätter mit Lücken), Stamm mit Wurzelansatz
+;/* Neon-City \u2013 Bäume. Statt Kugeln: echte Kronen aus vielen Blattbüscheln (gemalte Blätter mit Lücken), Stamm mit Wurzelansatz
    und Ästen, Rinde je Baumart. Vier Arten: Linde, Platane, Birke, Straßenbaum. Die Büschel lassen Licht durch (Flecken-Schatten)
-   und sind innen dunkler – so wirkt die Krone rund und echt. Alles als Instanzen: je Art zwei Zeichenaufrufe. */
+   und sind innen dunkler \u2013 so wirkt die Krone rund und echt. Alles als Instanzen: je Art zwei Zeichenaufrufe. */
 (function () {
 'use strict';
 var S = window.Stadt = window.Stadt || {};
@@ -614,7 +632,7 @@ var ARTEN = {
 function leinwand(w, h) { var c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
 function stift(c) { return c.getContext('2d', { willReadFrequently: true }); }
 
-// Blattbüschel: viele kleine Blätter, außen lückig, ein paar Zweige – mit Durchsicht (Alpha)
+// Blattbüschel: viele kleine Blätter, außen lückig, ein paar Zweige \u2013 mit Durchsicht (Alpha)
 function laubBild(art) {
   var c = leinwand(512, 512), x = stift(c), n = art === 'klein' ? 520 : art === 'gross' ? 300 : 400, L = art === 'klein' ? [9, 15] : art === 'gross' ? [20, 32] : [14, 24];
   x.strokeStyle = 'rgba(70,55,38,0.9)'; x.lineCap = 'round';
@@ -770,7 +788,7 @@ S.baueWiese = function (W, flaechen, handy) {
   bl.frustumCulled = false; W.szene.add(bl);
 };
 })();
-;/* Neon-City – Straßenmöbel. Was eine Stadt echt wirken lässt: Gullydeckel auf der Fahrbahn, Regeneinläufe am Bordstein,
+;/* Neon-City \u2013 Straßenmöbel. Was eine Stadt echt wirken lässt: Gullydeckel auf der Fahrbahn, Regeneinläufe am Bordstein,
    Bänke, Mülleimer, Poller, Hydranten, Litfaßsäulen und Bushaltestellen. Alles als Instanzen (wenige Zeichenaufrufe),
    feste Dinge sind Hindernisse für Autos und Leute. */
 (function () {
@@ -835,7 +853,7 @@ S.baueMoebel = function (W, rnd) {
     for (var i = 0; i < W.pfosten.length; i++) { var p = W.pfosten[i]; if (Math.abs(p.x - x) < r + p.r && Math.abs(p.z - z) < r + p.r) return false; }
     return true;
   }
-  // ── Fahrbahn: Gullydeckel in den Spuren, Regeneinläufe am Bordstein ──
+  // \u2500\u2500 Fahrbahn: Gullydeckel in den Spuren, Regeneinläufe am Bordstein \u2500\u2500
   var halb = M.str / 2;
   M.linien.forEach(function (lc) {
     for (var s = 0; s < M.n; s++) {
@@ -847,7 +865,7 @@ S.baueMoebel = function (W, rnd) {
       for (var e = a + 4; e < b; e += 22) { L.rost.push([e, lc - halb + 0.3, 0]); L.rost.push([e + 9, lc + halb - 0.3, 0]); L.rost.push([lc - halb + 0.3, e + 4, 1]); L.rost.push([lc + halb - 0.3, e + 13, 1]); }
     }
   });
-  // ── Gehwege: Mülleimer, Poller an Ecken, Hydranten, Bänke, Litfaßsäulen, Bushaltestellen ──
+  // \u2500\u2500 Gehwege: Mülleimer, Poller an Ecken, Hydranten, Bänke, Litfaßsäulen, Bushaltestellen \u2500\u2500
   for (var bz = 0; bz < M.n; bz++) for (var bx = 0; bx < M.n; bx++) {
     var cx = M.mitte(bx), cz = M.mitte(bz), art = M.art(bx, bz), o = 31.1;
     var seiten = [[0, -1], [0, 1], [-1, 0], [1, 0]];
@@ -874,7 +892,7 @@ S.baueMoebel = function (W, rnd) {
     }
   }
 
-  // ── Modelle ──
+  // \u2500\u2500 Modelle \u2500\u2500
   var mat = new T.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.6, metalness: 0.25 });
   var gBank = netz([
     { g: box(1.8, 0.05, 0.12, 0, 0.45, -0.16), f: 0x7a5a3a }, { g: box(1.8, 0.05, 0.12, 0, 0.45, 0), f: 0x7f5e3c }, { g: box(1.8, 0.05, 0.12, 0, 0.45, 0.16), f: 0x765636 },
@@ -924,7 +942,7 @@ S.baueMoebel = function (W, rnd) {
   return L;
 };
 })();
-;/* Neon-City – Dreck und Großstadt-Leben. Damit die Stadt nicht wie geleckt aussieht:
+;/* Neon-City \u2013 Dreck und Großstadt-Leben. Damit die Stadt nicht wie geleckt aussieht:
    am Boden Ölflecken, Bremsspuren, Flicken, Schlaglöcher, Risse, Pfützen, Laub, Kippen und Müll, dreckige Rinnsteine und Radspuren;
    an den Wänden Graffiti, Plakate, Regenschlieren und Sockeldreck; dazu Müllsäcke, Container, Kartons, Paletten, Baustellen,
    Feuerleitern, Klimakästen, Fallrohre und Leuchtreklamen. Alles steht fest (ruhiges Spielfeld) und braucht nur wenige Zeichenaufrufe. */
@@ -955,7 +973,7 @@ function spr(x, n, cx, cy, r, farben, s0, s1, a0, a1) {
 }
 function kippe(x, px, py) { x.save(); x.translate(px, py); x.rotate(zz(0, 6.28)); x.fillStyle = '#e8e2d4'; x.fillRect(-3, -1, 4, 2.2); x.fillStyle = '#c8843a'; x.fillRect(1, -1, 2.5, 2.2); x.restore(); }
 
-// ── Bodenbilder: 4 × 4 Felder à 256 px ──
+// \u2500\u2500 Bodenbilder: 4 × 4 Felder à 256 px \u2500\u2500
 function bodenAtlas() {
   var c = leinwand(1024, 1024), x = stift(c);
   function feld(i, f) { var ox = (i % 4) * 256, oy = ((i / 4) | 0) * 256; x.save(); x.beginPath(); x.rect(ox, oy, 256, 256); x.clip(); x.translate(ox, oy); f(); x.restore(); }
@@ -1067,7 +1085,7 @@ function streifenBild() {
   [299, 469].forEach(function (cx) { for (k = 0; k < 26; k++) { var w = zz(20, 46), o = zz(-16, 16), my = zz(0, 512), mh = zz(120, 300); rund(my, function (qy) { x.save(); x.translate(cx + o, qy); x.scale(w / 60, mh / 60); x.fillStyle = weich(x, 0, 0, 60, '#1a1a1c', 0.022, 0); x.fillRect(-60, -60, 120, 120); x.restore(); }); } });
   return c;
 }
-// Markierungen: gleichmäßige Farbe, leicht ausgeblichen und an wenigen Stellen dünn gefahren – keine Krümel und Risse (4 m je Bild)
+// Markierungen: gleichmäßige Farbe, leicht ausgeblichen und an wenigen Stellen dünn gefahren \u2013 keine Krümel und Risse (4 m je Bild)
 function abrieb() {
   var c = leinwand(512, 512), x = stift(c), im = x.createImageData(512, 512), d = im.data;
   function lage(n) { var a = new Float32Array(n * n); for (var i = 0; i < a.length; i++) a[i] = Math.random(); return function (u, v) { var X = u * n, Y = v * n, ix = Math.floor(X), iy = Math.floor(Y), fx = X - ix, fy = Y - iy; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); var x0 = ix % n, x1 = (ix + 1) % n, y0 = iy % n * n, y1 = (iy + 1) % n * n; return (a[y0 + x0] * (1 - fx) + a[y0 + x1] * fx) * (1 - fy) + (a[y1 + x0] * (1 - fx) + a[y1 + x1] * fx) * fy; }; }
@@ -1078,7 +1096,7 @@ function abrieb() {
   return c;
 }
 
-// ── Wandbilder: Graffiti (8 Felder à 512 × 256) ──
+// \u2500\u2500 Wandbilder: Graffiti (8 Felder à 512 × 256) \u2500\u2500
 var WOERTER = ['NEON', 'KAOS', 'RAGE', 'BLOK', 'STYX', 'WILD', 'ZONE', 'CREW', 'RIOT', 'NOVA', 'GHOST', 'VIBE', 'ROOF', 'DOPE', 'SKUM'];
 var SPRAY = [['#ff3b6b', '#ffd23f'], ['#2fd3ff', '#1f5bff'], ['#7cff4f', '#1a9a3a'], ['#ff8a1f', '#ff2a1f'], ['#c86bff', '#ff5ad1'], ['#ffe14f', '#ff7a00'], ['#4fffe0', '#2a6aff']];
 var GTYP = ['stueck', 'stueck', 'chrom', 'tags', 'stueck', 'plakat', 'stueck', 'tags'];
@@ -1188,7 +1206,7 @@ function neonBilder() {
   return { c: c, e: e };
 }
 
-// ── Sammler: viele kleine Teile zu einem Netz ──
+// \u2500\u2500 Sammler: viele kleine Teile zu einem Netz \u2500\u2500
 function Sammler() { this.p = new S.Reihe(); this.n = new S.Reihe(); this.u = new S.Reihe(); this.c = new S.Reihe(); }   // S.Reihe: sparsame Zahlenliste aus stadt-welt.js
 Sammler.prototype.geom = function (g, f) {
   g = g.index ? g.toNonIndexed() : g; var p = g.attributes.position, n = g.attributes.normal, u = g.attributes.uv;
@@ -1232,7 +1250,7 @@ S.baueDreck = function (W, rnd, handy) {
   function hoehe(x, z) { return W.bodenHoehe(x, z) > 0 ? M.geh + 0.018 : 0.012; }
   function feldUV(i) { var c = i % 4, r = (i / 4) | 0, e = 0.003; return [c / 4 + e, 1 - (r + 1) / 4 + e, (c + 1) / 4 - e, 1 - r / 4 - e]; }
   // flaches Bild am Boden: w quer, l längs (l liegt bei Winkel 0 in Nord-Süd-Richtung)
-  // Wie viel von jeder Sorte wirklich liegen bleibt – eigener Zähler, damit Häuser, Türen und Möbel trotzdem genau dort stehen wie vorher
+  // Wie viel von jeder Sorte wirklich liegen bleibt \u2013 eigener Zähler, damit Häuser, Türen und Möbel trotzdem genau dort stehen wie vorher
   var BLEIBT = [0.42, 0.42, 0.5, 0.3, 0.3, 0.28, 0.36, 0.5, 0.5, 0.42, 0.45, 0.5, 0.6, 0.6, 0.4, 1], zahl = 0;
   function bleibt(i) { var h = Math.sin(++zahl * 91.73) * 43758.55; return h - Math.floor(h) < BLEIBT[i]; }
   function boden(F, i, x, y, z, w, l, winkel, f, a) {
@@ -1246,7 +1264,7 @@ S.baueDreck = function (W, rnd, handy) {
     F.quad(cx, y, cz, rx, 0, rz, sg * lx * L / 2, 0, sg * lz * L / 2, 0, 1, 0, u0, 0, u1, L / vk, 1, a);
   }
 
-  // ── Straßen: Radspuren, Rinnsteine, Flecken, Flicken, Löcher, Pfützen, Müll ──
+  // \u2500\u2500 Straßen: Radspuren, Rinnsteine, Flecken, Flicken, Löcher, Pfützen, Müll \u2500\u2500
   M.linien.forEach(function (lc) {
     for (var s = 0; s < M.n; s++) {
       var a = M.linien[s] + halb, b = M.linien[s + 1] - halb, mid = (a + b) / 2, L = b - a;
@@ -1287,7 +1305,7 @@ S.baueDreck = function (W, rnd, handy) {
     for (var k = 0; k < 5; k++) { var r = rnd(), typ = r < 0.4 ? 2 : r < 0.6 ? 0 : r < 0.8 ? 6 : 5; boden(BO, typ, X + zw(-5, 5), 0.012, Z + zw(-5, 5), typ === 2 ? 1.7 : zw(1.2, 3), typ === 2 ? zw(4, 8) : zw(1.2, 3), zw(0, 6.28), 1, zw(0.5, 0.85)); }
   }); });
 
-  // ── Gehwege, Höfe, Plätze, Hafen ──
+  // \u2500\u2500 Gehwege, Höfe, Plätze, Hafen \u2500\u2500
   for (var bz = 0; bz < M.n; bz++) for (var bx = 0; bx < M.n; bx++) {
     var cx = M.mitte(bx), cz = M.mitte(bz), art = M.art(bx, bz), k;
     [[0, -1], [0, 1], [-1, 0], [1, 0]].forEach(function (sd) {
@@ -1314,7 +1332,7 @@ S.baueDreck = function (W, rnd, handy) {
     for (var i = 0; i < n; i++) { var w = zw(0, 6.28), d = zw(0.5, 3.5) * b.s, x = b.x + Math.cos(w) * d, z = b.z + Math.sin(w) * d; boden(BO, 8, x, hoehe(x, z) + 0.002, z, zw(1, 2), zw(1, 2), zw(0, 6.28), 1, zw(0.6, 0.95)); }
   });
 
-  // ── Wände ──
+  // \u2500\u2500 Wände \u2500\u2500
   var tv = new T.Vector3(), hoch3 = new T.Vector3(0, 1, 0), nv = new T.Vector3();
   function rahmen(w, t, y, z) { return new T.Matrix4().makeBasis(tv.set(w.tx, 0, w.tz), hoch3, nv.set(w.nx, 0, w.nz)).setPosition(w.ax + w.tx * t + w.nx * z, y, w.az + w.tz * t + w.nz * z); }
   function punkt(w, t, z) { return [w.ax + w.tx * t + w.nx * z, w.az + w.tz * t + w.nz * z]; }
@@ -1562,7 +1580,7 @@ S.baueDreck = function (W, rnd, handy) {
       [-1, 1].forEach(function (o) { var kp = punkt(w, m0 + o * 2.3, 0.5); if (!frei(kp[0], kp[1], 0.4)) return; kiste(H, 0.62, 0.62, 0.62, o * 2.3, M.geh + 0.31, 0.5, m, col(0x55585c)); kiste(H, 0.52, 0.04, 0.52, o * 2.3, M.geh + 0.625, 0.5, m, col(0x2a2018)); busch(kp[0], M.geh + 0.96, kp[1], 0.4); setz(kp[0], kp[1], 0.36, 'kuebel'); });
     }
   });
-  // Durchgang 2: Ladenzeilen – Leuchtreklamen und Kartons vor den Türen
+  // Durchgang 2: Ladenzeilen \u2013 Leuchtreklamen und Kartons vor den Türen
   waende.forEach(function (w) {
     if (w.stil !== 'laden') return;
     var ku = Math.max(1, Math.round(w.len / 8)), lw = w.len / ku, lt = w.geteilt.leiter;
@@ -1584,7 +1602,7 @@ S.baueDreck = function (W, rnd, handy) {
     }
   });
 
-  // ── Baustellen am Straßenrand: Hütchen, Absperrung, Flicken, Loch mit Wasser ──
+  // \u2500\u2500 Baustellen am Straßenrand: Hütchen, Absperrung, Flicken, Loch mit Wasser \u2500\u2500
   var orange = col(0xff5a10), weiss = col(0xeeeeea), schwarz = col(0x141414), rot = col(0xc8201c);
   function huetchen(x, z) { var m = new T.Matrix4().makeTranslation(x, 0, z); kiste(H, 0.4, 0.04, 0.4, 0, 0.02, 0, m, schwarz); var g = new T.CylinderGeometry(0.035, 0.16, 0.66, 10).translate(0, 0.37, 0); g.applyMatrix4(m); H.geom(g, orange); g = new T.CylinderGeometry(0.1, 0.112, 0.12, 10).translate(0, 0.38, 0); g.applyMatrix4(m); H.geom(g, weiss); setz(x, z, 0.22, 'huetchen'); }
   function schranke(x, z, dreh) {
@@ -1605,11 +1623,11 @@ S.baueDreck = function (W, rnd, handy) {
   // Öl unter den Parkplätzen (Straße und Parkplatz)
   W.parken.forEach(function (p) { if (rnd() < 0.55) boden(BO, rnd() < 0.5 ? 0 : 1, p.x + zw(-0.5, 0.5), hoehe(p.x, p.z), p.z + zw(-0.5, 0.5), zw(1, 1.8), zw(1.2, 2.2), -(p.h || 0) + zw(-0.3, 0.3), 1, zw(0.5, 0.85)); });
 
-  // ── Markierungen abgefahren ──
+  // \u2500\u2500 Markierungen abgefahren \u2500\u2500
   var mk = W.MAT.markierung, ab = bild(abrieb(), true, true); ab.repeat.set(0.25, 0.25);
   mk.map = ab; mk.alphaMap = ab; mk.alphaTest = 0.06; mk.transparent = true; mk.depthWrite = false; mk.needsUpdate = true;
 
-  // ── Netze ──
+  // \u2500\u2500 Netze \u2500\u2500
   function dmat(map, opt) { return new T.MeshStandardMaterial(Object.assign({ map: map, transparent: true, depthWrite: false, vertexColors: true, roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }, opt || {})); }
   function dazu(F, mat, ord, schatten) { var m = F.netz(mat, schatten); if (m) { m.renderOrder = ord; szene.add(m); } return m; }
   var atlas = bild(bodenAtlas()), nb = neonBilder();
@@ -1635,7 +1653,7 @@ S.baueDreck = function (W, rnd, handy) {
   return { licht: function (z) { neonMat.emissiveIntensity = 0.5 + z.nacht * 2.3; var an = z.nacht > 0.8 ? 1 : z.nacht > 0.2 ? 0.34 : 0; glMat.opacity = an * 0.85; hoMat.opacity = an * 0.4; if (glN) glN.visible = an > 0; if (hoN) hoN.visible = an > 0; } };
 };
 })();
-;/* Neon-City – das Umland: Wald im Westen, Berge im Norden, Wüste im Osten, Bauernland mit Strand im Süden, vier Brücken in die Stadt.
+;/* Neon-City \u2013 das Umland: Wald im Westen, Berge im Norden, Wüste im Osten, Bauernland mit Strand im Süden, vier Brücken in die Stadt.
    Die ganze Physik bleibt flach (x = Osten, z = Süden). Echte Höhen entstehen erst beim Zeichnen: Jeder Punkt der Welt wird im
    Vertex-Shader um S.hoehe(x, z) angehoben, Autos, Leute, Schatten, Spuren und Kugeln folgen dem Gelände dadurch von allein.
    In der Stadt ist die Höhe überall 0.
@@ -1648,7 +1666,7 @@ var S = window.Stadt = window.Stadt || {}, T = null;
 var GR = 960, Z = 4, N = 480, NN = N * N, STADT = 250;
 var LD = S.LAND = { gr: GR, z: Z, n: N, hy: 0 };
 
-// ───────────────────────── Rauschen ─────────────────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Rauschen \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 function saat(s) { return function () { s = (s + 0x6D2B79F5) | 0; var t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 function rauschen(s) {
   var r = saat(s), P = new Float32Array(4096); for (var i = 0; i < 4096; i++) P[i] = r();
@@ -1663,7 +1681,7 @@ function wolke(r, x, z, o) { var s = 0, a = 0.5, g = 0; for (var i = 0; i < o; i
 function klemm(v, a, b) { return v < a ? a : v > b ? b : v; }
 function weich(a, b, v) { v = klemm((v - a) / (b - a), 0, 1); return v * v * (3 - 2 * v); }
 
-// ───────────────────────── Felder ─────────────────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Felder \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 var H = LD.H = new Float32Array(NN);        // Höhe
 var ZU = LD.zu = new Uint8Array(NN);        // 1 = Wasser, 2 = Steilhang, 3 = unerreichbar
 var D = LD.D = new Float32Array(NN);        // Abstand bis zur nächsten gesperrten Stelle (drinnen negativ)
@@ -1711,7 +1729,7 @@ LD.deck = function (x, z) { for (var i = 0; i < STEGE.length; i++) { var q = STE
 LD.offenBei = function (s, q) { return Math.abs(q) < 7.4 || (Math.abs(q) < 250 && insel(s === 'W' ? -256 : s === 'O' ? 256 : q, s === 'N' ? -256 : s === 'S' ? 256 : q) > 3); };   // Kaimauer: wo gehoert Land dahinter?
 LD.kaiStuecke = function (s) { var l = [], a = null; for (var q = -250; q <= 250; q += 1) { var o = LD.offenBei(s, q); if (!o && a == null) a = q; if ((o || q === 250) && a != null) { if (q - a > 2) l.push([a, q]); a = null; } } return l; };
 
-// ───────────────────────── Orte und Straßen ─────────────────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Orte und Straßen \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 var RING = [['N', 20, -560], [170, -592], ['NO', 310, -605], [440, -560], ['NK', 545, -450], ['ON', 605, -330], ['OR', 590, -160], ['O', 590, 0], ['OM', 625, 130], ['OS', 640, 250], [600, 400], [520, 520], [400, 590], ['SO', 280, 600], [140, 585], ['S', 0, 560], [-130, 580], ['SW', -270, 610], [-420, 590], ['WL', -540, 510], ['WK', -600, 400], ['WS', -610, 280], ['WQ', -590, 140], ['W', -570, 0], ['WR', -590, -130], ['WN', -620, -260], [-590, -400], [-500, -520], [-390, -580], ['NW', -260, -605], [-120, -590]];
 var VIERTEL = [   // kleine Straßen auf den Landzungen: an beiden Enden hängen sie an einer Stadtkreuzung [Spalte, Reihe]
   ['alt1', 'vA1', 'vA', [6, 0], null, [[241, -234], [292, -240], [336, -218], [358, -174]]], ['alt2', 'vA', 'vA2', null, [6, 2], [[358, -174], [340, -118], [298, -86], [241, -78]]], ['alt3', 'vA3', 'vA', [6, 1], null, [[241, -156], [300, -160], [358, -174]]],
@@ -1753,14 +1771,14 @@ LD.plaetze = PLAETZE;
 LD.aufPlatz = function (x, z, r) { for (var i = 0; i < PLAETZE.length; i++) { var q = PLAETZE[i]; if (q.length === 4 ? x > q[0] - r && x < q[2] + r && z > q[1] - r && z < q[3] + r : Math.hypot(x - q[0], z - q[1]) < q[2] + r) return q; } return null; };
 var SEEN = [[-772, 62, 74, 52], [-668, 560, 40, 30]];
 LD.orte = [
-  { k: 'wald', n: 'Kieferngrund', x: -700, z: -20, r: 300 }, { k: 'see', n: 'Hechtsee', x: -772, z: 62, r: 92 }, { k: 'camp', n: 'Campingplatz „Zur feuchten Socke“', x: -748, z: -116, r: 50 }, { k: 'saege', n: 'Sägewerk Span & Sohn', x: -772, z: -346, r: 58 }, { k: 'huette', n: 'Jagdhütte', x: -838, z: 194, r: 36 },
+  { k: 'wald', n: 'Kieferngrund', x: -700, z: -20, r: 300 }, { k: 'see', n: 'Hechtsee', x: -772, z: 62, r: 92 }, { k: 'camp', n: 'Campingplatz \u201eZur feuchten Socke\u201c', x: -748, z: -116, r: 50 }, { k: 'saege', n: 'Sägewerk Span & Sohn', x: -772, z: -346, r: 58 }, { k: 'huette', n: 'Jagdhütte', x: -838, z: 194, r: 36 },
   { k: 'berge', n: 'Nebelkamm', x: 60, z: -720, r: 300 }, { k: 'gipfel', n: 'Sternwarte Nebelkopf', x: 212, z: -850, r: 50 }, { k: 'bruch', n: 'Steinbruch Grollmann', x: -446, z: -792, r: 66 },
-  { k: 'wueste', n: 'Staubtal', x: 700, z: -100, r: 300 }, { k: 'motel', n: 'Motel „Letzte Ausfahrt“', x: 648, z: 46, r: 54 }, { k: 'flug', n: 'Alter Flugplatz', x: 800, z: -180, r: 110 }, { k: 'schrott', n: 'Schrottplatz Rost & Co.', x: 778, z: 346, r: 58 },
+  { k: 'wueste', n: 'Staubtal', x: 700, z: -100, r: 300 }, { k: 'motel', n: 'Motel \u201eLetzte Ausfahrt\u201c', x: 648, z: 46, r: 54 }, { k: 'flug', n: 'Alter Flugplatz', x: 800, z: -180, r: 110 }, { k: 'schrott', n: 'Schrottplatz Rost & Co.', x: 778, z: 346, r: 58 },
   { k: 'land', n: 'Bauernland', x: 0, z: 660, r: 300 }, { k: 'dorf', n: 'Hinterdupfing', x: 0, z: 695, r: 110 }, { k: 'hofa', n: 'Hof Huber', x: -346, z: 758, r: 48 }, { k: 'hofb', n: 'Hof Sommer', x: 346, z: 762, r: 48 }, { k: 'strand', n: 'Sonnenstrand', x: 0, z: 870, r: 90 },
   { k: 'hafen', n: 'Krabbenbüttel', x: -762, z: 424, r: 84 }, { k: 'kap', n: 'Kap Geldsack', x: 748, z: -604, r: 72 }, { k: 'end', n: 'Wohnpark Endstation', x: 806, z: 124, r: 52 }, { k: 'west', n: 'Kiefernau', x: -470, z: 6, r: 96 }, { k: 'ost', n: 'Ostufer', x: 480, z: -14, r: 96 },
   { k: 'alt', n: 'Altstadt', x: 312, z: -172, r: 72 }, { k: 'stadtstrand', n: 'Stadtstrand', x: -296, z: 182, r: 64 }, { k: 'marina', n: 'Jachthafen', x: 276, z: 276, r: 50 }, { k: 'docks', n: 'Alte Docks', x: -236, z: -280, r: 50 }, { k: 'moewe', n: 'Möweninsel', x: -818, z: 768, r: 44 }];
 
-function kurve(P, zu, sch) {   // glatte Linie durch die Punkte, alle „sch“ Meter ein Punkt
+function kurve(P, zu, sch) {   // glatte Linie durch die Punkte, alle \u201esch\u201c Meter ein Punkt
   var n = P.length, aus = [], i, k; function q(i2) { return zu ? P[(i2 + n) % n] : P[klemm(i2, 0, n - 1)]; }
   for (i = 0; i < (zu ? n : n - 1); i++) {
     var a = q(i - 1), b = q(i), c = q(i + 1), d = q(i + 2), l = Math.hypot(c[0] - b[0], c[1] - b[1]), m = Math.max(2, Math.round(l / sch));
@@ -1787,7 +1805,7 @@ function strassenPlanen() {
   KANTEN.forEach(function (e, n) { e.nr = n; e.halb = e.art === 'a' ? 5 : 2.6; e.s = [0]; for (j = 1; j < e.p.length; j++) e.s.push(e.s[j - 1] + Math.hypot(e.p[j][0] - e.p[j - 1][0], e.p[j][1] - e.p[j - 1][1])); e.len = e.s[e.s.length - 1]; KNOTEN[e.a].kanten.push(e); KNOTEN[e.b].kanten.push(e); });
 }
 
-// ───────────────────────── Höhen rechnen ─────────────────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Höhen rechnen \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 S.landRechnen = function () {
   if (LD.fertig) return; strassenPlanen();
   var i, j, k, x, z, g, u, h;
@@ -1869,7 +1887,7 @@ LD.boden = function (x, z) {   // worauf steht man? (für Staub, Tempo und Gerä
   var k = ((klemm((z + GR) / Z | 0, 0, N - 1)) * N + klemm((x + GR) / Z | 0, 0, N - 1)) * 4; return BIO[k + 3] > 120 ? (z > -345 ? 'strasse' : 'schnee') : BIO[k + 1] > 120 ? 'sand' : BIO[k + 2] > 130 ? 'fels' : BIO[k] > 110 ? 'wald' : 'gras';
 };
 
-// ── schnelle Suche: welche Straße liegt hier? ──
+// \u2500\u2500 schnelle Suche: welche Straße liegt hier? \u2500\u2500
 var SK = 20, SN = Math.ceil(2 * GR / SK), SR = null;
 function strassenRaster() { SR = []; for (var i = 0; i < SN * SN; i++) SR.push(null); KANTEN.forEach(function (e) { e.p.forEach(function (p, n) { for (var a = -1; a <= 1; a++) for (var b = -1; b <= 1; b++) { var x = klemm((p[0] + GR) / SK + a | 0, 0, SN - 1), z = klemm((p[1] + GR) / SK + b | 0, 0, SN - 1), k = z * SN + x; (SR[k] = SR[k] || []).push(e, n); } }); }); }
 LD.naechsteStrasse = function (x, z, nurAsphalt) {   // {e, n, d}: Kante, Punkt, Abstand (nur im Umkreis von etwa 20 m)
@@ -1879,7 +1897,7 @@ LD.naechsteStrasse = function (x, z, nurAsphalt) {   // {e, n, d}: Kante, Punkt,
 };
 LD.strasse = function (x, z) { var s = LD.naechsteStrasse(x, z); return s && s.d < s.e.halb + 0.4 ? s.e : null; };
 
-// ───────────────────────── Shader ─────────────────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Shader \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 var alt = null, hTex = null;
 S.landVorab = function (T0) {
   T = T0; if (alt) return; hTex = new T.DataTexture(new Uint16Array(NN), N, N, T.RedFormat, T.HalfFloatType); hTex.minFilter = hTex.magFilter = T.LinearFilter; hTex.generateMipmaps = false;
@@ -1904,9 +1922,9 @@ S.landShader = function (m) {   // eigene Shader (ShaderMaterial) ans Gelände a
 S.ohneLand = function (tun) { if (!alt || !T || !LD.an) return tun(); var C = T.ShaderChunk, m = [C.common, C.project_vertex, C.worldpos_vertex], sicht = T.Frustum.prototype.intersectsSphere; C.common = alt.common; C.project_vertex = alt.project_vertex; C.worldpos_vertex = alt.worldpos_vertex; T.Frustum.prototype.intersectsSphere = alt.sicht; try { return tun(); } finally { C.common = m[0]; C.project_vertex = m[1]; C.worldpos_vertex = m[2]; T.Frustum.prototype.intersectsSphere = sicht; } };
 S.landEnde = function () { if (!alt || !T) return; var C = T.ShaderChunk; C.common = alt.common; C.project_vertex = alt.project_vertex; C.worldpos_vertex = alt.worldpos_vertex; T.Frustum.prototype.intersectsSphere = alt.sicht; Object.keys(T.ShaderLib).forEach(function (k) { if (T.ShaderLib[k].uniforms) delete T.ShaderLib[k].uniforms.uLand; }); alt = null; LD.an = false; };
 
-// ───────────────────────── Bodenbilder ─────────────────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Bodenbilder \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 function kachelRausch(s, p) { var r = saat(s), P = new Float32Array(p * p); for (var i = 0; i < P.length; i++) P[i] = r(); return function (u, v) { var x = u * p, y = v * p, ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); var a = ix % p, b = (ix + 1) % p, c = (iy % p) * p, d = ((iy + 1) % p) * p; return (P[c + a] * (1 - fx) + P[c + b] * fx) * (1 - fy) + (P[d + a] * (1 - fx) + P[d + b] * fx) * fy; }; }
-function bodenBilder(B) {   // acht Lagen: Gras, Waldboden, Sand, Fels, Schnee, Asphalt, Erde, Stoppelfeld – je 8 m Kante
+function bodenBilder(B) {   // acht Lagen: Gras, Waldboden, Sand, Fels, Schnee, Asphalt, Erde, Stoppelfeld \u2013 je 8 m Kante
   var L = 9, PF = [], d = new Uint8Array(B * B * 4 * L), z = saat(99), a = kachelRausch(1, 5), b = kachelRausch(2, 13), c = kachelRausch(3, 37), e = kachelRausch(4, 90), i, j, l, k = 0;
   function misch(p, q, t) { return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t]; }
   for (l = 0; l < L; l++) for (j = 0; j < B; j++) for (i = 0; i < B; i++) {
@@ -1971,7 +1989,7 @@ function bodenStoff(handy, ufer) {
   m.customProgramCacheKey = function () { return 'stadt-land' + (ufer ? 'u' : ''); }; return m;
 }
 
-// ───────────────────────── Bauen ─────────────────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Bauen \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 S.baueLand = function (W, HI) {
   T = window.THREE; var M = S.M, handy = HI.handy, szene = W.szene, L = W.land = LD, i, j; void M;
   L.netze = []; LD.U = null;
@@ -1989,7 +2007,7 @@ S.baueLand = function (W, HI) {
   return L;
 };
 
-// ── Brücken: Fahrbahn, Brüstung mit Pfeilern, Laternen ──
+// \u2500\u2500 Brücken: Fahrbahn, Brüstung mit Pfeilern, Laternen \u2500\u2500
 function bruecken(W, HI) {
   var Pu = HI.bau('putz'), As = HI.bau('asphaltL'), st = [0.62, 0.6, 0.57], K = STADT, E = 330, i;
   function dreh(q, x, z) { return q === 0 ? [x, -z] : q === 1 ? [z, x] : q === 2 ? [-x, z] : [-z, -x]; }   // x = quer, z = von der Stadt weg; 0 Norden, 1 Osten, 2 Süden, 3 Westen
@@ -2004,7 +2022,7 @@ function bruecken(W, HI) {
     });
   }
 }
-// ── Brücken über die Flüsse: folgen der Straße, gemauerte Brüstung, Pfeiler, Laternen ──
+// \u2500\u2500 Brücken über die Flüsse: folgen der Straße, gemauerte Brüstung, Pfeiler, Laternen \u2500\u2500
 function flussBruecken(W, HI) {
   var Pu = HI.bau('putz'), As = HI.bau('asphaltL'), HE = [0.72, 0.69, 0.64], DU = [0.6, 0.57, 0.53];
   function wand(a, b, y0, y1, nx, nz, c) { var p = [[a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1, a[1]]], l = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [[0, y0 / 3], [l / 3, y0 / 3], [l / 3, y1 / 3], [0, y1 / 3]], cx = -(b[1] - a[1]) * 1, cz = (b[0] - a[0]) * 1; if (cx * nx + cz * nz < 0) { /* richtig herum */ } else { p.reverse(); u.reverse(); } Pu.vier(p[0], p[1], p[2], p[3], [nx, 0, nz], u[0], u[1], u[2], u[3], c); }
@@ -2024,7 +2042,7 @@ function flussBruecken(W, HI) {
     });
   });
 }
-// ── Mittelstreifen auf den Landstraßen ──
+// \u2500\u2500 Mittelstreifen auf den Landstraßen \u2500\u2500
 function striche(HI) {
   var B = HI.bau('markierung');
   KANTEN.forEach(function (e) { if (e.art !== 'a') return; var s = e.a.charAt(0) === 'b' && KNOTEN[e.a].stadt ? 4 : 12; for (; s < e.len - 12; s += 10) { var a = L_punkt(e, s), b = L_punkt(e, s + 3.4), dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1, nx = -dz / l * 0.08, nz = dx / l * 0.08, y = Math.max(Math.abs(a[0]), Math.abs(a[1])) < 330 && !e.viertel ? 0.19 : 0.13; B.vier([a[0] - nx, y, a[1] - nz], [a[0] + nx, y, a[1] + nz], [b[0] + nx, y, b[1] + nz], [b[0] - nx, y, b[1] - nz], [0, 1, 0], [0, 0], [1, 0], [1, 1], [0, 1], [1, 1, 1]); } });
@@ -2032,7 +2050,7 @@ function striche(HI) {
 function L_punkt(e, s) { s = klemm(s, 0, e.len); var n = klemm(Math.round(s / e.len * (e.p.length - 1)), 0, e.p.length - 2); while (n > 0 && e.s[n] > s) n--; while (n < e.p.length - 2 && e.s[n + 1] < s) n++; var t = (s - e.s[n]) / Math.max(1e-6, e.s[n + 1] - e.s[n]), a = e.p[n], b = e.p[n + 1]; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, b[0] - a[0], b[1] - a[1]]; }
 LD.punkt = L_punkt;
 
-// ───────────────────────── Verkehr: Spuren zum Abfahren ─────────────────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Verkehr: Spuren zum Abfahren \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 var SPUREN = LD.spuren = [], PROBE = [];
 function linie(p) { var s = [0]; for (var i = 1; i < p.length; i++) s.push(s[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1])); return { art: 'l', p: p, sl: s, len: s[s.length - 1] }; }
 function spuren() {
@@ -2059,7 +2077,7 @@ LD.ausfahrt = function (d) { var k = { 3: 'bN', 1: 'bS', 2: 'bW', 0: 'bO' }[d]; 
 LD.aufSpur = function (st, s) { s = klemm(s, 0, st.len); var n = klemm(Math.floor(s / st.len * (st.p.length - 1)), 0, st.p.length - 2); while (n > 0 && st.sl[n] > s) n--; while (n < st.p.length - 2 && st.sl[n + 1] < s) n++; var a = st.p[n], b = st.p[n + 1], c = st.p[Math.min(st.p.length - 1, n + 2)], t = (s - st.sl[n]) / Math.max(1e-6, st.sl[n + 1] - st.sl[n]); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, (b[0] - a[0]) * (1 - t) + (c[0] - b[0] || b[0] - a[0]) * t, (b[1] - a[1]) * (1 - t) + (c[1] - b[1] || b[1] - a[1]) * t]; };
 LD.platzImVerkehr = function (rnd, x, z, r, bis, passt) { for (var v = 0; v < 70; v++) { var q = PROBE[(rnd() * PROBE.length) | 0], p = LD.aufSpur(q[0], q[1]), d = Math.hypot(p[0] - x, p[1] - z); if (d < r || d > bis || (v < 40 && q[0].kante.art !== 'a')) continue; if (passt(p[0], p[1])) return q; } return null; };
 
-// ───────────────────────── Wegenetz: von überall nach überall ─────────────────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Wegenetz: von überall nach überall \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 var NETZ = null;
 function netz() {
   if (NETZ) return NETZ; var M = S.M, P = [], id = {}; NETZ = { P: P }; function neu(k, x, z) { id[k] = P.length; P.push({ x: x, z: z, n: [] }); return id[k]; } function kante(a, b, l, e, r) { P[a].n.push([b, l, e, r]); P[b].n.push([a, l, e, !r]); }
@@ -2090,9 +2108,9 @@ LD.route = function (x0, z0, x1, z1) {   // Punkte von hier nach dort über die 
 };
 LD.wegWeite = function (x0, z0, x1, z1) { return LD.route(x0, z0, x1, z1).laenge || Math.hypot(x1 - x0, z1 - z0); };
 
-// ───────────────────────── Karte ─────────────────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Karte \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 LD.wegStuecke = function () { if (LD.wst) return LD.wst; var l = LD.wst = []; KANTEN.forEach(function (e) { for (var n = 0; n < e.p.length - 1; n += 8) { var t = e.p.slice(n, n + 9), m = t[t.length >> 1]; l.push({ p: t, x: m[0], z: m[1], a: e.art === 'a' }); } }); return l; };
-LD.karteMalen = function (x, p, f) {   // x = Stift, p = Weltmeter → Bildpunkt, f = Punkte je Meter
+LD.karteMalen = function (x, p, f) {   // x = Stift, p = Weltmeter \u2192 Bildpunkt, f = Punkte je Meter
   var B = N, c = document.createElement('canvas'); c.width = c.height = B; var y = c.getContext('2d'), im = y.createImageData(B, B), d = im.data;
   var WEI = new Float32Array(NN), wa, wb, wn; for (var k0 = 0; k0 < NN; k0++) { var kx = k0 % N, kz = k0 / N | 0, su = 0, sg = 0; for (wa = -1; wa < 2; wa++) for (wb = -1; wb < 2; wb++) { wn = klemm(kz + wa, 0, N - 1) * N + klemm(kx + wb, 0, N - 1); var ge = (2 - Math.abs(wa)) * (2 - Math.abs(wb)); su += Math.max(-1.2, LD.damm[wn] === 3 ? -3 : H[wn]) * ge; sg += ge; } WEI[k0] = su / sg; }   // weich gezeichnete Höhen: die Schattierung wirkt gemalt statt gepixelt
   for (var k = 0; k < NN; k++) { var h = LD.damm[k] > 1 ? -3 : H[k], w = BIO[k * 4] / 255, s = BIO[k * 4 + 1] / 255, fe = BIO[k * 4 + 2] / 255, sn = BIO[k * 4 + 3] / 255, r = 104, g = 128, b = 72; function zu(R, G, U, t) { r += (R - r) * t; g += (G - g) * t; b += (U - b) * t; } zu(58, 88, 50, w); zu(206, 176, 122, s); zu(136, 128, 118, fe); if (k / N * Z - GR > -345) zu(150, 144, 136, sn); else zu(232, 238, 246, sn);
@@ -2105,7 +2123,7 @@ LD.karteMalen = function (x, p, f) {   // x = Stift, p = Weltmeter → Bildpunkt
   KANTEN.forEach(function (e) { zug(e, e.art === 'a' ? 17 : 9, 'rgba(20,20,24,.55)'); }); KANTEN.forEach(function (e) { zug(e, e.art === 'a' ? 12 : 6, e.viertel ? '#6d7078' : e.art === 'a' ? '#8d9098' : '#b79b70'); });
 };
 })();
-;/* Neon-City – Pflanzen und Steine im Umland: Fichten, Kiefern, Laubbäume, Kakteen, Palmen, Felsen, Felder, Gras.
+;/* Neon-City \u2013 Pflanzen und Steine im Umland: Fichten, Kiefern, Laubbäume, Kakteen, Palmen, Felsen, Felder, Gras.
    Je Art ein Vorrat an Instanzen, der beim Fahren nur mit dem gefüllt wird, was gerade im Bild ist (W.fenster).
    S.landPflanzen(W, H)  verteilt (vor dem Bauen, mit Stämmen als Hindernis)   S.landWuchs(W, H)  baut die Netze   LD.wuchsTick()  je Bild */
 (function () {
@@ -2114,7 +2132,7 @@ var S = window.Stadt = window.Stadt || {}, LD = S.LAND, T = null, ZK = 48, NZK =
 function klemm(v, a, b) { return v < a ? a : v > b ? b : v; }
 function saat(s) { return function () { s = (s + 0x6D2B79F5) | 0; var t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 function zk(v) { return klemm(Math.floor((v + LD.gr) / ZK), 0, NZK - 1); }
-// Felder: [x0, z0, x1, z1, Bodenart, Pflanze] – Bodenart 1 Stoppel, 2 Acker, 3 Grün
+// Felder: [x0, z0, x1, z1, Bodenart, Pflanze] \u2013 Bodenart 1 Stoppel, 2 Acker, 3 Grün
 [[-232, 368, -44, 436, 2, 'mais'], [-232, 448, -44, 528, 1, 'weizen'], [34, 368, 146, 438, 2, 'sonne'], [160, 368, 262, 438, 3, 'kohl'], [34, 450, 236, 524, 1, 'weizen'], [-302, 640, -140, 724, 1, 'weizen'], [-292, 768, -140, 826, 2, 'mais'], [140, 640, 298, 728, 3, 'kohl'], [140, 772, 292, 828, 2, 'sonne'], [-478, 644, -384, 742, 2, null], [388, 644, 486, 742, 1, 'weizen']].forEach(function (f) { LD.felder.push(f); });
 LD.aufFeld = function (x, z, r) { for (var i = 0; i < LD.felder.length; i++) { var f = LD.felder[i]; if (x > f[0] - r && x < f[2] + r && z > f[1] - r && z < f[3] + r) return f; } return null; };
 // Lichtungen, auf denen nichts wächst: [x, z, r]
@@ -2146,7 +2164,7 @@ S.landPflanzen = function (W, H) {
   LD.wuchsZahl = zahl;
 };
 
-// ───────────────────────── Netze ─────────────────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Netze \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 function netz() { this.p = []; this.n = []; this.u = []; this.c = []; this.m = []; this.k = []; }
 netz.prototype.geom = function (g, col) { g = g.index ? g.toNonIndexed() : g; var p = g.attributes.position, n = g.attributes.normal, u = g.attributes.uv; for (var i = 0; i < p.count; i++) { this.p.push(p.getX(i), p.getY(i), p.getZ(i)); this.n.push(n.getX(i), n.getY(i), n.getZ(i)); this.u.push(u ? u.getX(i) : 0, u ? u.getY(i) : 0); this.c.push(col[0], col[1], col[2]); } return this; };
 netz.prototype.karte = function (e, uv, N, col0, col1, mitte, kante) {   // Viereck von beiden Seiten, Normale frei; mitte/kante für S.laubLicht
@@ -2262,7 +2280,7 @@ S.landWuchs = function (W, H) {
   };
 };
 })();
-;/* Neon-City – Kleinkram im Umland: Muscheln, Seesterne, Treibholz, Tang, Sandburgen · Knochen, Reifen, Steinmännchen, Steppenläufer · Pilze, Stümpfe,
+;/* Neon-City \u2013 Kleinkram im Umland: Muscheln, Seesterne, Treibholz, Tang, Sandburgen · Knochen, Reifen, Steinmännchen, Steppenläufer · Pilze, Stümpfe,
    umgefallene Stämme · Maulwurfshügel · Schneemänner. Nur Zierde ohne Hindernis; Sandburgen und Schneemänner zerfallen, wenn man durchläuft oder -fährt.
    LD.kramArten(T, pool, std, netz, handy)  baut die Netze (aufgerufen aus stadt-land-wuchs.js)
    LD.kramWahl(boden, x, z, hoehe, zufall)  sagt, was an dieser Stelle liegt        S.baueKram(E)  Umrennen und Steppenläufer */
@@ -2276,7 +2294,7 @@ LD.kramArten = function (T, pool, std, netz, handy, W) {
   function k(r, a, b, halb) { return new T.SphereGeometry(r, Math.max(5, Math.round((a || 8) * seg)), Math.max(3, Math.round((b || 5) * seg)), 0, PI * 2, 0, halb ? PI / 2 : PI); }
   function z(o, u, h, n) { return new T.CylinderGeometry(o, u, h, Math.max(5, Math.round((n || 8) * seg))); }
   LD.kramNetz = {}; function neu(name, bau, max, ton, o, rauh) { N = new netz(); bau(); var gg = N.fertig(), mm = std({ roughness: rauh || 0.92 }); LD.kramNetz[name] = { g: gg, m: mm, f: MASS[name] || 1.15 }; pool(name, [{ g: gg, m: mm, farbe: 1, schatten: !handy || (o && o.gross) }], Math.round(max * (handy ? 0.6 : 1)), ton || [[1, 1, 1]], { hoch: (o && o.hoch) || 0.3, f: MASS[name] || 1.15 }); }
-  // ── Strand ──
+  // \u2500\u2500 Strand \u2500\u2500
   neu('muschel', function () { N.geom(k(0.11, 9, 4, true).scale(1, 0.5, 0.82), [0.82, 0.66, 0.54]); for (i = -2; i <= 2; i++) N.geom(new T.BoxGeometry(0.012, 0.02, 0.15).rotateX(-0.25).rotateY(i * 0.3).translate(i * 0.035, 0.05 - Math.abs(i) * 0.008, 0.01), [0.6, 0.4, 0.32]); N.geom(k(0.06, 7, 3, true).scale(1, 0.6, 0.8).translate(0.24, 0, 0.12), [0.86, 0.8, 0.74]); }, 200, [[1, 1, 1], [1.1, 0.82, 0.8], [0.82, 0.86, 0.95], [1.12, 1.06, 0.9]], null, 0.5);
   neu('seestern', function () { for (i = 0; i < 5; i++) N.geom(new T.ConeGeometry(0.055, 0.2, 5).rotateZ(-PI / 2).translate(0.11, 0, 0).scale(1, 0.5, 1).rotateY(i * PI * 0.4).translate(0, 0.02, 0), [0.76, 0.2, 0.06]); N.geom(k(0.055, 7, 4).scale(1, 0.7, 1).translate(0, 0.025, 0), [0.84, 0.32, 0.12]); }, 90, [[1, 1, 1], [1, 1.5, 1], [0.9, 0.7, 1.6]]);
   neu('treibholz', function () { N.geom(z(0.045, 0.085, 1.7, 7).rotateZ(PI / 2).translate(0, 0.06, 0), [0.5, 0.44, 0.36]); N.geom(z(0.022, 0.045, 0.7, 6).rotateZ(PI / 2).rotateY(0.7).translate(0.3, 0.1, -0.24), [0.44, 0.38, 0.31]); N.geom(z(0.015, 0.03, 0.4, 5).rotateZ(PI / 2).rotateY(-0.9).translate(-0.3, 0.1, 0.17), [0.44, 0.38, 0.31]); }, 40, [[1, 1, 1], [0.8, 0.76, 0.72], [1.15, 1.12, 1.06]]);
@@ -2284,19 +2302,19 @@ LD.kramArten = function (T, pool, std, netz, handy, W) {
   neu('sandburg', function () { var sa = [0.62, 0.44, 0.23], sd = [0.5, 0.35, 0.18]; N.geom(z(0.56, 0.72, 0.2, 14).translate(0, 0.1, 0), sa); for (i = 0; i < 4; i++) { var x = i & 1 ? 0.38 : -0.38, w = i & 2 ? 0.38 : -0.38; N.geom(z(0.12, 0.14, 0.36, 9).translate(x, 0.34, w), sa); N.geom(new T.ConeGeometry(0.14, 0.16, 9).translate(x, 0.6, w), sd); if (i < 2) N.geom(new T.BoxGeometry(0.7, 0.18, 0.09).translate(0, 0.28, i ? 0.38 : -0.38), sa); else N.geom(new T.BoxGeometry(0.09, 0.18, 0.7).translate(i & 1 ? 0.38 : -0.38, 0.28, 0), sa); }
     N.geom(z(0.17, 0.2, 0.62, 10).translate(0, 0.5, 0), sa); N.geom(new T.ConeGeometry(0.2, 0.22, 10).translate(0, 0.92, 0), sd); N.geom(z(0.008, 0.008, 0.34, 5).translate(0, 1.18, 0), [0.4, 0.3, 0.2]); N.geom(new T.BoxGeometry(0.2, 0.11, 0.012).translate(0.1, 1.28, 0), [0.75, 0.05, 0.05]); N.geom(new T.BoxGeometry(0.13, 0.17, 0.02).translate(0, 0.27, 0.43), [0.16, 0.1, 0.05]);
     N.geom(z(0.13, 0.1, 0.22, 11).translate(0.86, 0.11, 0.4), [0.08, 0.3, 0.7]); N.geom(z(0.115, 0.115, 0.01, 11).translate(0.86, 0.222, 0.4), sd); N.geom(new T.BoxGeometry(0.34, 0.02, 0.03).rotateY(0.6).translate(0.75, 0.03, 0.78), [0.8, 0.5, 0.05]); }, 10, null, { hoch: 1.4, gross: 1 });
-  // ── Wüste ──
+  // \u2500\u2500 Wüste \u2500\u2500
   var kn = [0.8, 0.74, 0.6], kd = [0.06, 0.05, 0.04];
   neu('schaedel', function () { N.geom(k(0.17, 9, 6).scale(1.15, 0.8, 0.95).translate(-0.05, 0.13, 0), kn); N.geom(z(0.075, 0.12, 0.34, 8).rotateZ(-PI / 2 - 0.12).translate(0.24, 0.1, 0), kn); [-1, 1].forEach(function (s) { N.geom(new T.TorusGeometry(0.22, 0.03, 5, 8, 1.7).rotateX(s * 1.25).translate(-0.12, 0.17, s * 0.2), [0.42, 0.34, 0.24]); N.geom(k(0.042, 6, 4).translate(0.08, 0.19, s * 0.12), kd); N.geom(k(0.018, 5, 3).translate(0.4, 0.11, s * 0.035), kd); }); }, 26, [[1, 1, 1], [0.9, 0.86, 0.8]]);
   neu('rippen', function () { N.geom(z(0.035, 0.05, 1.7, 7).rotateZ(PI / 2).translate(0, 0.44, 0), kn); for (i = 0; i < 6; i++) N.geom(new T.TorusGeometry(0.42 - Math.abs(i - 2) * 0.035, 0.026, 5, handy ? 7 : 10, PI).rotateY(PI / 2).rotateZ(-0.16).translate(-0.62 + i * 0.25, 0, 0), kn); N.geom(k(0.1, 7, 4).scale(1.4, 0.7, 0.8).translate(0.98, 0.1, 0.1), kn); }, 16, [[1, 1, 1], [0.88, 0.84, 0.78]], { hoch: 0.5, gross: 1 });
   neu('altreifen', function () { N.geom(new T.TorusGeometry(0.27, 0.1, handy ? 6 : 8, handy ? 12 : 18).rotateX(PI / 2).rotateZ(0.14).translate(0, 0.05, 0), [0.022, 0.022, 0.024]); N.geom(z(0.18, 0.18, 0.02, 10).translate(0, 0.02, 0), [0.42, 0.28, 0.17]); }, 20, null, null, 0.85);
   neu('steinmann', function () { [[0.34, 0.13, 0.12], [0.25, 0.11, 0.33], [0.19, 0.09, 0.51], [0.13, 0.07, 0.66], [0.07, 0.05, 0.77]].forEach(function (q, j) { N.geom(new T.DodecahedronGeometry(1, 0).scale(q[0], q[1], q[0] * 0.85).rotateY(j * 1.3).translate((j % 2 ? 0.03 : -0.02), q[2], 0), j % 2 ? [0.44, 0.31, 0.22] : [0.36, 0.25, 0.18]); }); }, 24, [[1, 1, 1], [0.9, 0.95, 1.05], [1.12, 1, 0.88]], { hoch: 0.8, gross: 1 });
-  // ── Wald und Wiese ──
+  // \u2500\u2500 Wald und Wiese \u2500\u2500
   neu('pilz', function () { [[0, 0, 1], [0.17, 0.08, 0.7], [-0.09, 0.16, 0.55]].forEach(function (q) { N.geom(z(0.022 * q[2], 0.036 * q[2], 0.17 * q[2], 6).translate(q[0], 0.085 * q[2], q[1]), [0.78, 0.74, 0.62]); N.geom(k(0.1 * q[2], 8, 4, true).scale(1, 0.75, 1).translate(q[0], 0.15 * q[2], q[1]), [0.62, 0.03, 0.02]); for (var j = 0; j < 5; j++) { var a = j * 1.26 + q[2], d = j ? 0.062 * q[2] : 0; N.geom(new T.OctahedronGeometry(0.014 * q[2]).translate(q[0] + Math.cos(a) * d, (j ? 0.207 : 0.226) * q[2], q[1] + Math.sin(a) * d), [0.9, 0.88, 0.82]); } }); }, 80, [[1, 1, 1], [0.8, 4, 3], [1.1, 1.4, 1]], null, 0.6);
   neu('stubben', function () { N.geom(z(0.27, 0.36, 0.34, 11).translate(0, 0.17, 0), [0.15, 0.105, 0.07]); N.geom(z(0.255, 0.255, 0.02, 11).translate(0, 0.345, 0), [0.58, 0.43, 0.25]); N.geom(z(0.16, 0.16, 0.012, 11).translate(0.01, 0.357, 0), [0.46, 0.32, 0.17]); N.geom(z(0.07, 0.07, 0.01, 8).translate(0.02, 0.366, 0), [0.6, 0.44, 0.26]); for (i = 0; i < 4; i++) N.geom(new T.ConeGeometry(0.09, 0.4, 5).rotateZ(-PI / 2 - 0.25).translate(0.42, 0.05, 0).rotateY(i * 1.6 + 0.3), [0.14, 0.1, 0.065]); N.geom(k(0.16, 7, 4, true).scale(1, 0.35, 0.8).translate(-0.24, 0.18, 0.18), [0.13, 0.22, 0.05]); }, 30, [[1, 1, 1], [1.2, 1.12, 1.02]], { hoch: 0.4, gross: 1 });
   neu('altstamm', function () { N.geom(z(0.15, 0.21, 3, 9).rotateZ(PI / 2).translate(0, 0.17, 0), [0.17, 0.12, 0.08]); N.geom(z(0.19, 0.19, 0.02, 9).rotateZ(PI / 2).translate(1.505, 0.17, 0), [0.56, 0.41, 0.24]); N.geom(z(0.135, 0.135, 0.02, 9).rotateZ(PI / 2).translate(-1.505, 0.17, 0), [0.5, 0.37, 0.22]); N.geom(z(0.03, 0.055, 0.6, 6).rotateX(0.9).translate(0.4, 0.3, 0.26), [0.16, 0.11, 0.075]); N.geom(z(0.025, 0.045, 0.45, 6).rotateX(-1.1).translate(-0.5, 0.26, -0.24), [0.16, 0.11, 0.075]); [[0.7, 0.42], [-0.2, 0.55], [-1, 0.36]].forEach(function (q) { N.geom(k(q[1], 8, 4, true).scale(1, 0.2, 0.32).translate(q[0], 0.31, 0), [0.14, 0.24, 0.05]); }); }, 24, [[1, 1, 1], [1.2, 1.14, 1.05]], { hoch: 0.4, gross: 1 });
   neu('maulwurf', function () { [[0, 0, 0.3], [0.62, 0.3, 0.22], [-0.45, 0.5, 0.25]].forEach(function (q) { N.geom(k(q[2], 9, 5, true).scale(1, 0.55, 1).translate(q[0], -0.01, q[1]), [0.15, 0.1, 0.06]); N.geom(k(q[2] * 0.4, 6, 3).scale(1, 0.6, 1).translate(q[0] + q[2] * 0.7, 0.02, q[1] + q[2] * 0.6), [0.12, 0.08, 0.05]); }); }, 50, [[1, 1, 1], [1.25, 1.15, 1.05]]);
   neu('strohballen', function () { var st = [0.62, 0.45, 0.16], sd = [0.5, 0.35, 0.12]; N.geom(z(0.62, 0.62, 1.15, handy ? 14 : 20).rotateZ(PI / 2).translate(0, 0.6, 0), st); [-1, 1].forEach(function (s) { [0.5, 0.36, 0.2].forEach(function (rr, j) { N.geom(z(rr, rr, 0.012, 14).rotateZ(PI / 2).translate(s * (0.578 + j * 0.006), 0.6, 0), j % 2 ? st : sd); }); }); [-0.36, -0.12, 0.12, 0.36].forEach(function (x) { N.geom(new T.TorusGeometry(0.625, 0.009, 4, handy ? 14 : 20).rotateY(PI / 2).translate(x, 0.6, 0), [0.75, 0.72, 0.62]); }); for (i = 0; i < 7; i++) N.geom(new T.BoxGeometry(0.34, 0.012, 0.03).rotateY(i * 1.9).translate(Math.cos(i * 2.3) * 0.75, 0.012, Math.sin(i * 2.3) * 0.72), st); }, 26, [[1, 1, 1], [0.88, 0.84, 0.76], [1.1, 1.06, 0.94]], { hoch: 1.3, gross: 1 });
-  // ── Pflaster: Docks, Häfen, Altstadt ──
+  // \u2500\u2500 Pflaster: Docks, Häfen, Altstadt \u2500\u2500
   neu('gully', function () { N.geom(z(0.36, 0.38, 0.02, 16).translate(0, 0.012, 0), [0.1, 0.1, 0.105]); N.geom(z(0.29, 0.29, 0.012, 14).translate(0, 0.024, 0), [0.17, 0.17, 0.175]); for (i = -2; i <= 2; i++) N.geom(new T.BoxGeometry(0.46 - Math.abs(i) * 0.07, 0.008, 0.035).translate(0, 0.031, i * 0.09), [0.06, 0.06, 0.065]); }, 26, null, null, 0.55);
   neu('zeitung', function () { N.geom(new T.BoxGeometry(0.3, 0.012, 0.42).rotateY(0.2).translate(0, 0.012, 0), [0.66, 0.65, 0.6]); N.geom(new T.BoxGeometry(0.3, 0.01, 0.42).rotateZ(0.16).rotateY(0.34).translate(0.25, 0.045, 0.04), [0.72, 0.71, 0.66]); N.geom(new T.BoxGeometry(0.2, 0.012, 0.13).rotateY(0.2).translate(-0.02, 0.016, -0.1), [0.16, 0.16, 0.17]); for (i = 0; i < 3; i++) N.geom(new T.BoxGeometry(0.22, 0.012, 0.014).rotateY(0.2).translate(0.01, 0.0165, 0.03 + i * 0.045), [0.3, 0.3, 0.31]); }, 40, [[1, 1, 1], [0.92, 0.9, 0.8]]);
   neu('karton', function () { var a = [0.5, 0.35, 0.2], b = [0.43, 0.29, 0.16], kl = [0.66, 0.55, 0.36]; [[0, 0, 0, 0.62, 0.44, 0.5, 0.1], [0.66, 0, 0.12, 0.5, 0.36, 0.44, -0.25], [0.12, 0.44, 0.02, 0.46, 0.34, 0.4, 0.35]].forEach(function (q, j) { N.geom(new T.BoxGeometry(q[3], q[4], q[5]).rotateY(q[6]).translate(q[0], q[1] + q[4] / 2, q[2]), j % 2 ? b : a); N.geom(new T.BoxGeometry(q[3] + 0.006, q[4] + 0.006, 0.055).rotateY(q[6]).translate(q[0], q[1] + q[4] / 2, q[2]), kl); }); }, 26, [[1, 1, 1], [1.14, 1.08, 1], [0.86, 0.84, 0.82]], { hoch: 0.9, gross: 1 });
@@ -2304,7 +2322,7 @@ LD.kramArten = function (T, pool, std, netz, handy, W) {
   neu('bierkasten', function () { var g = [0.02, 0.2, 0.08], d = [0.012, 0.12, 0.05]; N.geom(new T.BoxGeometry(0.6, 0.3, 0.42).translate(0, 0.15, 0), g); N.geom(new T.BoxGeometry(0.54, 0.02, 0.36).translate(0, 0.3, 0), d); [-1, 1].forEach(function (s) { N.geom(new T.BoxGeometry(0.6, 0.05, 0.03).translate(0, 0.34, s * 0.195), g); N.geom(new T.BoxGeometry(0.03, 0.05, 0.42).translate(s * 0.285, 0.34, 0), g); N.geom(new T.BoxGeometry(0.34, 0.13, 0.01).translate(0, 0.17, s * 0.213), [0.82, 0.78, 0.62]); N.geom(new T.BoxGeometry(0.22, 0.05, 0.012).translate(0, 0.17, s * 0.215), [0.6, 0.03, 0.03]); }); for (i = 0; i < 12; i++) { var bx = -0.2 + (i % 4) * 0.133, bz = -0.12 + (i / 4 | 0) * 0.12; N.geom(z(0.022, 0.04, 0.16, 7).translate(bx, 0.36, bz), [0.16, 0.07, 0.015]); N.geom(z(0.024, 0.024, 0.02, 7).translate(bx, 0.445, bz), [0.75, 0.6, 0.2]); } }, 16, null, { hoch: 0.5, gross: 1 }, 0.5);
   neu('tauwerk', function () { for (i = 0; i < 4; i++) N.geom(new T.TorusGeometry(0.34 - i * 0.02, 0.045, 5, handy ? 11 : 17).rotateX(PI / 2).translate(i % 2 ? 0.02 : -0.01, 0.045 + i * 0.075, i % 2 ? -0.01 : 0.02), i % 2 ? [0.5, 0.42, 0.28] : [0.44, 0.36, 0.23]); N.geom(z(0.04, 0.04, 0.8, 6).rotateZ(PI / 2).rotateY(0.4).translate(0.62, 0.045, -0.3), [0.47, 0.39, 0.25]); }, 20, [[1, 1, 1], [0.6, 0.8, 1.2]], { hoch: 0.4, gross: 1 });
   N = new netz(); N.geom(k(0.22, 11, 8), [0.86, 0.9, 0.97]); N.geom(new T.ConeGeometry(0.04, 0.24, 7).rotateX(PI / 2).translate(0, 0, 0.31), [0.9, 0.28, 0.03]); [-1, 1].forEach(function (s) { N.geom(k(0.025, 5, 4).translate(s * 0.075, 0.07, 0.2), kd); }); N.geom(z(0.26, 0.26, 0.025, 14).translate(0, 0.17, 0), [0.03, 0.03, 0.035]); N.geom(z(0.16, 0.17, 0.25, 12).translate(0, 0.3, 0), [0.03, 0.03, 0.035]); LD.kramNetz.schneekopf = { g: N.fertig(), m: LD.kramNetz.schneemann ? LD.kramNetz.schneemann.m : std({ roughness: 0.8 }), f: 1.15 };
-  // ── Schnee ──
+  // \u2500\u2500 Schnee \u2500\u2500
   var sw = [0.88, 0.92, 0.98];
   function wehe(r, h2) { var p = []; for (var q = 0; q <= 7; q++) { var t = q / 7; p.push(new T.Vector2(Math.max(0.001, r * (1 - t)), h2 * (0.5 - 0.5 * Math.cos(PI * t)))); } return new T.LatheGeometry(p, handy ? 14 : 20); }
   neu('schneewehe', function () { var wf = [0.83, 0.85, 0.89]; N.geom(wehe(1, 0.3).scale(1.9, 1, 0.8).translate(0, 0.004, 0), wf); N.geom(wehe(0.7, 0.2).scale(1.7, 1, 0.8).translate(1.2, 0.006, 0.42), wf); }, 60, null, { hoch: 0.4, gross: 1 }, 0.8);
@@ -2348,8 +2366,8 @@ var SPRUCH = {
 S.baueKram = function (E) {
   var U = E.U, W = U.W, G = U.G, SP = U.SP, FX = U.fx || {}, Tn = U.Tn, T = window.THREE, handy = U.handy, uhr = 0, gibts = 0, ro = null, lx = 0, lz = 0; if (!LD.kleinZelle) return;
   var FL = [], KIPP = ['sandburg', 'schneemann', 'karton', 'huetchen', 'bierkasten', 'strohballen', 'zaun'], FARBE = { zaun: [0.62, 0.5, 0.36], strohballen: [0.8, 0.64, 0.3], schneemann: [0.95, 0.97, 1], sandburg: [0.86, 0.7, 0.46], karton: [0.62, 0.48, 0.32], bierkasten: [0.85, 0.72, 0.4] };
-  // Sammelaufgabe „Sachbeschädigung“: je Sorte ein Ziel mit Belohnung
-  var ZIEL = { zaun: [15, 700, 'Zaungast', 'Alle Gärten heißen jetzt „offen“.'], sandburg: [8, 600, 'Burgenschreck', 'Der Strand ist jetzt offiziell flach.'], schneemann: [8, 600, 'Tauwetter', 'Irgendwo oben zittert eine Möhre.'], karton: [25, 500, 'Verpackungskünstler', 'Das Altpapier dankt.'], huetchen: [20, 500, 'Staatlich geprüfter Falschfahrer', 'Die Bauaufsicht hat gekündigt.'], strohballen: [12, 500, 'Erntehelfer', 'Der Bauer sucht jetzt dich statt einer Frau.'], bierkasten: [12, 700, 'Erzfeind der Brauerei', 'Bei Plörringer hängt jetzt dein Foto. Mit Pfeilen drin.'] },
+  // Sammelaufgabe \u201eSachbeschädigung\u201c: je Sorte ein Ziel mit Belohnung
+  var ZIEL = { zaun: [15, 700, 'Zaungast', 'Alle Gärten heißen jetzt \u201eoffen\u201c.'], sandburg: [8, 600, 'Burgenschreck', 'Der Strand ist jetzt offiziell flach.'], schneemann: [8, 600, 'Tauwetter', 'Irgendwo oben zittert eine Möhre.'], karton: [25, 500, 'Verpackungskünstler', 'Das Altpapier dankt.'], huetchen: [20, 500, 'Staatlich geprüfter Falschfahrer', 'Die Bauaufsicht hat gekündigt.'], strohballen: [12, 500, 'Erntehelfer', 'Der Bauer sucht jetzt dich statt einer Frau.'], bierkasten: [12, 700, 'Erzfeind der Brauerei', 'Bei Plörringer hängt jetzt dein Foto. Mit Pfeilen drin.'] },
     WO = [['zaun', -444, 6, 'Kiefernau: Gartenzäune ohne Ende'], ['zaun', 48, 676, 'Hinterdupfing: Gartenzäune'], ['strohballen', -180, 600, 'Bauernland: hier liegen Strohballen'], ['strohballen', 200, 600, 'Bauernland: hier liegen Strohballen'], ['sandburg', 0, 866, 'Sonnenstrand: hier stehen Sandburgen'], ['sandburg', -296, 182, 'Stadtstrand: hier stehen Sandburgen'], ['schneemann', 60, -770, 'Oben im Schnee stehen Schneemänner'], ['schneemann', -240, -760, 'Oben im Schnee stehen Schneemänner'], ['karton', -222, -283, 'Alte Docks: Kartons und Hütchen'], ['huetchen', -222, -283, 'Alte Docks: Kartons und Hütchen'], ['karton', -812, 416, 'Krabbenbüttel: hier steht alles herum'], ['huetchen', -812, 416, 'Krabbenbüttel: hier steht alles herum'], ['bierkasten', -812, 416, 'Krabbenbüttel: Kästen vor der Wirtschaft'], ['bierkasten', 290, 268, 'Jachthafen: hier stehen Kästen']];
   function zahl(a) { return Math.min(ZIEL[a][0], (E.ST.kram || {})[a] || 0); }
   if (E.sammel) E.sammel.push(function () { var n = 0, v = 0; KIPP.forEach(function (a) { n += zahl(a); v += ZIEL[a][0]; }); return { k: 'kram', n: 'Sachbeschädigung', zahl: n, von: v, hinText: 'Zum nächsten Opfer', ziele: WO.filter(function (w) { return zahl(w[0]) < ZIEL[w[0]][0]; }).map(function (w) { return { x: w[1], z: w[2], n: w[3] }; }) }; });
@@ -2361,7 +2379,7 @@ S.baueKram = function (E) {
   E.kramWeg = weg;
   function weg(art, x, z, vx, vz) {
     var f = FARBE[art] || [0.8, 0.8, 0.8], i; if (art === 'huetchen' || art === 'karton' || art === 'bierkasten' || art === 'strohballen') flug(art, x, z, vx, vz); if (art === 'schneemann') flug('schneekopf', x, z, vx, vz); if (art === 'bierkasten' && Tn.glas) Tn.glas(4); if (FX.wolke && art !== 'huetchen') for (i = 0; i < (art === 'karton' ? 4 : 9); i++) { var a = i * 0.7, v = 1.2 + Math.random() * 1.8; FX.wolke(x, 0.3 + Math.random() * 0.8, z, Math.cos(a) * v, 1 + Math.random() * 1.6, Math.sin(a) * v, 0.8 + Math.random() * 0.4, 0.25, 0.85, 0.8, f); }
-    if (art === 'huetchen') { if (Tn.klick) Tn.klick(1); } else if (Tn.dumpf) Tn.dumpf(3); var k = E.ST.kram || (E.ST.kram = {}); k[art] = (k[art] || 0) + 1; var zi = ZIEL[art]; if (k[art] === zi[0]) { E.ST.geld = (E.ST.geld || 0) + zi[1]; E.merken(); if (Tn.besonders) Tn.besonders(); E.sp.meldung('Abzeichen „' + zi[2] + '“ · +' + zi[1] + ' €. ' + zi[3], 5); return; } E.merken(); var l = SPRUCH[art]; if (/sand|schnee|bier/.test(art) || k[art] % 5 === 1) E.sp.meldung(l[(/sand|schnee|bier/.test(art) ? k[art] - 1 : (k[art] - 1) / 5 | 0) % l.length], 2.8);
+    if (art === 'huetchen') { if (Tn.klick) Tn.klick(1); } else if (Tn.dumpf) Tn.dumpf(3); var k = E.ST.kram || (E.ST.kram = {}); k[art] = (k[art] || 0) + 1; var zi = ZIEL[art]; if (k[art] === zi[0]) { E.ST.geld = (E.ST.geld || 0) + zi[1]; E.merken(); if (Tn.besonders) Tn.besonders(); E.sp.meldung('Abzeichen \u201e' + zi[2] + '\u201c · +' + zi[1] + ' \u20ac. ' + zi[3], 5); return; } E.merken(); var l = SPRUCH[art]; if (/sand|schnee|bier/.test(art) || k[art] % 5 === 1) E.sp.meldung(l[(/sand|schnee|bier/.test(art) ? k[art] - 1 : (k[art] - 1) / 5 | 0) % l.length], 2.8);
   }
   function tick(dt) {
     fliegen(dt);
@@ -2380,7 +2398,7 @@ S.baueKram = function (E) {
   E.extra.push(tick);
 };
 })();
-;/* Neon-City – Rodeln: Oben im Schnee stehen Schlitten. Draufsetzen, der Hang erledigt den Rest. Lenken, bremsen, springen, Schneemänner mitnehmen.
+;/* Neon-City \u2013 Rodeln: Oben im Schnee stehen Schlitten. Draufsetzen, der Hang erledigt den Rest. Lenken, bremsen, springen, Schneemänner mitnehmen.
    S.baueRodeln(E) wird nach S.baueKram und S.baueFreizeit aufgerufen (Knopf und Taste G kommen von dort). Alles freiwillig, nie während eines Auftrags.
    Spielstand: E.ST.kram.rodel (Meter gesamt), E.ST.kram.rodelBest (weiteste Fahrt). */
 (function () {
@@ -2401,7 +2419,7 @@ S.baueRodeln = function (E) {
   function stell(o, y) { var g = hang(o.x, o.z), c = Math.cos(o.h), s = -Math.sin(o.h); o.m.position.set(o.x, y, o.z); o.m.rotation.set(-Math.atan(-g[0] * s + g[1] * c) * 0.9, o.h, Math.atan(g[0] * c + g[1] * s) * 0.9); }
   START.forEach(function (p) { var x = p[0], z = p[1]; for (var i = 0; i < 30 && W.schieb(x, z, 1); i++) { x = p[0] + Math.cos(i * 2.4) * i * 0.3; z = p[1] + Math.sin(i * 2.4) * i * 0.3; } var o = neu(x, z, talwaerts(x, z)); o.x0 = x; o.z0 = z; o.m.visible = false; fest.push(o); });
 
-  // ── Knopf: der nächste Schlitten in der Nähe (feste, abgestellte und die vergessenen im Schnee) ──
+  // \u2500\u2500 Knopf: der nächste Schlitten in der Nähe (feste, abgestellte und die vergessenen im Schnee) \u2500\u2500
   var spot = { x: 1e6, z: 1e6, n: 'Schlitten', t: 'Bergab geht es von allein. Lenken musst du.', k: 'Losrodeln', tu: los }; E.freizeit.spots.push(spot);
   function suche(r) {
     var b = null, bd = r, K = 24, i, j, n; fest.concat(lose).forEach(function (o) { var d = Math.hypot(o.x - SP.x, o.z - SP.z); if (d < bd) { bd = d; b = { x: o.x, z: o.z, o: o }; } });
@@ -2410,8 +2428,8 @@ S.baueRodeln = function (E) {
   }
 
   if (!document.getElementById('st-css-rodeln')) { var css = document.createElement('style'); css.id = 'st-css-rodeln'; css.textContent = '.sf-rodel .st-waffe,.sf-rodel .st-geist ~ .st-geist{display:none!important}.sf-rodel .sl-angel.sf .sl-text{font-size:17px;font-variant-numeric:tabular-nums}'; document.head.appendChild(css); }
-  // ── Kasten während der Fahrt (gleiches Aussehen wie beim Angeln und auf dem Rummel) ──
-  var box = document.createElement('div'); box.className = 'sl-angel sf'; box.innerHTML = '<div class="sl-text"></div><button type="button" class="st-knopf st-glas sl-zu">✕ Absteigen</button>'; root.appendChild(box); var kT = box.children[0], kZ = box.children[1], txt = '';
+  // \u2500\u2500 Kasten während der Fahrt (gleiches Aussehen wie beim Angeln und auf dem Rummel) \u2500\u2500
+  var box = document.createElement('div'); box.className = 'sl-angel sf'; box.innerHTML = '<div class="sl-text"></div><button type="button" class="st-knopf st-glas sl-zu">\u2715 Absteigen</button>'; root.appendChild(box); var kT = box.children[0], kZ = box.children[1], txt = '';
   kZ.addEventListener('pointerdown', function (e) { e.stopPropagation(); e.preventDefault(); ende('ab'); });
   window.addEventListener('keydown', function (e) { if (!R || !root.isConnected || G.pause || G.start) return; var k = e.key.toLowerCase(); if (k === 'e' || k === 'g' || k === 'escape') { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat && performance.now() - R.seit > 400) ende('ab'); } }, S.bisEnde(true));
 
@@ -2422,7 +2440,7 @@ S.baueRodeln = function (E) {
     R = { o: o, x: o.x, z: o.z, h: o.h, vx: Math.cos(o.h) * 3, vz: -Math.sin(o.h) * 3, Y: hg, hg: hg, vy: 0, luft: 0, weit: 0, d: 0, vm: 0, still: 0, mann: stand().schneemann || 0, art: 'schnee', au: 0, seit: performance.now() };
     U.angelt = true; SP.zustand = 'sitzt'; SP.anlegen = 0; spot.x = 1e6; box.classList.add('sl-an'); root.classList.add('sf-rodel'); if (Tn.dumpf) Tn.dumpf(4);
     E.sp.meldung(U.pad && U.pad.an ? 'Lenken mit dem linken Stick, bremsen mit A, absteigen mit Y.' : handy ? 'Mit dem Stick lenken. Gegenlenken bremst.' : 'Lenken mit W A S D, bremsen mit der Leertaste.', 3.5);
-    if (!stand().rodel) setTimeout(function () { if (R) E.sag('kalle', 'Sitzt du auf einem Schlitten? Hat das Ding Bremsen? … Nein? Na dann: gute Fahrt.'); }, 2600);
+    if (!stand().rodel) setTimeout(function () { if (R) E.sag('kalle', 'Sitzt du auf einem Schlitten? Hat das Ding Bremsen? \u2026 Nein? Na dann: gute Fahrt.'); }, 2600);
   }
   function ende(art) {
     if (!R) return; var r = R, o = r.o; R = null; U.angelt = false; G.lupe = 1; box.classList.remove('sl-an'); root.classList.remove('sf-rodel'); if (Tn.gleiten) Tn.gleiten(0); SP.rodelt = 0; o.x = r.x; o.z = r.z; o.h = r.h; stell(o, 0); G.zielX = Math.cos(r.h); G.zielZ = -Math.sin(r.h); uhr = 0.5;
@@ -2430,8 +2448,8 @@ S.baueRodeln = function (E) {
     if (art === 'krach') U.spielerTreffer(Math.min(30, 3 + r.kr * 0.9), r.vx * 0.55, r.vz * 0.55, true);
     var d = Math.round(r.d), s = stand(); if (d < 40) { if (art === 'krach') E.sp.meldung(KRACH[nr++ % KRACH.length], 3); return; }
     var alt = s.rodel || 0, best = s.rodelBest || 0, eur = Math.min(150, Math.round(d / 4)), mann = (s.schneemann || 0) - r.mann; s.rodel = Math.round(alt + d); s.rodelBest = Math.max(best, d); E.freizeit.geld(eur + (alt < ZIEL && s.rodel >= ZIEL ? 1000 : 0));
-    if (alt < ZIEL && s.rodel >= ZIEL) { if (Tn.besonders) Tn.besonders(); E.sp.meldung('Abzeichen „Kufenkönig“ · +1.000 €. Der Berg kennt jetzt deinen Namen.', 5); return; }
-    E.sp.meldung((art === 'krach' ? KRACH[nr++ % KRACH.length] + ' ' : '') + d + ' m gerodelt · Spitze ' + Math.round(r.vm * 3.6) + ' km/h' + (mann > 0 ? ' · ' + (mann === 1 ? '1 Schneemann' : mann + ' Schneemänner') : '') + ' · +' + eur + ' €' + (best && d > best ? ' · Neuer Rekord!' : ''), 4.5);
+    if (alt < ZIEL && s.rodel >= ZIEL) { if (Tn.besonders) Tn.besonders(); E.sp.meldung('Abzeichen \u201eKufenkönig\u201c · +1.000 \u20ac. Der Berg kennt jetzt deinen Namen.', 5); return; }
+    E.sp.meldung((art === 'krach' ? KRACH[nr++ % KRACH.length] + ' ' : '') + d + ' m gerodelt · Spitze ' + Math.round(r.vm * 3.6) + ' km/h' + (mann > 0 ? ' · ' + (mann === 1 ? '1 Schneemann' : mann + ' Schneemänner') : '') + ' · +' + eur + ' \u20ac' + (best && d > best ? ' · Neuer Rekord!' : ''), 4.5);
   }
 
   function schritt(r, h) {
@@ -2472,7 +2490,7 @@ S.baueRodeln = function (E) {
   E.rodeln = { stand: function () { return R ? { v: R.v, d: R.d, x: R.x, z: R.z, h: R.h } : null; } };
 };
 })();
-;/* Neon-City – die Viertel auf den Halbinseln rund um die Stadt und die Orte an der Küste:
+;/* Neon-City \u2013 die Viertel auf den Halbinseln rund um die Stadt und die Orte an der Küste:
    Altstadt, Rummel am Kai, Jachthafen, Südpark, Kleingärten, Stadtstrand, Westkai, Alte Docks, Speicherviertel,
    Fischerdorf Krabbenbüttel, Kap Geldsack, Wohnpark Endstation, Kiefernau, Ostufer, Möweninsel.
    S.baueKueste(W, H, K)   K = Bausteine aus stadt-land-orte.js. Häuser stellen sich von selbst an die Straßen (reihe).
@@ -2486,14 +2504,14 @@ S.baueKueste = function (W, H, K) {
   var BELEGT = [], i, j; LD.dreher = [];
   function kante(k) { return LD.kanten.filter(function (e) { return e.k === k; })[0]; }
   function fuer(n, f) { for (var k = 0; k < n; k++) f(k); }
-  // ───────── Platz suchen: Haus-Rechteck neben der Straße, nichts überlappt, kein Wasser, eben ─────────
+  // \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Platz suchen: Haus-Rechteck neben der Straße, nichts überlappt, kein Wasser, eben \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   function frei(q, rand, strasse) {
     var x, z, o, n; for (n = 0; n < BELEGT.length; n++) { o = BELEGT[n]; if (q[0] < o[2] + rand && q[2] > o[0] - rand && q[1] < o[3] + rand && q[3] > o[1] - rand) return false; }
     if (q[2] > -251.5 && q[0] < 251.5 && q[3] > -251.5 && q[1] < 251.5) return false; var a = 1e9, b = -1e9;
     for (var u = 0; u <= 4; u++) for (var v = 0; v <= 4; v++) { if (u % 4 && v % 4) continue; x = q[0] + (q[2] - q[0]) * u / 4; z = q[1] + (q[3] - q[1]) * v / 4; if (LD.abstand(x, z) < 4) return false; if (Math.abs(x) < 440 && Math.abs(z) < 440 && LD.insel(x, z) > -20 && LD.insel(x, z) < 8) return false; var s = LD.naechsteStrasse(x, z); if (s && s.d < s.e.halb + strasse) return false; o = S.hoehe(x, z); a = Math.min(a, o); b = Math.max(b, o); }
     return b - a < 0.5;
   }
-  // o = { t: Tiefe, b: [Breiten], ab: Abstand zur Fahrbahn, luecke, von, bis, seite: 1 | -1 | 0, bau(q, front, nr, abstandStrasse), masse(nr) → [b, t], wo(x, z) }
+  // o = { t: Tiefe, b: [Breiten], ab: Abstand zur Fahrbahn, luecke, von, bis, seite: 1 | -1 | 0, bau(q, front, nr, abstandStrasse), masse(nr) \u2192 [b, t], wo(x, z) }
   function reihe(k, o) {
     var e = kante(k), nr = o.nr || 0, seiten = o.seite ? [o.seite] : [1, -1]; if (!e) return nr;
     seiten.forEach(function (se) {
@@ -2528,7 +2546,7 @@ S.baueKueste = function (W, H, K) {
   function passt(x, z, rr) { var q = [x - rr, z - rr, x + rr, z + rr]; return frei(q, 0.1, 1); }
   // Straßenanschluss über die Promenade
   Object.keys(LD.knoten).forEach(function (k) { var n = LD.knoten[k]; if (!n.viertel) return; var A = B('asphaltL'), m = 5.2; if (Math.abs(n.x) > 238) { var s = Math.sign(n.x); A.boden(Math.min(s * 240.5, s * 252), n.z - m, Math.max(s * 240.5, s * 252), n.z + m, S.M.geh + 0.015, 14); } else { var s2 = Math.sign(n.z); A.boden(n.x - m, Math.min(s2 * 240.5, s2 * 252), n.x + m, Math.max(s2 * 240.5, s2 * 252), S.M.geh + 0.015, 14); } });
-  // ───────── Bootsformen ─────────
+  // \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Bootsformen \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   function rumpf(l, b, h, spitz) { var g = new T.BoxGeometry(l, h, b, 8, 2, 2), p = g.attributes.position; for (var k = 0; k < p.count; k++) { var x = Math.min(1, Math.max(0, p.getX(k) / l + 0.5)), y = Math.min(1, Math.max(0, p.getY(k) / h + 0.5)), w = 1 - Math.pow(Math.max(0, (x - 0.45) / 0.55), 2.2) * (spitz || 0.97); w *= 0.62 + 0.38 * Math.pow(y, 0.7); p.setXYZ(k, p.getX(k) + (x > 0.7 ? (y - 0.4) * l * 0.08 * (x - 0.7) / 0.3 : 0), p.getY(k) + Math.pow(Math.max(0, x - 0.6) / 0.4, 2) * h * 0.22 * y, p.getZ(k) * w); } g.computeVertexNormals(); return g; }
   function boot(x, z, ry, c) { if (kann('boot')) { modellFrei('boot', x, -1.22, z, ry + PI / 2); bunt2('boot', 'farbe', x, -1.22, z, ry + PI / 2, c); return; } setze('technik', rumpf(4.4, 1.7, 0.8), x, -1.05, z, ry, c); box('holzL', x, -0.72, z, 2.6, 0.06, 1.0, HOLZ, ry); var p = lok(x, z, ry, -0.4, 0); box('holzL', p[0], -0.6, p[1], 0.35, 0.08, 1.4, HELL, ry); p = lok(x, z, ry, -2.2, 0); box('technik', p[0], -0.9, p[1], 0.25, 0.8, 0.3, DUNKEL, ry); }
   function modellFrei(n, x, y, z, ry) { var m = S.landStoff(n, handy), g = new T.Mesh(S.landForm(n, handy ? 2 : 1), m); g.position.set(x, y, z); g.rotation.y = ry; g.castShadow = g.receiveShadow = true; g.updateMatrix(); g.matrixAutoUpdate = false; W.szene.add(g); return g; }
@@ -2552,7 +2570,7 @@ S.baueKueste = function (W, H, K) {
     var g = new T.ConeGeometry(7, 80, 20, 1, true); g.translate(0, -40, 0); g.rotateZ(PI / 2 - 0.06); var m = new T.MeshBasicMaterial({ color: 0xfff0c0, transparent: true, opacity: 0.12, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, fog: false }), o = new T.Mesh(g, m); o.position.set(x, 18, z); o.visible = false; o.userData.lebt = true; W.szene.add(o); LD.dreher.push({ o: o, v: 0.55, nacht: true, x: x, z: z, weit: 700 });
   }
 
-  // ═════════════ Altstadt ═════════════
+  // \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 Altstadt \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
   (function () {
     reserviert(294, -146, 332, -112); reserviert(366, -190, 392, -160); var TI = ['#e0b98a', '#d99a7c', '#e8d9b4', '#b9c9c4', '#cf8a78', '#d9c08a', '#c9b7cc', '#e6cfc0', '#a9bfa8'], LA = 0;
     function haus(q, f, n) { var fr = {}, laden = n % 3 !== 2; fr[FR[f]] = true; hausDorf(q[0], q[1], q[2], q[3], { stil: n % 5 === 3 ? 'ziegel' : 'altbau', laden: laden, front: fr, lo: (n % 4) / 4, y1: (laden ? 4.25 : 0.4) + (2 + (n * 7 % 3)) * 3.3, tint: TI[n * 4 % TI.length], achse: f === 'w' || f === 'o' ? 'z' : 'x' }); if (laden && LA < 9) { var p = vorn(q, f, 0.12), L = ['Café Blümchen', 'Trödel Traudl', 'Zum schiefen Eck', 'Hutsalon Hut', 'Pfeifen-Paul', 'Eisdiele Dolomiti', 'Buchhandlung Staub', 'Perücken Petra', 'Senf & Söhne'][LA++]; schild(p[0], 3.25, p[1], 5, 0.7, function (x, w, h) { x.fillStyle = ['#2b3d2a', '#5c1f1a', '#20324a', '#3b2a1c'][LA % 4]; x.fillRect(0, 0, w, h); text(x, L, w / 2, h / 2, 46, '#f3e2bd', w - 24); }, RY[f]); } }
@@ -2568,7 +2586,7 @@ S.baueKueste = function (W, H, K) {
     rundum(318, -170, 60, 26, function (x, z, w, k) { var p = ufernah(306, -176, w, 9); if (!p || !LD.draussen(p[0], p[1]) || LD.insel(p[0], p[1]) < 5 || !passt(p[0], p[1], 0.8)) return; if (k % 3 === 0) bank(p[0], p[1], PI / 2 - w); else if (k % 3 === 1) H.baum(p[0], p[1], 0.85, 'platane'); else laterne(p[0], p[1], Math.abs(Math.cos(w)) > 0.7 ? -Math.sign(Math.cos(w)) : 0, Math.abs(Math.cos(w)) > 0.7 ? 0 : -Math.sign(Math.sin(w))); });
   })();
   function uhr(x, w, h) { x.fillStyle = '#e8e2d0'; x.fillRect(0, 0, w, h); x.fillStyle = '#17181c'; x.beginPath(); x.arc(w / 2, h / 2, w * 0.46, 0, 7); x.fill(); x.strokeStyle = '#e2b650'; x.lineWidth = 7; for (var k = 0; k < 12; k++) { var a = k / 12 * 6.283; x.beginPath(); x.moveTo(w / 2 + Math.cos(a) * w * 0.35, h / 2 + Math.sin(a) * w * 0.35); x.lineTo(w / 2 + Math.cos(a) * w * 0.43, h / 2 + Math.sin(a) * w * 0.43); x.stroke(); } x.lineWidth = 10; x.beginPath(); x.moveTo(w / 2, h / 2); x.lineTo(w * 0.68, h * 0.36); x.moveTo(w / 2, h / 2); x.lineTo(w * 0.5, h * 0.17); x.stroke(); }
-  /* Was auf der Theke liegt, passt zum Schild: Fische auf Eis, Currywurst im Schälchen, Zuckerwatte, Käse, Honig … */
+  /* Was auf der Theke liegt, passt zum Schild: Fische auf Eis, Currywurst im Schälchen, Zuckerwatte, Käse, Honig \u2026 */
   function ware(name, x, z, ry, breit) {
     var sg = handy ? 6 : 9, ab = -breit / 2 + 0.45, we = breit - 0.9;
     function dort(lx, lz) { return lok(x, z, ry, lx, lz); }
@@ -2609,7 +2627,7 @@ S.baueKueste = function (W, H, K) {
     p = lok(x, z, ry, 0, 1.02); schild(p[0], 0.2, p[1], breit - 0.5, 0.6, function (q, w, h) { q.fillStyle = 'rgb(' + (c[0] * 200 | 0) + ',' + (c[1] * 200 | 0) + ',' + (c[2] * 200 | 0) + ')'; q.fillRect(0, 0, w, h); text(q, name, w / 2, h / 2, 44, '#fff4d8', w - 20); }, ry, true, 'bude' + name + breit); fest(x, z, breit, 2, 2.6, ry);
   }
 
-  // ═════════════ Rummel am Kai: Riesenrad, Karussell, Buden ═════════════
+  // \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 Rummel am Kai: Riesenrad, Karussell, Buden \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
   (function () {
     var gl = new T.MeshStandardMaterial({ vertexColors: false, color: 0xffe2a8, emissive: 0xffb040, emissiveIntensity: 0, roughness: 0.4 }), me = new T.MeshStandardMaterial({ color: 0xd9dde2, roughness: 0.45, metalness: 0.4 }), RX = 332, RZ = 112, RR = 13.5, RY0 = 16; reserviert(316, 96, 344, 130);
     var ge = []; function dazu(g, x, y, z, rx, ry, rz) { g = g.index ? g.toNonIndexed() : g; g.applyMatrix4(new T.Matrix4().compose(new T.Vector3(x, y, z), new T.Quaternion().setFromEuler(new T.Euler(rx || 0, ry || 0, rz || 0)), new T.Vector3(1, 1, 1))); ge.push(g); } function fertig() { var n = 0; ge.forEach(function (g) { n += g.attributes.position.count; }); var p = new Float32Array(n * 3), q = new Float32Array(n * 3), o = 0; ge.forEach(function (g) { p.set(g.attributes.position.array, o); q.set(g.attributes.normal.array, o); o += g.attributes.position.array.length; }); var g2 = new T.BufferGeometry(); g2.setAttribute('position', new T.BufferAttribute(p, 3)); g2.setAttribute('normal', new T.BufferAttribute(q, 3)); ge = []; return g2; }
@@ -2632,11 +2650,11 @@ S.baueKueste = function (W, H, K) {
     schild(260.5, 2.9, az + 9.85, 7.6, 1.05, function (x, w, h) { var g = x.createLinearGradient(0, 0, w, 0); g.addColorStop(0, '#5b1460'); g.addColorStop(1, '#a11a3a'); x.fillStyle = g; x.fillRect(0, 0, w, h); text(x, 'AUTOSCOOTER', w / 2, h * 0.4, 62, '#ffe58a', w - 40, 900); text(x, 'Rempeln erwünscht', w / 2, h * 0.82, 24, '#fff', w - 40, 500); }, 0); ST.scooter = [270, az]; ST.rummel = [300, 98];
   })();
 
-  // ═════════════ Jachthafen ═════════════
+  // \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 Jachthafen \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
   (function () {
     var S3 = [[236, 336, 244, 384], [260, 344, 268, 392], [284, 336, 292, 384]], F = [WEISS, [0.1, 0.18, 0.32], [0.5, 0.08, 0.07], [0.82, 0.78, 0.66], [0.12, 0.34, 0.32]], n = 0; S3.forEach(function (q, k) { steg(q, true); [-1, 1].forEach(function (s) { for (var z = q[1] + 14; z < q[3] - 2; z += 8.4) { var l = 8 + (n * 3 % 5); if ((k === 0 && s < 0) || (k === 2 && s > 0) || true) { var x = s < 0 ? q[0] - l / 2 + 0.4 : q[2] + l / 2 - 0.4; if ((k === 0 && s > 0) || (k === 1) || (k === 2 && s < 0)) { if (n % 2) { n++; boot(s < 0 ? q[0] - 2 : q[2] + 2, z, s < 0 ? PI : 0, F[n % 5]); continue; } l = 8; x = s < 0 ? q[0] - 3.6 : q[2] + 3.6; } jacht(x, z, s < 0 ? PI : 0, l, F[n++ % 5]); } } }); });
     // Klubhaus, Terrasse, Kran
-    reserviert(258, 252, 284, 288); box('putz', 268, 0, 268, 16, 3.4, 10, WEISS); box('fensterL', 268, 0.7, 273.05, 14, 2.2, 0.06, [1, 1, 1]); box('holzL', 268, 3.4, 268, 18, 0.3, 13, HOLZ); box('putz', 266, 3.7, 266, 8, 2.8, 6, WEISS); box('fensterL', 266, 4.3, 269.04, 7, 1.7, 0.06, [1, 1, 1]); box('blech', 266, 6.5, 266, 9, 0.22, 7.4, [0.2, 0.3, 0.42]); rohr('blech', 274, 3.7, 270, 0.06, 0.04, 6, WEISS, 6); fest(268, 268, 16, 10, 6.4, 0, true); schild(268, 2.75, 273.2, 9, 0.8, function (x, w, h) { x.fillStyle = '#12304f'; x.fillRect(0, 0, w, h); text(x, 'Jachtclub „Trocken & Teuer“', w / 2, h / 2, 46, '#f4e7c2', w - 30); }); [[260, 280], [266, 282], [272, 280], [278, 282]].forEach(function (q, k) { tisch(q[0], q[1], k, k % 2 ? BLAU : WEISS); }); ST.jachtclub = [268, 277]; ST.jacht = [265, 386];
+    reserviert(258, 252, 284, 288); box('putz', 268, 0, 268, 16, 3.4, 10, WEISS); box('fensterL', 268, 0.7, 273.05, 14, 2.2, 0.06, [1, 1, 1]); box('holzL', 268, 3.4, 268, 18, 0.3, 13, HOLZ); box('putz', 266, 3.7, 266, 8, 2.8, 6, WEISS); box('fensterL', 266, 4.3, 269.04, 7, 1.7, 0.06, [1, 1, 1]); box('blech', 266, 6.5, 266, 9, 0.22, 7.4, [0.2, 0.3, 0.42]); rohr('blech', 274, 3.7, 270, 0.06, 0.04, 6, WEISS, 6); fest(268, 268, 16, 10, 6.4, 0, true); schild(268, 2.75, 273.2, 9, 0.8, function (x, w, h) { x.fillStyle = '#12304f'; x.fillRect(0, 0, w, h); text(x, 'Jachtclub \u201eTrocken & Teuer\u201c', w / 2, h / 2, 46, '#f4e7c2', w - 30); }); [[260, 280], [266, 282], [272, 280], [278, 282]].forEach(function (q, k) { tisch(q[0], q[1], k, k % 2 ? BLAU : WEISS); }); ST.jachtclub = [268, 277]; ST.jacht = [265, 386];
     reihe('mar', { masse: function (n2) { return kann('villa') ? mass('villa') : [13, 10]; void n2; }, ab: 4, luecke: 6, rand: 1, bau: function (q, f, n2) { villa(q, f, n2); } }); laternen('mar', 22);
     rundum(268, 268, 40, 20, function (x, z, w, k) { var p = ufernah(268, 268, w, 8); if (!p || !passt(p[0], p[1], 0.8)) return; if (k % 2) LD.pflanze('palme', p[0], p[1], 0.9 + r() * 0.3, r() * 6, r()), H.stamm(p[0], p[1], 0.35, 'stamm'); else bank(p[0], p[1], PI / 2 - w); });
   })();
@@ -2646,7 +2664,7 @@ S.baueKueste = function (W, H, K) {
   }
   function becken(x, z, b, t) { box('putz', x, 0, z, b + 1.4, 0.16, t + 1.4, [0.82, 0.8, 0.74]); setze('poolL', new T.PlaneGeometry(b, t).rotateX(-PI / 2), x, 0.19, z, 0, [1, 1, 1]); [[-b / 2 - 0.15, 0, 0.32, t + 0.6], [b / 2 + 0.15, 0, 0.32, t + 0.6], [0, -t / 2 - 0.15, b + 0.6, 0.32], [0, t / 2 + 0.15, b + 0.6, 0.32]].forEach(function (q) { box('putz', x + q[0], 0, z + q[1], q[2], 0.27, q[3], [0.88, 0.87, 0.82]); }); H.hindernis(x - b / 2, z - t / 2, x + b / 2, z + t / 2, 0.3, 'becken'); liege(x + b / 2 + 1.6, z - 1, PI / 2, WEISS); liege(x + b / 2 + 1.6, z + 1.2, PI / 2, BLAU); }
 
-  // ═════════════ Südpark ═════════════
+  // \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 Südpark \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
   (function () {
     var x = 124, z = 276; rohr('kies', x, 0, z, 13.4, 13, 0.14, [0.62, 0.58, 0.5], 28); rohr('wasserL', x, 0.08, z, 12.2, 12.2, 0.08, [1, 1, 1], 28); H.stamm(x, z, 12, 'teich'); reserviert(x - 14, z - 14, x + 14, z + 14); fuer(18, function (k) { var w = k * 0.35; LD.pflanze(kann('schilf') && k % 2 ? 'gras' : 'gras', x + Math.cos(w) * 12.9, z + Math.sin(w) * 12.9, 1.6, k, r()); }); fuer(4, function (k) { kugel('putz', x - 5 + k * 2.6, 0.28, z + 3 - (k % 2) * 4, 0.3, [0.86, 0.84, 0.8], 1.5, 0.8, 1, 8); kugel('putz', x - 4.6 + k * 2.6, 0.62, z + 3 - (k % 2) * 4, 0.14, k % 2 ? [0.1, 0.35, 0.18] : [0.86, 0.84, 0.8], 1, 1, 1, 7); }); ST.ententeich = [x - 15.5, z];
     // Musikpavillon
@@ -2657,27 +2675,27 @@ S.baueKueste = function (W, H, K) {
   })();
   function spielplatz(x, z) { if (!passt(x, z, 4)) return; reserviert(x - 5, z - 5, x + 5, z + 5); box('kies', x, 0, z, 9.6, 0.06, 9.6, [0.8, 0.7, 0.5]); if (LD.dinge && K.kann && K.kann('schaukel')) { LD.dinge.push(['schaukel', x - 2, z - 1.8, 0], ['rutsche', x + 2.6, z + 0.9, 0]); return; } [-1.8, 1.8].forEach(function (s) { [-0.7, 0.7].forEach(function (t) { box('holzL', x - 2 + s, 0, z - 2 + t, 0.12, 2.6, 0.12, ROT, 0, -t * 0.3); }); }); box('holzL', x - 2, 2.45, z - 2, 4, 0.12, 0.12, ROT); [-0.8, 0.8].forEach(function (s) { [-0.25, 0.25].forEach(function (t) { box('blech', x - 2 + s + t, 0.6, z - 2, 0.02, 1.9, 0.02, STAHL); }); box('holzL', x - 2 + s, 0.55, z - 2, 0.6, 0.05, 0.25, HOLZ2); }); box('holzL', x + 2.6, 0, z + 1.6, 1.4, 1.9, 1.4, HOLZ); satteldach('holzL', x + 2.6, 3, z + 1.6, 1.6, 1.6, 0.8, BLAU); box('technik', x + 2.6, 0.92, z + 3.3, 0.7, 0.06, 3, GELB, 0, 0.62); H.stamm(x + 2.6, z + 1.8, 1, 'turm'); H.stamm(x - 3.8, z - 2, 0.3, 'pfosten'); H.stamm(x - 0.2, z - 2, 0.3, 'pfosten'); }
 
-  // ═════════════ Kleingartenverein Zufriedenheit ═════════════
+  // \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 Kleingartenverein Zufriedenheit \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
   (function () {
     var F = [[0.42, 0.2, 0.12], [0.2, 0.36, 0.24], [0.2, 0.32, 0.46], [0.6, 0.5, 0.3], [0.5, 0.42, 0.34]]; var beet = function (q, f, n) {
       var cx = (q[0] + q[2]) / 2, cz = (q[1] + q[3]) / 2, ry = RY[f], b = f === 'w' || f === 'o' ? q[3] - q[1] : q[2] - q[0], t = f === 'w' || f === 'o' ? q[2] - q[0] : q[3] - q[1]; function p(u, v) { return lok(cx, cz, ry, u, v); } var a = p(-b / 2, t / 2), a2 = p(-0.8, t / 2), c = p(0.8, t / 2), d = p(b / 2, t / 2), e = p(b / 2, -t / 2), g = p(-b / 2, -t / 2);
       if (n % 2) { zaun([a, a2], 0.85, WEISS); zaun([c, d, e, g, a], 0.85, WEISS); } else { hecke(a, a2, 0.55); hecke(c, d, 0.55); hecke(d, e, 0.55); hecke(g, a, 0.55); zaun([e, g], 0.85, HOLZ); }
       var h = p(b * 0.18, -t * 0.22); box('holzL', h[0], 0, h[1], 4, 2.3, 3, F[n % 5], ry); satteldach('ziegeldach', h[0], 2.3, h[1], 4, 3, 1, [0.5, 0.26, 0.18], ry, 'holzL', F[n % 5], 0.3); var tu = p(b * 0.18 - 0.9, -t * 0.22 + 1.5); tuer(tu[0], 0, tu[1], 0.85, 1.9, ry, WEISS); tu = p(b * 0.18 + 0.8, -t * 0.22 + 1.5); fenster(tu[0], 1.05, tu[1], 0.9, 0.7, ry); fest(h[0], h[1], 4, 3, 3, ry);
       fuer(3, function (k) { var m = p(-b * 0.3, -t * 0.3 + k * 1.7); box('kies', m[0], 0, m[1], 3.2, 0.14, 1.1, [0.32, 0.22, 0.14], ry); fuer(5, function (l) { var s = p(-b * 0.3 - 1.3 + l * 0.65, -t * 0.3 + k * 1.7); LD.pflanze(k === 1 ? 'blume' : 'kohl', s[0], s[1], k === 1 ? 1.7 : 0.7, r() * 6, r()); }); }); var z1 = p(1.6, t * 0.3), z2 = p(-2, t * 0.32); zwerg(z1[0], z1[1], ry, n % 3 ? null : [0.5, 0.35, 0.06]); if (n % 3 === 0) zwerg(z2[0], z2[1], ry + 0.4, [0.35, 0.1, 0.3]); if (n % 3 === 1) { var fm = p(b * 0.4, t * 0.34); rohr('blech', fm[0], 0, fm[1], 0.05, 0.04, 5.4, WEISS, 6); box('stoffL', fm[0] + 0.55, 4.5, fm[1], 1.1, 0.7, 0.03, [[0.5, 0.08, 0.06], [0.1, 0.3, 0.5]][n % 2]); } if (n % 4 === 2) { var ti = p(-0.4, 0.8); tisch(ti[0], ti[1], ry, GRUEN); } if (n === 0) ST.garten = p(0, t / 2 + 1.4); if (n === 4) ST.garten2 = p(0, t / 2 + 1.4);
-    }; reihe('gart', { b: [11, 12.5, 10], t: 11, ab: 1.6, luecke: 0.9, rand: 0.5, von: 8, bau: beet }); streuen(-184, 256, -92, 330, handy ? 7 : 11, [[11, 11], [12, 10], [10, 11]], 1.5, 1.5, beet, 21); schild(-90, 0.9, 254.5, 5.6, 1.7, function (x, w, h) { x.fillStyle = '#1f4a2b'; x.fillRect(0, 0, w, h); text(x, 'KGV „Zufriedenheit“ e. V.', w / 2, h * 0.3, 44, '#f3efdc', w - 24); text(x, 'Mittagsruhe 12 – 15 Uhr', w / 2, h * 0.58, 32, '#ffd77a', w - 24, 500); text(x, 'Restliche Ruhe: 15 – 12 Uhr', w / 2, h * 0.82, 32, '#ffd77a', w - 24, 500); }); H.stamm(-92.4, 254.5, 0.2, 'pfosten'); H.stamm(-87.6, 254.5, 0.2, 'pfosten'); laternen('gart', 30);
+    }; reihe('gart', { b: [11, 12.5, 10], t: 11, ab: 1.6, luecke: 0.9, rand: 0.5, von: 8, bau: beet }); streuen(-184, 256, -92, 330, handy ? 7 : 11, [[11, 11], [12, 10], [10, 11]], 1.5, 1.5, beet, 21); schild(-90, 0.9, 254.5, 5.6, 1.7, function (x, w, h) { x.fillStyle = '#1f4a2b'; x.fillRect(0, 0, w, h); text(x, 'KGV \u201eZufriedenheit\u201c e. V.', w / 2, h * 0.3, 44, '#f3efdc', w - 24); text(x, 'Mittagsruhe 12 \u2013 15 Uhr', w / 2, h * 0.58, 32, '#ffd77a', w - 24, 500); text(x, 'Restliche Ruhe: 15 \u2013 12 Uhr', w / 2, h * 0.82, 32, '#ffd77a', w - 24, 500); }); H.stamm(-92.4, 254.5, 0.2, 'pfosten'); H.stamm(-87.6, 254.5, 0.2, 'pfosten'); laternen('gart', 30);
   })();
 
-  // ═════════════ Stadtstrand ═════════════
+  // \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 Stadtstrand \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
   (function () {
     var C = [[0.62, 0.08, 0.06], [0.08, 0.3, 0.5], [0.75, 0.5, 0.05], [0.1, 0.42, 0.34]]; for (var z = 118; z < 276; z += 8.4) for (var k = 0; k < 3; k++) { var p = null, x; for (x = -300; x > -390; x -= 1) if (LD.abstand(x, z) < 6 + k * 8) break; if (x > -309 || r() < 0.2 || (Math.abs(z - 190) < 7) || (k === 2 && z > 160 && z < 226 && x > -326)) continue; p = [x, z + (k % 2) * 4]; if (!passt(p[0], p[1], 1.2)) continue; schirm(p[0], p[1], C[(k + z | 0) % 4], 2.3, 1.45); H.stamm(p[0], p[1], 0.12, 'schirm'); [-1.2, 1.2].forEach(function (s, m) { if (r() < 0.75) liege(p[0], p[1] + s, PI, C[(m + (z | 0)) % 4]); }); }
     // Strandbar Sandkasten
-    var bx = -322, bz = 214; reserviert(bx - 8, bz - 7, bx + 8, bz + 7); box('holzL', bx, 0.05, bz, 12, 0.16, 9, HELL); [[-5.4, -4], [5.4, -4], [-5.4, 4], [5.4, 4]].forEach(function (e) { rohr('holzL', bx + e[0], 0, bz + e[1], 0.13, 0.12, 3, HOLZ2, 7); H.stamm(bx + e[0], bz + e[1], 0.2, 'pfahl'); }); setze('strohL', new T.ConeGeometry(8.8, 2.8, 4, 1).rotateY(PI / 4).scale(1, 1, 0.78).translate(0, 1.4, 0), bx, 2.8, bz, 0, [0.85, 0.78, 0.62]); box('holzL', bx, 0.2, bz, 6.5, 1.05, 0.8, HOLZ); box('holzL', bx, 1.25, bz, 6.8, 0.08, 1.05, HELL); fest(bx, bz, 6.5, 1, 1.3, 0); fuer(7, function (q) { rohr('flascheL', bx - 2.4 + q * 0.7, 1.33, bz - 0.1, 0.06, 0.04, 0.32, C[q % 4], 6); }); schild(bx, 3.0, bz + 5, 6, 0.9, function (x2, w, h) { x2.fillStyle = '#0f5a66'; x2.fillRect(0, 0, w, h); text(x2, 'Strandbar „Sandkasten“', w / 2, h / 2, 48, '#ffe9b0', w - 24); }); ST.sandkasten = [bx, bz + 2.6]; ST.stadtstrand = [-336, 180];
+    var bx = -322, bz = 214; reserviert(bx - 8, bz - 7, bx + 8, bz + 7); box('holzL', bx, 0.05, bz, 12, 0.16, 9, HELL); [[-5.4, -4], [5.4, -4], [-5.4, 4], [5.4, 4]].forEach(function (e) { rohr('holzL', bx + e[0], 0, bz + e[1], 0.13, 0.12, 3, HOLZ2, 7); H.stamm(bx + e[0], bz + e[1], 0.2, 'pfahl'); }); setze('strohL', new T.ConeGeometry(8.8, 2.8, 4, 1).rotateY(PI / 4).scale(1, 1, 0.78).translate(0, 1.4, 0), bx, 2.8, bz, 0, [0.85, 0.78, 0.62]); box('holzL', bx, 0.2, bz, 6.5, 1.05, 0.8, HOLZ); box('holzL', bx, 1.25, bz, 6.8, 0.08, 1.05, HELL); fest(bx, bz, 6.5, 1, 1.3, 0); fuer(7, function (q) { rohr('flascheL', bx - 2.4 + q * 0.7, 1.33, bz - 0.1, 0.06, 0.04, 0.32, C[q % 4], 6); }); schild(bx, 3.0, bz + 5, 6, 0.9, function (x2, w, h) { x2.fillStyle = '#0f5a66'; x2.fillRect(0, 0, w, h); text(x2, 'Strandbar \u201eSandkasten\u201c', w / 2, h / 2, 48, '#ffe9b0', w - 24); }); ST.sandkasten = [bx, bz + 2.6]; ST.stadtstrand = [-336, 180];
     steg([-396, 184, -360, 192], false); boot(-388, 183, 0, C[0]); boot(-380, 196.5, PI, C[1]); ST.strandsteg = [-392, 189.5]; rundum(0, 0, 1, 0, function () {}); fuer(12, function (q) { var x3 = -314 - (q % 3) * 4, z3 = 124 + q * 12.4; if (passt(x3, z3, 0.9)) { LD.pflanze('palme', x3, z3, 0.95 + r() * 0.4, r() * 6, r()); H.stamm(x3, z3, 0.4, 'stamm'); } });
     // Wohnhäuser mit Balkon hinter dem Strand
     reihe('sand', { b: [16, 14, 18], t: 11, ab: 3, luecke: 4, rand: 2, von: 9, wo: function (x4) { return x4 > -306; }, bau: function (q, f, n) { hausDorf(q[0], q[1], q[2], q[3], { stil: 'platte', dach: 'flach', y1: (3 + n % 3) * 2.9, tint: ['#e8e2d4', '#d9e0e2', '#e6d2b8'][n % 3] }); } }); laternen('sand', 24);
   })();
 
-  // ═════════════ Westkai (Wohnviertel), Alte Docks, Speicherviertel ═════════════
+  // \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 Westkai (Wohnviertel), Alte Docks, Speicherviertel \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
   (function () {
     reihe('west', { b: [13, 15, 12], t: 11, ab: 3, luecke: 3, rand: 1, von: 8, bau: function (q, f, n) { hausDorf(q[0], q[1], q[2], q[3], { stil: n % 2 ? 'ziegel' : 'altbau', y1: 3.2 * (3 + n % 2) + 0.4, tint: n % 2 ? '#b9785f' : PUTZ[n % 8], achse: f === 'w' || f === 'o' ? 'z' : 'x' }); } }); laternen('west', 26); spielplatz(-268, -112); fuer(16, function () { var w = r() * 6.28, d = 20 + r() * 36, x = -276 + Math.cos(w) * d, z = -112 + Math.sin(w) * d; if (passt(x, z, 1.4)) { baum('laub', x, z, 0.9 + r() * 0.3); BELEGT.push([x - 1.5, z - 1.5, x + 1.5, z + 1.5]); } });
     // Docks: Hallen, Containerstapel, Kran, Frachter
@@ -2709,7 +2727,7 @@ S.baueKueste = function (W, H, K) {
     var hx = 125, hz = -288; [[-14, -12], [0, -12], [14, -12], [-14, 12], [0, 12], [14, 12]].forEach(function (e) { rohr('technik', hx + e[0], 0, hz + e[1], 0.22, 0.2, 5, [0.16, 0.3, 0.26], 8); H.stamm(hx + e[0], hz + e[1], 0.3, 'pfosten'); }); satteldach('wellL', hx, 5, hz, 30, 26, 4, [0.3, 0.42, 0.38], 0, 'wellL', [0.3, 0.42, 0.38], 0.6); W.haeuser.push({ x0: hx - 15, z0: hz - 13, x1: hx + 15, z1: hz + 13, y0: 4.6, h: 9 }); [[-9, -5], [0, -5], [9, -5], [-9, 5], [0, 5], [9, 5]].forEach(function (e, k) { stand(hx + e[0], hz + e[1], k > 2 ? 0 : PI, [BLAU, [0.1, 0.42, 0.42], ROT][k % 3], ['Hering satt', 'Aal-Achim', 'Krabben-Kalle', 'Dorsch & Co.', 'Matjes', 'Gräten gratis'][k]); }); schild(hx, 4.6, hz + 13.3, 12, 1.3, function (x, w, h) { x.fillStyle = '#17483f'; x.fillRect(0, 0, w, h); text(x, 'FISCHMARKT', w / 2, h / 2, 90, '#f2e6c4', w - 60, 800); }); ST.fischmarkt = [hx, hz + 9];
   })();
 
-  // ═════════════ Fischerdorf Krabbenbüttel ═════════════
+  // \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 Fischerdorf Krabbenbüttel \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
   (function () {
     reserviert(-834, 396, -788, 452); var fh = { masse: function () { return kann('fischerhaus') ? mass('fischerhaus') : [7, 8.6]; }, bau: function (q, f, n, ex) { var c = HOLZF[n * 3 % 7]; if (kann('fischerhaus')) modellAn('fischerhaus', q, f, c); else { var cx = (q[0] + q[2]) / 2, cz = (q[1] + q[3]) / 2, ry = RY[f], cc = new T.Color(c), a = [cc.r, cc.g, cc.b], b = f === 'w' || f === 'o' ? q[3] - q[1] : q[2] - q[0], t = f === 'w' || f === 'o' ? q[2] - q[0] : q[3] - q[1], p; box('steinL', cx, 0, cz, b, 0.5, t, [0.6, 0.58, 0.54], ry); box('holzL', cx, 0.5, cz, b - 0.2, 3.2, t - 0.2, a, ry); satteldach('ziegeldach', cx, 3.7, cz, t - 0.2, b - 0.2, 4.2, [0.24, 0.25, 0.28], ry + PI / 2, 'holzL', a, 0.4); p = lok(cx, cz, ry, 0.9, t / 2 - 0.08); tuer(p[0], 0.4, p[1], 1, 2.1, ry, WEISS); p = lok(cx, cz, ry, -1.5, t / 2 - 0.08); fenster(p[0], 1.5, p[1], 1.2, 1.2, ry); p = lok(cx, cz, ry, 0, t / 2 - 0.08); fenster(p[0], 4.7, p[1], 1.1, 1.2, ry); [-1, 1].forEach(function (s) { p = lok(cx, cz, ry, s * (b / 2 - 0.08), 0); fenster(p[0], 1.5, p[1], 1.2, 1.1, ry + s * PI / 2); }); fest(cx, cz, b, t, 7.6, ry, true); }
       var v = vorn(q, f, 0), s = LD.naechsteStrasse(v[0], v[1]), t2 = s ? s.d - s.e.halb - 0.5 : 4; if (t2 > 2.6 && n % 3) garten(q, f, Math.min(5.5, t2), n); if (n % 4 === 1) parken(q, f, ex); } };
@@ -2724,14 +2742,14 @@ S.baueKueste = function (W, H, K) {
     schild(-716, 1.6, 431.5, 5.4, 1.5, function (x, w, h) { x.fillStyle = '#e8c21a'; x.fillRect(0, 0, w, h); x.strokeStyle = '#17181c'; x.lineWidth = 8; x.strokeRect(6, 6, w - 12, h - 12); text(x, 'Krabbenbüttel', w / 2, h * 0.42, 66, '#17181c', w - 40); text(x, 'Kreis Nassforst · 41 Einwohner, 900 Möwen', w / 2, h * 0.76, 26, '#17181c', w - 40, 500); }, PI / 2); [430, 433].forEach(function (z) { rohr('blech', -716, 0, z, 0.06, 0.06, 1.7, STAHL, 6); H.stamm(-716, z, 0.12, 'pfosten'); });
   })();
 
-  // ═════════════ Kap Geldsack ═════════════
+  // \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 Kap Geldsack \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
   (function () {
     var N = 0; reihe('kap', { masse: function () { return kann('villa') ? mass('villa') : [16, 11]; }, ab: 6, luecke: 9, rand: 3, von: 96, bau: function (q, f, n) { villa(q, f, n); var u = f === 'w' || f === 'o', bx = u ? (f === 'w' ? q[2] + 6 : q[0] - 6) : (q[0] + q[2]) / 2, bz = u ? (q[1] + q[3]) / 2 : (f === 'n' ? q[3] + 6 : q[1] - 6); if (frei([bx - 6, bz - 5, bx + 7, bz + 5], 0.4, 2)) { BELEGT.push([bx - 6, bz - 5, bx + 7, bz + 5]); becken(bx, bz, 8, 4.6); } if (N++ < 6) LD.autos.push([['sport', 'cabrio', 'limo', 'sport'][n % 4], vorn(q, f, 3.2, 4)[0], vorn(q, f, 3.2, 4)[1], RY[f] + PI / 2]); [-1, 1].forEach(function (s) { var p = vorn(q, f, 3.4, s * 7.4); if (passt(p[0], p[1], 0.5)) { LD.pflanze('palme', p[0], p[1], 1, r() * 6, r()); H.stamm(p[0], p[1], 0.35, 'stamm'); } }); } }); laternen('kap', 26);
     var e = kante('kap'), p = LD.punkt(e, 84), l = Math.hypot(p[2], p[3]), nx = -p[3] / l, nz = p[2] / l; [-1, 1].forEach(function (s) { var x = p[0] + nx * s * 7.4, z = p[1] + nz * s * 7.4; box('steinL', x, 0, z, 1.4, 3, 1.4, [0.82, 0.76, 0.66]); kugel('putz', x, 3.4, z, 0.5, GELB, 1, 1, 1, 12); H.stamm(x, z, 0.9, 'pfosten'); }); schild(p[0] + nx * 11.5, 0.8, p[1] + nz * 11.5, 6, 1.5, function (x, w, h) { x.fillStyle = '#14181d'; x.fillRect(0, 0, w, h); x.strokeStyle = '#d5b25a'; x.lineWidth = 6; x.strokeRect(8, 8, w - 16, h - 16); text(x, 'KAP GELDSACK', w / 2, h * 0.4, 64, '#e9cf86', w - 50); text(x, 'Betreten nur mit Vermögen', w / 2, h * 0.74, 32, '#cfc9b8', w - 50, 500); }, -PI / 4); ST.kaptor = [p[0], p[1]];
     steg([836, -604, 876, -596], false); jacht(858, -611, 0, 15, [0.08, 0.1, 0.14]); jacht(858, -589.5, PI, 12, WEISS); ST.kap = [780, -626]; ST.kapsteg = [872, -600.5];
   })();
 
-  // ═════════════ Wohnpark Endstation ═════════════
+  // \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 Wohnpark Endstation \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
   (function () {
     var F = ['#cfc7b4', '#8fb0b4', '#c99a7a', '#b8c49a', '#d8c37e', '#a7a3b8']; reihe('end', { masse: function () { return kann('wohnwagen') ? mass('wohnwagen') : [10, 3.6]; }, ab: 3, luecke: 5, rand: 2, von: 130, bau: function (q, f, n) {
       var cx = (q[0] + q[2]) / 2, cz = (q[1] + q[3]) / 2, ry = RY[f], c = new T.Color(F[n % 6]), a = [c.r, c.g, c.b], p; if (kann('wohnwagen')) modellAn('wohnwagen', q, f, F[n % 6], 'putz'); else { box('technik', cx, 0.5, cz, 10, 2.5, 3.3, a, ry); box('putz', cx, 1.2, cz, 10.05, 0.3, 3.35, WEISS, ry); box('blech', cx, 3, cz, 10.2, 0.16, 3.6, [0.7, 0.7, 0.7], ry); [-3.4, 0.4, 3].forEach(function (s) { p = lok(cx, cz, ry, s, 1.66); fenster(p[0], 1.6, p[1], 1.3, 0.9, ry); }); p = lok(cx, cz, ry, -1.6, 1.66); tuer(p[0], 0.5, p[1], 0.9, 2, ry, WEISS); p = lok(cx, cz, ry, -1.6, 2.4); box('holzL', p[0], 0, p[1], 2.4, 0.45, 1.5, HOLZ, ry); fuer(6, function (k) { p = lok(cx, cz, ry, -4.6 + k * 1.84, 1.5); box('holzL', p[0], 0, p[1], 1.7, 0.5, 0.06, HOLZ2, ry); }); fest(cx, cz, 10, 3.4, 3.2, ry, true); }
@@ -2739,7 +2757,7 @@ S.baueKueste = function (W, H, K) {
     LD.autos.push(['pickup', 822, 112, 0.7], ['klassiker', 790, 141, 2.2]); var x = 824, z = 128; fuer(9, function (k) { var w = k / 9 * 6.283; kugel('steinL', x + Math.cos(w) * 0.85, 0.08, z + Math.sin(w) * 0.85, 0.2, [0.6, 0.58, 0.55], 1, 0.8, 1, 6); }); LD.feuer && LD.feuer.push([x, z]); bank(x, z - 3, 0); bank(x + 3, z, -PI / 2); ST.endstation = [820, 126]; schild(746, 1.8, 124, 5.6, 1.6, function (c, w, h) { c.fillStyle = '#8a4a1c'; c.fillRect(0, 0, w, h); text(c, 'Wohnpark ENDSTATION', w / 2, h * 0.36, 50, '#fbe6b8', w - 30); text(c, 'Meerblick*', w / 2, h * 0.66, 34, '#fff', w - 30, 500); text(c, '* bei Hochwasser', w / 2, h * 0.88, 20, '#f0d9b0', w - 30, 500); }, -PI / 2); [122, 126].forEach(function (q) { rohr('holzL', 746, 0, q, 0.09, 0.09, 1.9, HOLZ2, 6); H.stamm(746, q, 0.15, 'pfosten'); });
   })();
 
-  // ═════════════ Vorstädte Kiefernau und Ostufer ═════════════
+  // \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 Vorstädte Kiefernau und Ostufer \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
   (function () {
     var we = wohnhaus(['haus1', 'haus1', 'haus2']), n = 0, imW = function (x, z) { return x > -534 && x < -396 && z > -122 && z < 132; }, imO = function (x, z) { return x > 430 && x < 554 && z > -102 && z < 116; }; ['wvn', 'wvs', 'bw', 'bw2'].forEach(function (k) { n = reihe(k, Object.assign({ ab: 6, luecke: 4.5, rand: 2.2, von: 10, nr: n, wo: imW }, we)); laternen(k, 30); });
     spielplatz(-492, 40); spielplatz(-492, -40); streuen(-530, -116, -418, 122, 8, [kann('haus1') ? mass('haus1') : [10, 9]], 3.5, 6, function (q, f, m) { we.bau(q, f, m * 3, 0); }, n); fuer(handy ? 24 : 40, function () { var x = -532 + r() * 126, z = -116 + r() * 234; if (passt(x, z, 1.8)) { baum(r() < 0.55 ? 'kiefer' : r() < 0.6 ? 'birke' : 'laub', x, z, 0.8 + r() * 0.4); BELEGT.push([x - 1.6, z - 1.6, x + 1.6, z + 1.6]); } }); ST.kiefernau = [-456, 20]; schild(-404, 1.5, 10.5, 4.6, 1.2, ort('Kiefernau', 'Hier wird noch gegrüßt'), PI / 2); [9, 12].forEach(function (z) { rohr('blech', -404, 0, z, 0.06, 0.06, 1.6, STAHL, 6); H.stamm(-404, z, 0.12, 'pfosten'); });
@@ -2747,7 +2765,7 @@ S.baueKueste = function (W, H, K) {
     function ort(a, b) { return function (x, w, h) { x.fillStyle = '#e8c21a'; x.fillRect(0, 0, w, h); x.strokeStyle = '#17181c'; x.lineWidth = 7; x.strokeRect(5, 5, w - 10, h - 10); text(x, a, w / 2, h * 0.4, 58, '#17181c', w - 40); text(x, b, w / 2, h * 0.76, 26, '#17181c', w - 40, 500); }; }
   })();
 
-  // ═════════════ Möweninsel ═════════════
+  // \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 Möweninsel \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
   (function () {
     var x = -822, z = 766; [[0, -14, 14, 0], [13, -5, 9, PI / 2 + 0.2], [-12, -4, 10, PI / 2 - 0.15], [-5, 9, 7, 0.1]].forEach(function (q, k) { fuer(Math.round(q[2] / 1.4), function (n) { var p = lok(x + q[0], z + q[1], q[3], -q[2] / 2 + n * 1.4, 0), h = 0.8 + r() * 2.2; box('steinL', p[0], 0, p[1], 1.42, h, 1.1, [0.7, 0.67, 0.6], q[3]); H.stamm(p[0], p[1], 0.85, 'mauer'); }); void k; }); rohr('steinL', x + 13, 0, z - 14, 3.4, 3.1, 6, [0.72, 0.68, 0.6], 14); H.stamm(x + 13, z - 14, 3.4, 'turm'); boot(x - 2, z + 52, 0.4, ROST); [[-24, 12], [-18, 20], [22, 10], [8, 24], [-26, -10]].forEach(function (q) { LD.pflanze('palme', x + q[0], z + q[1], 0.9 + r() * 0.4, r() * 6, r()); H.stamm(x + q[0], z + q[1], 0.35, 'stamm'); }); schild(x + 14, 0.9, z + 6, 3.6, 1.1, function (c, w, h) { c.fillStyle = '#4a3420'; c.fillRect(0, 0, w, h); text(c, 'Möweninsel', w / 2, h * 0.36, 50, '#f3e2b4', w - 20); text(c, 'Füttern verboten. Sie wissen, wo du wohnst.', w / 2, h * 0.74, 22, '#d8c79a', w - 20, 500); }, PI / 2); ST.moewe = [x + 2, z]; ST.schatz = [x - 20, z - 22];
   })();
@@ -2757,7 +2775,7 @@ S.baueKueste = function (W, H, K) {
 // Drehendes (Riesenrad, Karussell, Leuchtfeuer): nur in der Nähe
 S.kuesteTakt = function (dt, x, z, nacht) { var l = LD && LD.dreher; if (!l) return; for (var i = 0; i < l.length; i++) { var d = l[i], nah = Math.abs(d.x - x) < d.weit && Math.abs(d.z - z) < d.weit; if (d.nacht) { d.o.visible = nah && nacht; if (!d.o.visible) continue; } if (!nah) continue; if (d.takt) d.takt(dt); else d.o.rotation.y += d.v * dt; } };
 })();
-;/* Neon-City – Kleinkram im Umland aus fertigen Modellen (stadt-land-daten.js), viele gleiche in einem Rutsch gezeichnet:
+;/* Neon-City \u2013 Kleinkram im Umland aus fertigen Modellen (stadt-land-daten.js), viele gleiche in einem Rutsch gezeichnet:
    Zelte, Hochsitze, Spielplätze, Strandkörbe, Sonnenliegen, Biertische, Hafenkran, Funkmast, Zäune, Heuballen, dazu Traktoren und Quads zum Fahren.
    S.baueLandDinge(W, H, K)   K = Bausteine aus stadt-land-orte.js. Andere Dateien melden vorher an: LD.dinge.push([name, x, z, drehung, farbe]) */
 (function () {
@@ -2776,58 +2794,58 @@ S.baueLandDinge = function (W, H, K) {
     var h = S.landMass(n).hindernis; h.kreise.forEach(function (c) { var p = lok(x, z, ry, c[0], c[1]); H.stamm(p[0], p[1], c[2], n); });
     h.kasten.forEach(function (c) { var b = c[2] - c[0], t = c[3] - c[1], rr = Math.max(0.1, Math.min(b, t) / 2), l = Math.max(b, t) - 2 * rr, m = Math.max(1, Math.ceil(l / (rr * 1.3))); for (var i = 0; i <= m; i++) { var u = -l / 2 + l * i / m, cx = (c[0] + c[2]) / 2 + (b >= t ? u : 0), cz = (c[1] + c[3]) / 2 + (b >= t ? 0 : u), p = lok(x, z, ry, cx, cz); H.stamm(p[0], p[1], rr, n); if (l < 0.05) break; } });
   }
-  // ── Angemeldetes (Zelte, Hochsitze, Spielplätze) ──
+  // \u2500\u2500 Angemeldetes (Zelte, Hochsitze, Spielplätze) \u2500\u2500
   LD.dinge.forEach(function (q) { dazu(q[0], q[1], q[2], q[3], q[4]); if (kann(q[0])) sperr(q[0], q[1], q[2], q[3] || 0); });
 
-  // ── Sonnenstrand und Stadtstrand: Reihen von Strandkörben mit Blick aufs Meer ──
+  // \u2500\u2500 Sonnenstrand und Stadtstrand: Reihen von Strandkörben mit Blick aufs Meer \u2500\u2500
   var i, x, z, p, n = 0;
   for (x = -112; x < 116; x += 5.4) { if (Math.abs(x) < 34) continue; p = [x + (r() - 0.5) * 1.2, 846.5 + (r() - 0.5) * 1.4]; if (r() < 0.82 && geht(p[0], p[1], 0.9)) { dazu('strandkorb', p[0], p[1], (r() - 0.5) * 0.5, BUNT[n++ % 4]); sperr('strandkorb', p[0], p[1], 0); } }
   for (z = 122; z < 276; z += 6.2) { p = [-311 + (r() - 0.5) * 1.6, z + (r() - 0.5) * 1.6]; if (r() < 0.8 && geht(p[0], p[1], 0.9)) { dazu('strandkorb', p[0], p[1], -PI / 2 + (r() - 0.5) * 0.5, BUNT[n++ % 4]); sperr('strandkorb', p[0], p[1], -PI / 2); } }
   [[52, 862], [58, 866], [66, 863], [-54, 864], [-62, 868]].forEach(function (q, k) { stell('sonnenliege', q[0], q[1], (r() - 0.5) * 0.6, 1.2, BUNT[k % 4], 6); });
 
-  // ── Campingplatz: Zelte rund ums Lagerfeuer, Krabbenbüttel: Kisten und Netze am Kai ──
+  // \u2500\u2500 Campingplatz: Zelte rund ums Lagerfeuer, Krabbenbüttel: Kisten und Netze am Kai \u2500\u2500
   [[-752, -106, C.gelb], [-744, -118, C.blau], [-752, -130, C.rot], [-734, -124, C.gruen], [-724, -108, C.gelb], [-738, -88, C.blau]].forEach(function (q) { var p2 = platz(q[0], q[1], 2.9, 8); if (!p2 || LD.dinge.some(function (e) { return Math.hypot(e[1] - p2[0], e[2] - p2[1]) < 6.5; }) || (L.zelt || []).some(function (e) { return Math.hypot(e[0] - p2[0], e[1] - p2[1]) < 6.5; })) return; var ry = Math.atan2(-758 - p2[0], -116 - p2[1]); dazu('zelt', p2[0], p2[1], ry, q[2]); sperr('zelt', p2[0], p2[1], ry); });
   [[-833, 414], [-829, 437], [-808, 431]].forEach(function (q, k) { var p2 = platz(q[0], q[1], 1.3, 5); if (!p2) return; if (k < 2 && kann('kistenstapel')) { dazu('kistenstapel', p2[0], p2[1], r() * 3); sperr('kistenstapel', p2[0], p2[1], 0); } else K.kisten(p2[0], p2[1], 4); });
-  // ── Biergärten, Grillplätze ──
+  // \u2500\u2500 Biergärten, Grillplätze \u2500\u2500
   [[24, 683, 0], [29, 687, 0.1], [36, 686, -0.1], [-9, 668, 0.4], [-22, 670, -0.3], [-748, -103, 0.5], [44, 852, 0], [49, 855, 0.1], [352, 772, 0.2], [-88, 268, 0.3], [646, 62, 0], [-846, 200, 0.2]].forEach(function (q) { stell('biertisch', q[0], q[1], q[2], 1.9, null, 8); });
-  // ── Spielplatz im Dorf ──
+  // \u2500\u2500 Spielplatz im Dorf \u2500\u2500
   p = platz(-62, 690, 4.4, 26); if (p && kann('schaukel')) { [['schaukel', p[0] - 1.9, p[1] - 1.4], ['rutsche', p[0] + 2.4, p[1] + 0.8]].forEach(function (q) { dazu(q[0], q[1], q[2], 0); sperr(q[0], q[1], q[2], 0); }); K.bank(p[0] - 1.5, p[1] + 3.2, PI); }
-  // ── Kräne an den Kaimauern ──
+  // \u2500\u2500 Kräne an den Kaimauern \u2500\u2500
   function kran(x2, z2, ry) { var a = stell('hafenkran', x2, z2, ry, 1.7, null, 7); if (a) dazu('hafenkran:aufbau', a[0], a[1], ry); }
   var kannAlt = kann; kann = function (n2) { return kannAlt(n2.split(':')[0]); };
   kran(-831.4, 424.5, -PI / 2); kran(-216, -331, PI);
-  // ── Funkmast auf dem Berg ──
+  // \u2500\u2500 Funkmast auf dem Berg \u2500\u2500
   if (kann('funkmast')) { p = platz(178, -866, 6, 34); if (p) { dazu('funkmast', p[0], p[1], 0); sperr('funkmast', p[0], p[1], 0); ST.funkmast = [p[0], p[1] + 5.4]; } }
-  // ── Holzzaun rund um den Campingplatz, mit Durchlässen ──
+  // \u2500\u2500 Holzzaun rund um den Campingplatz, mit Durchlässen \u2500\u2500
   function rundzaun(cx, cz, rr, von, bis) { if (!kann('holzzaun_feld')) return; var st = 3 / rr, k = 0; for (var w = von; w < bis; w += st, k++) { if (k % 7 > 4) continue; var a = cx + Math.cos(w) * rr, b = cz + Math.sin(w) * rr; if (!geht(a, b, 1.7)) continue; var ry = PI / 2 - w; dazu('holzzaun_feld', a, b, ry); [-1.4, -0.47, 0.47, 1.4].forEach(function (u) { var q = lok(a, b, ry, u, 0); H.stamm(q[0], q[1], 0.15, 'zaun'); }); } }
   rundzaun(-748, -116, 43, 1.9, 6.0); rundzaun(-838, 194, 29, 1.6, 4.9);
-  // ── Heuballen auf den Wiesen im Bauernland ──
+  // \u2500\u2500 Heuballen auf den Wiesen im Bauernland \u2500\u2500
   if (kann('heuballen')) for (i = 0, n = 0; i < 160 && n < (handy ? 16 : 26); i++) { x = (r() < 0.5 ? -1 : 1) * (130 + r() * 170); z = 630 + r() * 110; var s2 = LD.naechsteStrasse(x, z); if (LD.boden(x, z) !== 'gras' || LD.aufPlatz(x, z, 4) || (s2 && s2.d < 9) || !geht(x, z, 1.4)) continue; var w2 = r() * PI; dazu('heuballen', x, z, w2); H.stamm(x, z, 0.8, 'ballen'); n++; }
-  // ── zum Fahren: Traktoren auf den Höfen, Quads wo es Spaß macht ──
+  // \u2500\u2500 zum Fahren: Traktoren auf den Höfen, Quads wo es Spaß macht \u2500\u2500
   [['traktor', -336, 766, 0.4], ['traktor', 336, 768, 2.6], ['traktor', -62, 722, 0], ['quad', -737, -101, 0.8], ['quad', -734, -98.5, 0.9], ['quad', 354, 750, -0.6], ['quad', -831, 187, 1.2], ['quad', 640, 66, 0.3], ['quad', -20, 842, 0.1], ['quad', -770, -330, 2.2], ['quad', 760, -80, 1.6], ['quad', -430, -778, 0.7]].forEach(function (q) { if (!kann(q[0])) return; var a = platz(q[1], q[2], q[0] === 'quad' ? 1.4 : 2.4, 12); if (a) LD.autos.push([q[0], a[0], a[1], q[3]]); });
-  // ── Landebahn: Randstreifen, Linien und Grasbüschel statt harter Kante ──
+  // \u2500\u2500 Landebahn: Randstreifen, Linien und Grasbüschel statt harter Kante \u2500\u2500
   [[802.4, 805.1], [824.9, 827.6]].forEach(function (q) { B('kies').boden(q[0], -295, q[1], -75, 0.055, 5, [0.86, 0.74, 0.54]); }); [805.7, 824].forEach(function (q) { B('markierung').boden(q, -290, q + 0.3, -80, 0.1, 4); });
   for (z = -292; z < -78; z += handy ? 7 : 4) [802.2, 827.8].forEach(function (q) { if (r() < 0.6) LD.pflanze('gras', q + (r() - 0.5) * 1.6, z + r() * 3, 0.9 + r() * 0.7, r() * 6, r()); });
 
-  // ── Zelte: glatter, gespannter Stoff in der Zeltfarbe (das mitgelieferte Bild ist voller gemalter Falten) ──
+  // \u2500\u2500 Zelte: glatter, gespannter Stoff in der Zeltfarbe (das mitgelieferte Bild ist voller gemalter Falten) \u2500\u2500
   var ZELTST = {};
   function zeltStoff(c) {
     var id = c.join(), alt = S.landStoff('zelt', handy), m = ZELTST[id]; if (m) return m; m = ZELTST[id] = alt.clone(); m.roughness = 0.78; m.envMapIntensity = 0.8;
-    var lw = document.createElement('canvas'); lw.width = lw.height = 512; var x = lw.getContext('2d'), t = new T.CanvasTexture(lw), im = new Image(); t.colorSpace = T.SRGBColorSpace; t.flipY = alt.map.flipY; t.wrapS = alt.map.wrapS; t.wrapT = alt.map.wrapT; t.anisotropy = alt.map.anisotropy; m.map = t;
+    var lw = document.createElement('canvas'); lw.width = lw.height = 512; var x = lw.getContext('2d', { willReadFrequently: true }), t = new T.CanvasTexture(lw), zb = S.LANDDATEN.bilder[S.LANDDATEN.teile.zelt.bild]; t.colorSpace = T.SRGBColorSpace; t.flipY = alt.map.flipY; t.wrapS = alt.map.wrapS; t.wrapT = alt.map.wrapT; t.anisotropy = alt.map.anisotropy; m.map = t;
     function rgb(h) { return 'rgb(' + c.map(function (v) { return Math.round(255 * Math.min(1, Math.pow(Math.max(0, v), 0.4545) * h)); }).join() + ')'; }
     function bahn(px, py, b, h, naehte, ton, saum) {   // ein Stück Stoff: weicher Verlauf, feine Nähte, etwas dunkler Saum
       var g = x.createLinearGradient(0, py, 0, py + h); g.addColorStop(0, rgb(1.06 * ton)); g.addColorStop(0.55, rgb(ton)); g.addColorStop(1, rgb(0.9 * ton)); x.fillStyle = g; x.fillRect(px, py, b, h);
       for (var n = 1; n < naehte; n++) { var nx = px + b * n / naehte; x.fillStyle = rgb(0.80 * ton); x.fillRect(nx - 1, py, 2, h); x.fillStyle = rgb(1.12 * ton); x.fillRect(nx + 1, py, 1, h); }
       if (saum) { x.fillStyle = rgb(0.72 * ton); x.fillRect(px, py + h - 5, b, 5); x.fillRect(px, py, b, 3); }
     }
-    function malen() {
+    function malen(im) {
       x.drawImage(im, 0, 0, 512, 512); bahn(0, 107, 307, 200, 4, 1, true); bahn(0, 307, 307, 205, 4, 0.98, true); x.fillStyle = rgb(0.8); x.fillRect(62, 416, 36, 28); x.fillStyle = rgb(1.06); x.fillRect(64, 418, 32, 24);
       bahn(307, 198, 140, 200, 1, 0.94, false); bahn(307, 398, 166, 114, 1, 0.9, false); bahn(351, 17, 65, 47, 1, 0.86, false); bahn(416, 26, 57, 38, 1, 0.86, false); bahn(287, 55, 64, 48, 1, 0.86, false); bahn(407, 64, 71, 46, 1, 0.86, false); bahn(212, 6, 101, 22, 1, 1, false); t.needsUpdate = true; S.fertig(t);
     }
-    im.onload = malen; im.src = S.LANDDATEN.bilder[S.LANDDATEN.teile.zelt.bild]; return m;
+    if (window.SpielBilder && window.SpielBilder.auspacken) window.SpielBilder.auspacken(zb, malen); else { var alt2 = new Image(); alt2.onload = function () { malen(alt2); }; alt2.src = zb; } return m;
   }
 
-  // ── alles zeichnen: je Modell ein Netz mit vielen Plätzen, nach Gegend getrennt (sonst rechnet die Karte immer alle) ──
+  // \u2500\u2500 alles zeichnen: je Modell ein Netz mit vielen Plätzen, nach Gegend getrennt (sonst rechnet die Karte immer alle) \u2500\u2500
   var M4 = new T.Matrix4(), Q = new T.Quaternion(), oben = new T.Vector3(0, 1, 0), eins = new T.Vector3(1, 1, 1), po = new T.Vector3(), fa = new T.Color();
   Object.keys(L).forEach(function (n3) {
     var gegend = {}; L[n3].forEach(function (q) { var k = Math.round(q[0] / 170) + '|' + Math.round(q[1] / 170) + (n3 === 'zelt' ? '|' + q[3].join() : ''); (gegend[k] = gegend[k] || []).push(q); });
@@ -2841,7 +2859,7 @@ S.baueLandDinge = function (W, H, K) {
   });
 };
 })();
-;/* Neon-City – Orte im Umland: Dorf Hinterdupfing, zwei Höfe, Strand, Motel mit Tankstelle, Flugplatz, Schrottplatz, Steinbruch,
+;/* Neon-City \u2013 Orte im Umland: Dorf Hinterdupfing, zwei Höfe, Strand, Motel mit Tankstelle, Flugplatz, Schrottplatz, Steinbruch,
    Sternwarte, Campingplatz, Sägewerk, Jagdhütte, Hochsitze, Absturzstelle, Strommasten, Wegweiser und Werbetafeln.
    Alles wandert in dieselben Sammelnetze wie die Stadt (H.bau) und wird mit ihr in Kacheln sortiert.
    S.baueOrte(W, H)   LD.stelle = wichtige Punkte für Aufträge   LD.autos / LD.helis = was dort parkt */
@@ -2851,7 +2869,7 @@ var S = window.Stadt = window.Stadt || {}, LD = S.LAND, T = null;
 LD.stelle = {}; LD.autos = []; LD.helis = [];
 function saat(s) { return function () { s = (s + 0x6D2B79F5) | 0; var t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
-// ── Stahlbau: runde Kanten, Rohre, Gitter, Scheiben – ein Netz (plus Glas) je Bauwerk ──
+// \u2500\u2500 Stahlbau: runde Kanten, Rohre, Gitter, Scheiben \u2013 ein Netz (plus Glas) je Bauwerk \u2500\u2500
 S.stahlbau = function (W, H, niedrig) {   // niedrig = verdeckt die Figur nicht, bleibt immer ganz sichtbar
   var X = window.THREE, P = [], N = [], C = [], GP = [], GN = [], m = new X.Matrix4(), v = new X.Vector3(), PI = Math.PI, b = { GELB: [0.92, 0.58, 0.05], OCKER: [0.62, 0.37, 0.03], SCHWARZ: [0.045, 0.047, 0.05], EISEN: [0.2, 0.205, 0.215], GLAS: null };
   if (LD.stahl && LD.stahl.w !== W) LD.stahl = null; LD.stahl = LD.stahl || { w: W }; var art = niedrig ? 'niedrig' : 'hoch', st = LD.stahl[art] = LD.stahl[art] || { lack: new X.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0.08 }), glas: new X.MeshStandardMaterial({ color: 0x1b2b33, roughness: 0.12, metalness: 0.1, envMapIntensity: 1.3 }) };
@@ -2874,7 +2892,7 @@ S.baueOrte = function (W, H) {
   T = window.THREE; var B = H.bau, handy = H.handy, r = saat(77), M4 = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(), V = new T.Vector3(), EINS = new T.Vector3(1, 1, 1), PI = Math.PI, ST = LD.stelle;
   var WEISS = [0.86, 0.85, 0.81], CREME = [0.84, 0.77, 0.62], GRAU = [0.5, 0.5, 0.5], DUNKEL = [0.09, 0.09, 0.1], ROT = [0.46, 0.09, 0.06], HOLZ = [0.62, 0.45, 0.29], HOLZ2 = [0.42, 0.29, 0.18], HELL = [0.86, 0.7, 0.47], STAHL = [0.55, 0.57, 0.6], GELB = [0.84, 0.58, 0.05], GRUEN = [0.14, 0.27, 0.13], BLAU = [0.1, 0.22, 0.42], ROST = [0.4, 0.2, 0.1], BETON = [0.62, 0.61, 0.58];
 
-  // ── Stoffe ──
+  // \u2500\u2500 Stoffe \u2500\u2500
   function tex(w, h, f) { var c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d', { willReadFrequently: true }), w, h); var t = S.fertig(new T.CanvasTexture(c)); t.wrapS = t.wrapT = T.RepeatWrapping; t.colorSpace = T.SRGBColorSpace; t.anisotropy = S.aniso || 4; return t; }
   var bretter = tex(256, 256, function (x) { for (var i = 0; i < 8; i++) { var g = 168 + r() * 60; x.fillStyle = 'rgb(' + g + ',' + g + ',' + g + ')'; x.fillRect(i * 32, 0, 32, 256); for (var k = 0; k < 46; k++) { x.fillStyle = 'rgba(' + (r() < 0.5 ? '40,30,20' : '255,245,230') + ',' + (0.04 + r() * 0.13) + ')'; x.fillRect(i * 32 + r() * 30, r() * 256, 1 + r() * 1.5, 30 + r() * 130); } x.fillStyle = 'rgba(20,14,8,.75)'; x.fillRect(i * 32, 0, 2, 256); x.fillStyle = 'rgba(255,255,255,.18)'; x.fillRect(i * 32 + 2, 0, 1, 256); for (k = 0; k < 2; k++) { var y = r() * 240; x.fillStyle = 'rgba(40,26,14,.5)'; x.beginPath(); x.ellipse(i * 32 + 8 + r() * 16, y, 2.5, 4, 0, 0, 7); x.fill(); } } });
   var welle = tex(128, 128, function (x) { for (var i = 0; i < 128; i++) { var g = 176 + 62 * Math.sin(i / 128 * 6.283 * 8); x.fillStyle = 'rgb(' + g + ',' + g + ',' + g + ')'; x.fillRect(i, 0, 1, 128); } for (i = 0; i < 30; i++) { x.fillStyle = 'rgba(96,52,22,' + (0.05 + r() * 0.16) + ')'; x.fillRect(r() * 128, r() * 128, 3 + r() * 9, 10 + r() * 60); } });
@@ -2886,7 +2904,7 @@ S.baueOrte = function (W, H) {
     for (var hin = 0; hin < (rueck !== false && Math.cos(ry || 0) < 0.35 ? 2 : 1); hin++) flaeche('schildL', [[-b / 2, 0, 0.035], [b / 2, 0, 0.035], [b / 2, h, 0.035], [-b / 2, h, 0.035]], x, y, z, (ry || 0) + hin * Math.PI, [1, 1, 1], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]); if (rueck !== false) box('putz', x, y, z, b, h, 0.05, [0.4, 0.4, 0.42], ry || 0); }
   function text(x, s, px, py, gr, farbe, breit, fett, wo) { x.fillStyle = farbe; x.textAlign = wo || 'center'; x.textBaseline = 'middle'; var g = gr; do { x.font = (fett || 700) + ' ' + g + 'px "Segoe UI",Arial,sans-serif'; g -= 2; } while (x.measureText(s).width > breit && g > 8); x.fillText(s, px, py); }
 
-  // ── Grundformen (Ecke unten in der Mitte, ry = Drehung) ──
+  // \u2500\u2500 Grundformen (Ecke unten in der Mitte, ry = Drehung) \u2500\u2500
   function setze(mat, g, x, y, z, ry, col, rx, rz) { g.applyMatrix4(M4.compose(V.set(x, y, z), Q.setFromEuler(E.set(rx || 0, ry || 0, rz || 0, 'YXZ')), EINS)); B(mat).geom(g, col); }
   function box(mat, x, y, z, w, h, d, col, ry, rx, rz, k) { var g = new T.BoxGeometry(w, h, d), u = g.attributes.uv, m = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]]; k = k || 2; for (var i = 0; i < 24; i++) { var q = m[i >> 2]; u.setXY(i, u.getX(i) * q[0] / k, u.getY(i) * q[1] / k); } g.translate(0, h / 2, 0); setze(mat, g, x, y, z, ry, col, rx, rz); }
   function rohr(mat, x, y, z, r0, r1, h, col, seg, ry, rx, rz) { setze(mat, new T.CylinderGeometry(r1, r0, h, seg || 10).translate(0, h / 2, 0), x, y, z, ry, col, rx, rz); }
@@ -2942,13 +2960,13 @@ S.baueOrte = function (W, H) {
     var bk = P(m + 1.25, tief - 0.2); box('blech', bk[0], 0, bk[1], 0.07, 1.05, 0.07, DUNKEL); box('blech', bk[0], 1.02, bk[1], 0.3, 0.26, 0.42, i % 2 ? [0.5, 0.08, 0.06] : [0.72, 0.6, 0.12], laengs ? 0 : PI / 2); if (i % 4 === 1) { var zw = P(m - 2, tief * 0.55); zwerg(zw[0], zw[1], laengs ? v * PI / 2 : v > 0 ? 0 : PI, i % 8 > 4 ? [0.5, 0.35, 0.06] : null); }
   }
 
-  // ───────── Dorf Hinterdupfing ─────────
+  // \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Dorf Hinterdupfing \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   (function () {
     [[13, 612, 24, 625], [13, 631, 24, 644], [13, 727, 25, 741], [13, 747, 24, 760], [13, 766, 25, 779], [-26, 612, -14, 625], [-25, 631, -14, 643], [-24, 727, -12, 741], [-24, 747, -13, 760], [-25, 766, -13, 779]].forEach(function (q, i) { hausDorf(q[0], q[1], q[2], q[3], { achse: i % 3 ? 'z' : 'x', y1: 5.8 + (i % 3) * 0.7 }); });
     [[34, 694, 47, 706], [55, 694, 68, 706], [76, 695, 88, 706], [34, 726, 46, 738], [54, 726, 67, 738], [75, 726, 87, 737], [-46, 726, -33, 738], [-67, 726, -54, 738], [-89, 727, -77, 738], [-90, 694, -78, 706]].forEach(function (q, i) { hausDorf(q[0], q[1], q[2], q[3], { stil: i % 4 === 1 ? 'ziegel' : 'altbau', y1: 5.8 + (i % 2) * 0.6, tint: i % 4 === 1 ? '#c98f72' : undefined || H.wahl(['#e8dcc0', '#dfc9a4', '#e6e2d6', '#c9d2c4']) }); });
     // Wirtshaus mit Biergarten und Dorfladen
     hausDorf(13, 666, 27, 688, { achse: 'z', y1: 6.6, tint: '#e9dfc4' }); schild(12.6, 4.6, 677, 9, 1.0, function (x, w, h) { x.fillStyle = '#26361f'; x.fillRect(0, 0, w, h); x.strokeStyle = '#d5b25a'; x.lineWidth = 5; x.strokeRect(5, 5, w - 10, h - 10); text(x, 'Gasthof Goldener Ochse', w / 2, h / 2 + 2, 52, '#ecd28a', w - 50); }, -PI / 2);
-    schild(20, 4.4, 688.3, 7, 1.1, function (x, w, h) { x.fillStyle = '#26361f'; x.fillRect(0, 0, w, h); text(x, 'Goldener Ochse', w / 2, h * 0.38, 46, '#ecd28a', w - 30); text(x, 'Plörringer vom Fass – leider', w / 2, h * 0.77, 26, '#d9d3bf', w - 30, 500); }, 0);
+    schild(20, 4.4, 688.3, 7, 1.1, function (x, w, h) { x.fillStyle = '#26361f'; x.fillRect(0, 0, w, h); text(x, 'Goldener Ochse', w / 2, h * 0.38, 46, '#ecd28a', w - 30); text(x, 'Plörringer vom Fass \u2013 leider', w / 2, h * 0.77, 26, '#d9d3bf', w - 30, 500); }, 0);
     B('kies').boden(29, 662, 48, 690, 0.045, 5); for (var i = 0; i < 6; i++) tisch(33 + (i % 3) * 5.6, 670 + (i / 3 | 0) * 9, 0, i % 2 ? [0.12, 0.3, 0.16] : [0.5, 0.08, 0.06]); zaun([[29, 662], [48, 662], [48, 690], [37, 690]], 0.9, HOLZ2); baum('laub', 45, 675, 1.15); ST.wirt = [31.5, 676]; ST.wirtTuer = [9.5, 677];
     hausDorf(13, 650, 25, 662, { laden: true, front: { w: true, s: true }, y1: 7.4, tint: '#d8c7a6' }); schild(12.6, 3.2, 656, 6, 0.8, function (x, w, h) { x.fillStyle = '#7a1f16'; x.fillRect(0, 0, w, h); text(x, 'Dorfladen Rosi', w / 2, h / 2, 50, '#fff3d8', w - 30); }, -PI / 2); ST.laden = [9.5, 656];
     // Kirche: Langhaus, Turm mit Uhr, spitzer Helm
@@ -2995,13 +3013,13 @@ S.baueOrte = function (W, H) {
   }
   hof(-346, 758, 1, 'Hof Huber', [0.42, 0.13, 0.09]); hof(346, 762, -1, 'Hof Sommer', [0.38, 0.27, 0.18]);
 
-  // ───────── Sonnenstrand ─────────
+  // \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Sonnenstrand \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   (function () {
     function kante(x) { for (var z = 852; z < 940; z += 1) if (S.hoehe(x, z) < 0.45) return z; return 900; } var i, x, z;
     for (i = 0; i < 22; i++) { x = -104 + i * 9.8 + (r() - 0.5) * 3; if (Math.abs(x) < 9 || Math.abs(x - 26) < 10) continue; z = kante(x) - 6 - (i % 3) * 5.5; if (z < 850) continue; schirmBauen(x, z, [[0.62, 0.08, 0.06], [0.08, 0.3, 0.5], [0.75, 0.5, 0.05], [0.1, 0.42, 0.34]][i % 4], 2.3, 1.45); H.stamm(x, z, 0.12, 'schirm'); [-1.1, 1.1].forEach(function (s) { if (r() < 0.75) { var f = [[0.8, 0.78, 0.7], [0.2, 0.45, 0.6], [0.75, 0.4, 0.2]][r() * 3 | 0], ry = r() * 0.4 - 0.2; if (r() < 0.6) { box('stoffL', x + s, 0.3, z + 0.3, 0.62, 0.06, 1.3, f, ry); box('stoffL', x + s, 0.32, z - 0.55, 0.62, 0.06, 0.8, f, ry, 0.75); box('holzL', x + s, 0, z + 0.3, 0.66, 0.3, 0.08, HOLZ, ry); } else box('stoffL', x + s, 0.02, z, 0.9, 0.03, 1.9, f, ry); } }); }
     // Strandbar
     x = 26; z = 853; box('holzL', x, 0.05, z, 11, 0.16, 8, HELL); [[-5, -3.5], [5, -3.5], [-5, 3.5], [5, 3.5]].forEach(function (e) { rohr('holzL', x + e[0], 0, z + e[1], 0.13, 0.12, 3, HOLZ2, 7); H.stamm(x + e[0], z + e[1], 0.2, 'pfahl'); }); setze('strohL', new T.ConeGeometry(8.2, 2.6, 4, 1).rotateY(PI / 4).scale(1, 1, 0.76).translate(0, 1.3, 0), x, 2.8, z, 0, [0.85, 0.78, 0.62]); box('holzL', x, 0.2, z - 0.6, 6, 1.05, 0.7, HOLZ); box('holzL', x, 1.25, z - 0.6, 6.3, 0.08, 0.95, HELL); fest(x, z - 0.6, 6, 0.9, 1.3, 0); for (i = 0; i < 8; i++) rohr('flascheL', x - 2.4 + i * 0.66, 1.33, z - 0.7, 0.06, 0.04, 0.32, [[0.15, 0.5, 0.2], [0.6, 0.3, 0.05], [0.75, 0.75, 0.7], [0.5, 0.05, 0.08]][i % 4], 6); for (i = 0; i < 5; i++) { rohr('holzL', x - 2.4 + i * 1.2, 0.2, z + 0.7, 0.2, 0.2, 0.72, HOLZ2, 8); }
-    schild(x, 3.1, z + 4.5, 5.4, 0.9, function (c, w, h) { c.fillStyle = '#0f5a66'; c.fillRect(0, 0, w, h); text(c, 'Bar „Zum Sonnenstich“', w / 2, h / 2, 48, '#ffe9b0', w - 24); }); ST.bar = [26, 855.4]; ST.strand = [-30, 862];
+    schild(x, 3.1, z + 4.5, 5.4, 0.9, function (c, w, h) { c.fillStyle = '#0f5a66'; c.fillRect(0, 0, w, h); text(c, 'Bar \u201eZum Sonnenstich\u201c', w / 2, h / 2, 48, '#ffe9b0', w - 24); }); ST.bar = [26, 855.4]; ST.strand = [-30, 862];
     // Rettungsturm
     x = -28; z = kante(-28) - 12; [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (e) { box('holzL', x + e[0] * 1.2, 0, z + e[1] * 1.2, 0.18, 2.5, 0.18, HELL, 0, e[1] * -0.07, e[0] * 0.07); }); box('holzL', x, 2.4, z, 3.2, 0.14, 3.2, HELL); box('holzL', x, 2.5, z - 0.4, 2.2, 1.9, 1.9, [0.75, 0.18, 0.1]); satteldach('holzL', x, 4.4, z - 0.4, 2.4, 2.1, 0.7, [0.85, 0.83, 0.78], 0, 'holzL', [0.75, 0.18, 0.1], 0.3); H.stamm(x, z, 1.4, 'turm'); schild(x, 2.7, z + 1.62, 2.6, 0.55, function (c, w, h) { c.fillStyle = '#f3efe4'; c.fillRect(0, 0, w, h); text(c, 'RETTUNG', w / 2, h / 2, 40, '#b3160f', w - 12, 900); }); ST.rettung = [x, z + 3];
     // Volleyballnetz
@@ -3011,7 +3029,7 @@ S.baueOrte = function (W, H) {
     LD.autos.push(['cabrio', -12, 838, 0], ['van', -20, 838, 0.05], ['klein', 9, 834, PI]);
   })();
 
-  // ───────── Wüste: Motel, Tankstelle, Flugplatz, Schrottplatz, Absturzstelle ─────────
+  // \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Wüste: Motel, Tankstelle, Flugplatz, Schrottplatz, Absturzstelle \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   (function () {
     var i, x, z, w = [0.86, 0.66, 0.5], tk = [0.1, 0.42, 0.42];
     var neu = kann('motel') && kann('tankstelle'); if (neu) { modell('motel', 664, 40, 0, true); modell('motel', 690, 62, -PI / 2, true); modell('tankstelle', 634, 34, 0, true); } else {
@@ -3034,8 +3052,8 @@ S.baueOrte = function (W, H) {
     x = neu ? 687 : 676; z = neu ? 30 : 32; if (kann('wasserturm')) modell('wasserturm', x, z, 0); else { for (i = 0; i < 4; i++) { var a4 = i * PI / 2 + 0.78; box('technik', x + Math.cos(a4) * 2, 0, z + Math.sin(a4) * 2, 0.2, 8.4, 0.2, ROST, 0, Math.sin(a4) * -0.06, Math.cos(a4) * 0.06); H.stamm(x + Math.cos(a4) * 2.2, z + Math.sin(a4) * 2.2, 0.25, 'mast'); } rohr('wellL', x, 8.2, z, 2.3, 2.3, 3.2, [0.62, 0.5, 0.42], 18); setze('wellL', new T.ConeGeometry(2.6, 1.3, 18).translate(0, 0.65, 0), x, 11.4, z, 0, [0.45, 0.32, 0.26]); }
     // Flugplatz: Piste, Hallen, Turm, Maschinen
     B('asphaltL').boden(805, -292, 825, -78, 0.07, 14, [0.9, 0.88, 0.84]); B('asphaltL').boden(779, -104, 805, -86, 0.065, 14, [0.95, 0.92, 0.88]); B('asphaltL').boden(779, -182, 805, -126, 0.06, 14, [0.9, 0.88, 0.85]); for (z = -280; z < -88; z += 12) B('markierung').boden(814.7, z, 815.3, z + 6, 0.1, 4); [-289, -83].forEach(function (z2) { for (i = 0; i < 6; i++) B('markierung').boden(807 + i * 2.8, z2 - 2.4, 808.4 + i * 2.8, z2 + 2.4, 0.1, 4); });
-    if (kann('hangar')) [-170, -140].forEach(function (z2, n) { modell('hangar', 788, z2, PI / 2, true); schild(799.4, 5.6, z2, 6, 1, function (c, a, b) { c.fillStyle = '#2c3a34'; c.fillRect(0, 0, a, b); text(c, n ? 'HALLE 2 – BETRETEN NÖ' : 'HALLE 1 – NIX DRIN', a / 2, b / 2, 40, '#e8dcae', a - 20); }, PI / 2, false); });
-    else [-168, -142].forEach(function (z2, n) { box('wellL', 788, 0, z2, 16, 3.4, 20, n ? [0.46, 0.55, 0.5] : [0.62, 0.55, 0.44], 0, 0, 0, 1.4); var g = new T.CylinderGeometry(10, 10, 16.4, 20, 1, true, -PI / 2, PI).rotateX(PI / 2).rotateY(PI / 2).scale(1, 0.42, 1); setze('wellL', g, 788, 3.4, z2, 0, n ? [0.42, 0.5, 0.46] : [0.56, 0.5, 0.42]); setze('wellL', new T.CylinderGeometry(9.96, 9.96, 0.1, 20, 1, false, 0, PI).rotateZ(PI / 2).rotateX(-PI / 2).scale(1, 0.42, 1), 796.02, 3.4, z2, 0, [0.5, 0.46, 0.4]); box('technik', 796.06, 0, z2, 0.12, 4.6, 12, [0.24, 0.27, 0.3]); fest(788, z2, 16, 20, 7.6, 0, true); schild(796.2, 4.9, z2, 6, 1, function (c, a, b) { c.fillStyle = '#2c3a34'; c.fillRect(0, 0, a, b); text(c, n ? 'HALLE 2 – BETRETEN NÖ' : 'HALLE 1 – NIX DRIN', a / 2, b / 2, 40, '#e8dcae', a - 20); }, PI / 2, false); });
+    if (kann('hangar')) [-170, -140].forEach(function (z2, n) { modell('hangar', 788, z2, PI / 2, true); schild(799.4, 5.6, z2, 6, 1, function (c, a, b) { c.fillStyle = '#2c3a34'; c.fillRect(0, 0, a, b); text(c, n ? 'HALLE 2 \u2013 BETRETEN NÖ' : 'HALLE 1 \u2013 NIX DRIN', a / 2, b / 2, 40, '#e8dcae', a - 20); }, PI / 2, false); });
+    else [-168, -142].forEach(function (z2, n) { box('wellL', 788, 0, z2, 16, 3.4, 20, n ? [0.46, 0.55, 0.5] : [0.62, 0.55, 0.44], 0, 0, 0, 1.4); var g = new T.CylinderGeometry(10, 10, 16.4, 20, 1, true, -PI / 2, PI).rotateX(PI / 2).rotateY(PI / 2).scale(1, 0.42, 1); setze('wellL', g, 788, 3.4, z2, 0, n ? [0.42, 0.5, 0.46] : [0.56, 0.5, 0.42]); setze('wellL', new T.CylinderGeometry(9.96, 9.96, 0.1, 20, 1, false, 0, PI).rotateZ(PI / 2).rotateX(-PI / 2).scale(1, 0.42, 1), 796.02, 3.4, z2, 0, [0.5, 0.46, 0.4]); box('technik', 796.06, 0, z2, 0.12, 4.6, 12, [0.24, 0.27, 0.3]); fest(788, z2, 16, 20, 7.6, 0, true); schild(796.2, 4.9, z2, 6, 1, function (c, a, b) { c.fillStyle = '#2c3a34'; c.fillRect(0, 0, a, b); text(c, n ? 'HALLE 2 \u2013 BETRETEN NÖ' : 'HALLE 1 \u2013 NIX DRIN', a / 2, b / 2, 40, '#e8dcae', a - 20); }, PI / 2, false); });
     tower(785, -112); fest(785, -112, 7.4, 7.4, 10, 0, true); ST.tower = [792, -112]; ST.flug = [798, -96];
     flugzeug(799, -201, 0.35, [0.86, 0.84, 0.78], [0.1, 0.3, 0.5]); flugzeug(792, -226, -0.8, [0.72, 0.5, 0.12], [0.2, 0.2, 0.2]); wrack(790, -262); rohr('technik', 800, 0, -122, 0.08, 0.06, 6, WEISS, 7); setze('stoffL', new T.ConeGeometry(0.42, 2.4, 10, 1, true).rotateZ(PI / 2 + 0.25).translate(1.2, 0, 0), 800, 5.7, -122, 0.5, [0.8, 0.3, 0.06]); for (i = 0; i < 6; i++) fass(781 + (i % 3) * 0.75, -128.5 + (i / 3 | 0) * 0.8, i % 2 ? ROT : ROST); kistenStapel(797, -155, 4); container(782, -188, 0.05, [0.16, 0.3, 0.28]); laterne(797.5, -132, 1, 0); laterne(797.5, -158, 1, 0); laterne(790, -84, 0, -1);
     // Kontrollturm: Betonschaft mit Farbband, Rundgang, schräge Kanzel, Wetterkuppel und Antennen
@@ -3084,10 +3102,10 @@ S.baueOrte = function (W, H) {
     var ux = 760, uz = -340; LD.frei.push([ux, uz, 17]); setze('ufoL', new T.SphereGeometry(4.4, 28, 12).scale(1, 0.24, 1).rotateZ(0.32), ux, 1.0, uz, 0.6, [0.72, 0.76, 0.8]); setze('fensterL', new T.SphereGeometry(1.7, 18, 10, 0, 6.283, 0, 1.6).scale(1, 0.85, 1).rotateZ(0.32), ux - 0.5, 1.75, uz + 0.2, 0.6, [0.4, 1.3, 0.8]); for (i = 0; i < 12; i++) { var w3 = i / 12 * 6.283, lx = Math.cos(w3) * 3.7, lz = Math.sin(w3) * 3.7; var p3 = lok(ux, uz, 0.6, lx, lz); kugel('leuchtL', p3[0], 1.32 + lx * 0.32, p3[1], 0.2, [0.3, 1.6, 0.8], 1, 1, 1, 7); } H.stamm(ux, uz, 4.1, 'ufo'); for (i = 0; i < 11; i++) { w3 = i / 11 * 6.283 + 0.3; LD.pflanze('rotfels', ux + Math.cos(w3) * 7, uz + Math.sin(w3) * 6.4, 0.5 + r() * 0.5, r() * 6, r()); } for (i = 0; i < 7; i++) { w3 = i / 7 * 6.283; var qx2 = ux + Math.cos(w3) * 12, qz2 = uz + Math.sin(w3) * 11, w4 = (i + 1) / 7 * 6.283, ox = ux + Math.cos(w4) * 12, oz = uz + Math.sin(w4) * 11; rohr('putz', qx2, 0, qz2, 0.05, 0.05, 1.1, [0.8, 0.35, 0.05], 6); if (i !== 1) box('stoffL', (qx2 + ox) / 2, 0.85, (qz2 + oz) / 2, Math.hypot(ox - qx2, oz - qz2), 0.1, 0.02, i % 2 ? [0.8, 0.12, 0.08] : WEISS, Math.atan2(-(oz - qz2), ox - qx2)); } ST.ufo = [760, -328]; schild(752, 1.0, -326.5, 3.2, 1.2, function (c, a, b) { c.fillStyle = '#efe9da'; c.fillRect(0, 0, a, b); text(c, 'WETTERBALLON', a / 2, b * 0.36, 44, '#111', a - 16, 900); text(c, 'Bitte weitergehen!', a / 2, b * 0.72, 32, '#a3160f', a - 16); });
   })();
 
-  // ───────── Berge: Sternwarte und Steinbruch ─────────
+  // \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Berge: Sternwarte und Steinbruch \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   (function () {
     var x = 224, z = -872, i; box('steinL', 214, 0, -858, 40, 0.12, 26, [0.72, 0.7, 0.66], 0, 0, 0, 4); if (kann('sternwarte')) { modell('sternwarte', 223, -870, 0, true); drehteil('sternwarte', 'kuppel', 223, -870, 0, 'y', 0.07, 300); } else { rohr('steinL', x, 0, z, 9.6, 9.6, 1.2, [0.76, 0.74, 0.7], 32); rohr('putz', x, 1.2, z, 9, 9, 4.8, [0.88, 0.87, 0.84], 32); rohr('putz', x, 5.8, z, 9.4, 9.4, 0.5, [0.7, 0.68, 0.64], 32); setze('kuppelL', new T.SphereGeometry(8.9, 36, 14, 0, PI * 2, 0, PI / 2), x, 6.3, z, 0, [0.82, 0.86, 0.9]); setze('technik', new T.SphereGeometry(9.02, 6, 14, -0.13 + PI / 2, 0.26, 0.05, 1.25), x, 6.3, z, 0, [0.12, 0.13, 0.15]); rohr('technik', x, 10.4, z + 3.4, 0.7, 0.8, 7.4, WEISS, 14, 0, 0.75); for (i = 0; i < 12; i++) { var w = i / 12 * 6.283; box('putz', x + Math.cos(w) * 9.1, 1.2, z + Math.sin(w) * 9.1, 0.5, 4.8, 0.5, [0.76, 0.74, 0.7], -w); if (i % 3) fenster(x + Math.cos(w + 0.26) * 8.98, 2.4, z + Math.sin(w + 0.26) * 8.98, 1.1, 1.8, PI / 2 - w - 0.26); } H.stamm(x, z, 9.5, 'haus'); W.haeuser.push({ x0: x - 9, z0: z - 9, x1: x + 9, z1: z + 9, y0: 0, h: 15.5 }); }
-    box('putz', 205, 0, -874, 14, 4.4, 9, [0.84, 0.82, 0.78]); box('putz', 205, 4.4, -874, 15, 0.4, 10, [0.55, 0.53, 0.5]); fest(205, -874, 14, 9, 5, 0, true); for (i = 0; i < 3; i++) fenster(200.5 + i * 3.2, 1.2, -869.5, 1.9, 1.7, 0); tuer(210.2, 0, -869.5, 1.5, 2.4, 0, BLAU); schild(204, 3.2, -869.42, 8.4, 0.85, function (c, a, b) { c.fillStyle = '#101a30'; c.fillRect(0, 0, a, b); text(c, '✦ Sternwarte Nebelkopf ✦', a / 2, b / 2, 50, '#dfe8ff', a - 24); }, 0, false); ST.stern = [211, -866]; ST.sternblick = [212, -822];
+    box('putz', 205, 0, -874, 14, 4.4, 9, [0.84, 0.82, 0.78]); box('putz', 205, 4.4, -874, 15, 0.4, 10, [0.55, 0.53, 0.5]); fest(205, -874, 14, 9, 5, 0, true); for (i = 0; i < 3; i++) fenster(200.5 + i * 3.2, 1.2, -869.5, 1.9, 1.7, 0); tuer(210.2, 0, -869.5, 1.5, 2.4, 0, BLAU); schild(204, 3.2, -869.42, 8.4, 0.85, function (c, a, b) { c.fillStyle = '#101a30'; c.fillRect(0, 0, a, b); text(c, '\u2726 Sternwarte Nebelkopf \u2726', a / 2, b / 2, 50, '#dfe8ff', a - 24); }, 0, false); ST.stern = [211, -866]; ST.sternblick = [212, -822];
     // Aussicht: Geländer und Fernrohre
     for (i = 0; i < 12; i++) { var gx = 190 + i * 4; rohr('blech', gx, 0, -818, 0.05, 0.05, 1.1, STAHL, 6); if (i < 11) { box('blech', gx + 2, 1.05, -818, 4, 0.07, 0.07, STAHL); box('blech', gx + 2, 0.55, -818, 4, 0.05, 0.05, STAHL); } } H.hindernis(190, -818.2, 234, -817.8, 1.1, 'zaun'); [198, 212, 226].forEach(function (q) { rohr('technik', q, 0, -819.5, 0.12, 0.09, 1.1, [0.2, 0.3, 0.36], 8); box('technik', q, 1.1, -819.5, 0.34, 0.26, 0.6, [0.2, 0.3, 0.36], 0, 0.12); H.stamm(q, -819.5, 0.25, 'fernrohr'); }); bank(204, -822, PI); bank(220, -822, PI); laterne(196, -826, 0, -1); laterne(230, -846, -1, 0); LD.autos.push(['klein', 186, -838, 0], ['van', 186, -830, 0]);
     // Steinbruch
@@ -3117,12 +3135,12 @@ S.baueOrte = function (W, H) {
     function bagger(px, pz, ry) { function p(lx, lz) { return lok(px, pz, ry, lx, lz); } var q; [-1.15, 1.15].forEach(function (s) { q = p(0, s); box('putz', q[0], 0, q[1], 3.8, 0.85, 0.62, [0.1, 0.1, 0.11], ry); for (var k = 0; k < 4; k++) { var e = p(-1.4 + k * 0.93, s * 1.29); setze('technik', new T.CylinderGeometry(0.3, 0.3, 0.06, 10).rotateX(PI / 2), e[0], 0.42, e[1], ry, [0.3, 0.3, 0.3]); } }); box('technik', px, 0.95, pz, 3.6, 0.3, 2.6, DUNKEL, ry); q = p(-0.6, 0); box('technik', q[0], 1.25, q[1], 2.5, 1.35, 2.5, GELB, ry); q = p(0.9, -0.72); box('technik', q[0], 1.25, q[1], 1.3, 1.95, 1.05, GELB, ry); q = p(1.0, -0.72); box('fensterL', q[0], 2.0, q[1], 1.25, 0.95, 1.1, [0.5, 0.55, 0.6], ry); q = p(1.0, 0.4); box('technik', q[0], 1.4, q[1], 0.42, 4.6, 0.42, GELB, ry, 0, -0.75); q = p(4.0, 0.4); box('technik', q[0], 1.0, q[1], 0.34, 3.7, 0.34, GELB, ry, 0, 0.18); q = p(4.0, 0.4); box('technik', q[0], 0.1, q[1], 1.0, 1.0, 1.2, [0.35, 0.34, 0.33], ry, 0, 0.3); H.stamm(px, pz, 2.1, 'bagger'); q = p(4, 0.4); H.stamm(q[0], q[1], 0.8, 'bagger'); }
   })();
 
-  // ───────── Wald: Camping, See, Sägewerk, Jagdhütte, Hochsitze ─────────
+  // \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Wald: Camping, See, Sägewerk, Jagdhütte, Hochsitze \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   (function () {
     var i; function zelt(x, z, ry, c) { if (LD.dinge && kann('zelt')) { LD.dinge.push(['zelt', x, z, Math.atan2(-758 - x, -116 - z), c]); return; } flaeche('stoffL', [[-1.6, 0, 1.25], [1.6, 0, 1.25], [1.4, 1.5, 0], [-1.4, 1.5, 0]], x, 0, z, ry, c); flaeche('stoffL', [[1.6, 0, -1.25], [-1.6, 0, -1.25], [-1.4, 1.5, 0], [1.4, 1.5, 0]], x, 0, z, ry, [c[0] * 0.85, c[1] * 0.85, c[2] * 0.85]); flaeche('stoffL', [[1.6, 0, 1.25], [1.6, 0, -1.25], [1.4, 1.5, 0]], x, 0, z, ry, [c[0] * 1.15, c[1] * 1.15, c[2] * 1.15]); flaeche('stoffL', [[-1.6, 0, -1.25], [-1.6, 0, 1.25], [-1.4, 1.5, 0]], x, 0, z, ry, [0.08, 0.08, 0.09]); H.stamm(x, z, 1.3, 'zelt'); }
     function wohnwagen(x, z, ry, c) { box('putz', x, 0.55, z, 5, 1.9, 2.2, WEISS, ry); box('putz', x, 1.05, z, 5.04, 0.35, 2.24, c, ry); box('putz', x, 2.45, z, 4.6, 0.18, 2.0, [0.8, 0.8, 0.78], ry); var p; [-1.4, 1].forEach(function (s) { p = lok(x, z, ry, s, 1.11); fenster(p[0], 1.35, p[1], 1.0, 0.7, ry); }); p = lok(x, z, ry, 0, 1.12); tuer(p[0], 0.55, p[1], 0.7, 1.75, ry, WEISS); [-1.1, 1.1].forEach(function (s) { p = lok(x, z, ry, 0, s); setze('putz', new T.CylinderGeometry(0.33, 0.33, 0.2, 12).rotateX(PI / 2), p[0], 0.33, p[1], ry, DUNKEL); }); p = lok(x, z, ry, 3, 0); box('technik', p[0], 0.5, p[1], 1.4, 0.1, 0.12, STAHL, ry); p = lok(x, z, ry, 0, 2.4); flaeche('stoffL', [[-2.1, 2.0, 1.2], [2.1, 2.0, 1.2], [2.1, 2.35, -1.2], [-2.1, 2.35, -1.2]], p[0], 0, p[1], ry, c); [-2, 2].forEach(function (s) { p = lok(x, z, ry, s, 3.5); rohr('blech', p[0], 0, p[1], 0.03, 0.03, 2.05, STAHL, 5); }); fest(x, z, 5, 2.2, 2.6, ry); }
     zelt(-764, -96, 0.3, [0.62, 0.24, 0.06]); zelt(-774, -106, 1.2, [0.1, 0.32, 0.4]); zelt(-772, -122, 2.0, [0.24, 0.36, 0.12]); zelt(-756, -136, 2.8, [0.58, 0.42, 0.08]); zelt(-742, -140, -0.4, [0.36, 0.1, 0.18]); wohnwagen(-726, -128, 0.5, [0.12, 0.35, 0.4]); wohnwagen(-716, -116, 0.9, [0.62, 0.28, 0.1]); wohnwagen(-750, -86, 3.0, [0.2, 0.36, 0.16]);
-    feuer(-758, -116); ST.feuer = [-758, -112]; ST.camp = [-744, -112]; tisch(-748, -124, 0.4); tisch(-766, -112, 1.3); bank(-754, -119.5, PI); box('holzL', -782, 0, -134, 8, 2.9, 5, HOLZ); satteldach('wellL', -782, 2.9, -134, 8, 5, 1.2, GRUEN, 0, 'holzL', HOLZ, 0.4); tuer(-784, 0, -131.5, 0.9, 2, 0, WEISS); tuer(-780, 0, -131.5, 0.9, 2, 0, WEISS); fest(-782, -134, 8, 5, 4, 0, true); schild(-782, 2.3, -131.4, 3, 0.5, function (c, a, b) { c.fillStyle = '#eee7d3'; c.fillRect(0, 0, a, b); text(c, 'Duschen (kalt)', a / 2, b / 2, 32, '#1d3a22', a - 10); }, 0, false); ST.dusche = [-778, -127]; schild(-714, 1.5, -80, 5.4, 1.5, function (c, a, b) { c.fillStyle = '#23401f'; c.fillRect(0, 0, a, b); text(c, 'Camping', a / 2, b * 0.34, 62, '#f4e6b8', a - 30, 900); text(c, '„Zur feuchten Socke“', a / 2, b * 0.74, 42, '#f4e6b8', a - 30); }); [-2.4, 2.4].forEach(function (s) { box('holzL', -714 + s, 0, -80, 0.16, 1.7, 0.16, HOLZ2); }); LD.autos.push(['van', -736, -120, 0.6], ['kombi', -748, -98, 0.2]); laterne(-740, -108, -1, 0);
+    feuer(-758, -116); ST.feuer = [-758, -112]; ST.camp = [-744, -112]; tisch(-748, -124, 0.4); tisch(-766, -112, 1.3); bank(-754, -119.5, PI); box('holzL', -782, 0, -134, 8, 2.9, 5, HOLZ); satteldach('wellL', -782, 2.9, -134, 8, 5, 1.2, GRUEN, 0, 'holzL', HOLZ, 0.4); tuer(-784, 0, -131.5, 0.9, 2, 0, WEISS); tuer(-780, 0, -131.5, 0.9, 2, 0, WEISS); fest(-782, -134, 8, 5, 4, 0, true); schild(-782, 2.3, -131.4, 3, 0.5, function (c, a, b) { c.fillStyle = '#eee7d3'; c.fillRect(0, 0, a, b); text(c, 'Duschen (kalt)', a / 2, b / 2, 32, '#1d3a22', a - 10); }, 0, false); ST.dusche = [-778, -127]; schild(-714, 1.5, -80, 5.4, 1.5, function (c, a, b) { c.fillStyle = '#23401f'; c.fillRect(0, 0, a, b); text(c, 'Camping', a / 2, b * 0.34, 62, '#f4e6b8', a - 30, 900); text(c, '\u201eZur feuchten Socke\u201c', a / 2, b * 0.74, 42, '#f4e6b8', a - 30); }); [-2.4, 2.4].forEach(function (s) { box('holzL', -714 + s, 0, -80, 0.16, 1.7, 0.16, HOLZ2); }); LD.autos.push(['van', -736, -120, 0.6], ['kombi', -748, -98, 0.2]); laterne(-740, -108, -1, 0);
     function feuer(x, z) { for (var k = 0; k < 10; k++) { var w = k / 10 * 6.283; kugel('steinL', x + Math.cos(w) * 0.85, 0.08, z + Math.sin(w) * 0.85, 0.2, [0.6, 0.58, 0.55], 1, 0.8, 1, 6); } for (k = 0; k < 5; k++) box('holzL', x + Math.cos(k * 1.26) * 0.25, 0.04, z + Math.sin(k * 1.26) * 0.25, 0.12, 0.95, 0.12, [0.16, 0.1, 0.07], k * 1.26, 0, 0.7); LD.feuer = LD.feuer || []; LD.feuer.push([x, z, 0.75]); H.stamm(x, z, 0.8, 'feuer'); }
     // Bootssteg am See
     for (var z = 3; z < 33; z += 0.45) box('holzL', -764, 0.03, z + 0.2, 4.4, 0.1, 0.4, [0.6 + r() * 0.1, 0.5 + r() * 0.08, 0.38]); for (z = 6; z < 34; z += 4) [-2.1, 2.1].forEach(function (s) { rohr('holzL', -764 + s, -5, z, 0.13, 0.13, 5.6, HOLZ2, 7); H.stamm(-764 + s * 1.05, z, 0.18, 'pfahl'); }); H.hindernis(-766.4, 32.8, -761.6, 33.2, 0.8, 'zaun'); ST.see = [-764, 29]; boot(-769.6, 20, 1.45, [0.5, 0.12, 0.08]); boot(-758.6, 26, 1.7, [0.1, 0.3, 0.32]);
@@ -3137,23 +3155,23 @@ S.baueOrte = function (W, H) {
     function hochsitz(x, z2, ry) { if (LD.dinge && kann('hochsitz')) { LD.dinge.push(['hochsitz', x, z2, ry]); return; } [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (e) { var p = lok(x, z2, ry, e[0] * 1.15, e[1] * 1.15); box('holzL', p[0], 0, p[1], 0.16, 4.2, 0.16, HOLZ2, ry, e[1] * -0.05, e[0] * 0.05); }); box('holzL', x, 3.9, z2, 2.4, 0.12, 2.4, HOLZ, ry); box('holzL', x, 4.0, z2, 2.1, 1.0, 2.1, HOLZ, ry); var g = lok(x, z2, ry, 0, 0); box('putz', g[0], 5.0, g[1], 1.9, 0.75, 1.9, DUNKEL, ry); [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (e) { var p = lok(x, z2, ry, e[0] * 0.98, e[1] * 0.98); box('holzL', p[0], 4.9, p[1], 0.14, 0.95, 0.14, HOLZ, ry); }); box('holzL', x, 5.8, z2, 2.8, 0.12, 2.8, GRUEN, ry, 0.12); [-0.3, 0.3].forEach(function (s) { var p = lok(x, z2, ry, s, 2.3); box('holzL', p[0], 0, p[1], 0.09, 4.4, 0.09, HOLZ2, ry, -0.27); }); for (var k = 0; k < 9; k++) { var p2 = lok(x, z2, ry, 0, 2.3 - k * 0.125); box('holzL', p2[0], 0.35 + k * 0.43, p2[1], 0.66, 0.07, 0.07, HOLZ, ry); } H.stamm(x, z2, 1.3, 'hochsitz'); }
   })();
 
-  // ───────── Strommasten, Wegweiser, Werbetafeln ─────────
+  // \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Strommasten, Wegweiser, Werbetafeln \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   (function () {
     function masten(k, von, bis, seite) { var e = LD.kanten.filter(function (q) { return q.k === k; })[0], alt = null; if (!e) return; for (var s = von; s < Math.min(bis, e.len - 10); s += 34) { var p = LD.punkt(e, s), l = Math.hypot(p[2], p[3]) || 1, nx = -p[3] / l * seite, nz = p[2] / l * seite, x = p[0] + nx * 11, z = p[1] + nz * 11, ry = Math.atan2(-p[3], p[2]) + PI / 2, o = LD.naechsteStrasse(x, z); if ((o && o.d < 7) || LD.abstand(x, z) < 1) { alt = null; continue; } rohr('holzL', x, 0, z, 0.17, 0.12, 8.6, HOLZ2, 7); box('holzL', x, 7.7, z, 2.4, 0.14, 0.14, HOLZ2, ry); H.stamm(x, z, 0.22, 'mast'); var hier = [-1.05, 0, 1.05].map(function (q) { var a = lok(x, z, ry, q, 0); rohr('putz', a[0], 7.84, a[1], 0.06, 0.05, 0.2, [0.4, 0.5, 0.48], 6); return a; }); if (alt) hier.forEach(function (a, i) { var b = alt[i], n = 5; for (var t = 0; t < n; t++) { var u = t / n, v = (t + 1) / n, y0 = 8.04 - Math.sin(u * PI) * 0.9, y1 = 8.04 - Math.sin(v * PI) * 0.9, x0 = b[0] + (a[0] - b[0]) * u, z0 = b[1] + (a[1] - b[1]) * u, x1 = b[0] + (a[0] - b[0]) * v, z1 = b[1] + (a[1] - b[1]) * v; B('putz').vier([x0, y0, z0 + 0.02], [x1, y1, z1 + 0.02], [x1, y1 + 0.035, z1], [x0, y0 + 0.035, z0], [0, 1, 0], [0, 0], [1, 0], [1, 1], [0, 1], DUNKEL); } }); alt = hier; } }
     masten('bo', 110, 340, 1); masten('ring-ON', 20, 320, 1); masten('ring-O', 60, 250, -1); masten('ring-OS', 20, 330, -1); masten('bs', 110, 300, 1); masten('ring-S', 20, 270, -1);
     function wegweiser(k, dx, dz, zeilen) { var q = LD.knoten[k], x = q.x + dx, z = q.z + dz, h = 0.62; for (var v = 0; v < 6; v++) { var o = LD.naechsteStrasse(x, z); if (!o || o.d > o.e.halb + 1.6) break; x += Math.sign(dx) * 1.5; z += Math.sign(dz) * 1.5; } [-1.3, 1.3].forEach(function (s) { rohr('blech', x + s, 0, z - 0.05, 0.05, 0.05, 1.2 + zeilen.length * h, STAHL, 6); }); H.stamm(x, z, 0.9, 'schild'); schild(x, 1.2, z, 3.7, zeilen.length * h, function (c, a, b) { c.fillStyle = '#f2bd12'; c.fillRect(0, 0, a, b); c.strokeStyle = '#1a1a1a'; c.lineWidth = 4; c.strokeRect(5, 5, a - 10, b - 10); zeilen.forEach(function (t, i) { text(c, t, 18, (i + 0.5) * b / zeilen.length, 34, '#15151a', a - 34, 700, 'left'); }); }); }
-    wegweiser('S', 9, -9, ['↓ Hinterdupfing', '← Kieferngrund', '→ Staubtal', '↑ Neon-City']); wegweiser('N', 10, 10, ['← Steinbruch', '→ Sternwarte', '↓ Neon-City']); wegweiser('W', 10, 10, ['← Camping · Hechtsee', '↑ Sägewerk · ↓ Jagdhütte', '→ Neon-City']); wegweiser('O', -11, 11, ['→ Flugplatz · Motel', '↑ Gebirge · ↓ Schrott', '← Neon-City']); wegweiser('NO', 12, -8, ['↑ Sternwarte Nebelkopf', 'Winterreifen? Mutig.']); wegweiser('NW', 10, -10, ['↑ Steinbruch Grollmann']); wegweiser('SW', 10, 10, ['↓ Hof Huber', '→ Hinterdupfing']); wegweiser('SO', 11, 10, ['↓ Hof Sommer', '← Hinterdupfing']); wegweiser('ON', 12, 10, ['→ Flugplatz (Umweg)', 'Hier landet nix. Sagt man.']); wegweiser('OS', 12, -9, ['→ Schrottplatz']); wegweiser('WS', -10, 10, ['← Jagdhütte']); wegweiser('WN', -10, 10, ['← Sägewerk']);
+    wegweiser('S', 9, -9, ['\u2193 Hinterdupfing', '\u2190 Kieferngrund', '\u2192 Staubtal', '\u2191 Neon-City']); wegweiser('N', 10, 10, ['\u2190 Steinbruch', '\u2192 Sternwarte', '\u2193 Neon-City']); wegweiser('W', 10, 10, ['\u2190 Camping · Hechtsee', '\u2191 Sägewerk · \u2193 Jagdhütte', '\u2192 Neon-City']); wegweiser('O', -11, 11, ['\u2192 Flugplatz · Motel', '\u2191 Gebirge · \u2193 Schrott', '\u2190 Neon-City']); wegweiser('NO', 12, -8, ['\u2191 Sternwarte Nebelkopf', 'Winterreifen? Mutig.']); wegweiser('NW', 10, -10, ['\u2191 Steinbruch Grollmann']); wegweiser('SW', 10, 10, ['\u2193 Hof Huber', '\u2192 Hinterdupfing']); wegweiser('SO', 11, 10, ['\u2193 Hof Sommer', '\u2190 Hinterdupfing']); wegweiser('ON', 12, 10, ['\u2192 Flugplatz (Umweg)', 'Hier landet nix. Sagt man.']); wegweiser('OS', 12, -9, ['\u2192 Schrottplatz']); wegweiser('WS', -10, 10, ['\u2190 Jagdhütte']); wegweiser('WN', -10, 10, ['\u2190 Sägewerk']);
     function tafel(x, z, ry, malen) { if (LD.abstand(x, z) < 1) return; LD.frei.push([x, z, 6]); schild(x, 2.6, z, 9, 3.6, malen, ry); [-3.4, 3.4].forEach(function (s) { var p = lok(x, z, ry, s, -0.15); rohr('technik', p[0], 0, p[1], 0.14, 0.14, 6, ROST, 7); H.stamm(p[0], p[1], 0.22, 'mast'); }); }
-    tafel(486, 14, 0.25, function (c, a, b) { c.fillStyle = '#c9a63a'; c.fillRect(0, 0, a, b); text(c, 'Plörringer', a / 2, b * 0.34, 150, '#5a1508', a - 60, 900); text(c, 'Kost’ fast nix. Schmeckt auch so.', a / 2, b * 0.74, 48, '#3a2408', a - 60); }); tafel(560, 160, -0.3, function (c, a, b) { c.fillStyle = '#0b2a1f'; c.fillRect(0, 0, a, b); c.strokeStyle = '#d0b060'; c.lineWidth = 8; c.strokeRect(16, 16, a - 32, b - 32); text(c, 'HOSCH', a / 2, b * 0.4, 160, '#e8cf86', a - 90, 900); text(c, 'Königlich herb. Unverschämt gut.', a / 2, b * 0.76, 44, '#e9e2cc', a - 80, 500); }); tafel(-486, 30, -0.2, function (c, a, b) { c.fillStyle = '#e8dfc8'; c.fillRect(0, 0, a, b); text(c, 'Bitte die Wildschweine', a / 2, b * 0.28, 70, '#1c3a22', a - 60); text(c, 'nicht duzen!', a / 2, b * 0.56, 86, '#a3160f', a - 60, 900); text(c, 'Ihr Forstamt Kieferngrund', a / 2, b * 0.84, 36, '#444', a - 60, 500); }); tafel(26, -470, 0.15, function (c, a, b) { c.fillStyle = '#1a3a63'; c.fillRect(0, 0, a, b); text(c, 'Nebelkamm', a / 2, b * 0.3, 110, '#eaf2ff', a - 60, 900); text(c, 'Skilift seit 1987 „kurz defekt“', a / 2, b * 0.68, 48, '#bcd4f2', a - 60, 500); }); tafel(-32, 466, 0.1, function (c, a, b) { c.fillStyle = '#f0e2b6'; c.fillRect(0, 0, a, b); text(c, 'Hinterdupfing', a / 2, b * 0.32, 110, '#5a2a12', a - 60, 900); text(c, 'Einwohner: 41. Kühe: 212. Ampeln: 0.', a / 2, b * 0.72, 46, '#3a2a18', a - 60, 600); }); tafel(690, 180, -0.4, function (c, a, b) { c.fillStyle = '#5b2436'; c.fillRect(0, 0, a, b); text(c, 'Dr. Eberle', a / 2, b * 0.3, 96, '#ffd9b0', a - 60, 900); text(c, 'Kakteen-Entfernung. Diskret.', a / 2, b * 0.7, 54, '#fff', a - 60, 500); });
+    tafel(486, 14, 0.25, function (c, a, b) { c.fillStyle = '#c9a63a'; c.fillRect(0, 0, a, b); text(c, 'Plörringer', a / 2, b * 0.34, 150, '#5a1508', a - 60, 900); text(c, 'Kost\u2019 fast nix. Schmeckt auch so.', a / 2, b * 0.74, 48, '#3a2408', a - 60); }); tafel(560, 160, -0.3, function (c, a, b) { c.fillStyle = '#0b2a1f'; c.fillRect(0, 0, a, b); c.strokeStyle = '#d0b060'; c.lineWidth = 8; c.strokeRect(16, 16, a - 32, b - 32); text(c, 'HOSCH', a / 2, b * 0.4, 160, '#e8cf86', a - 90, 900); text(c, 'Königlich herb. Unverschämt gut.', a / 2, b * 0.76, 44, '#e9e2cc', a - 80, 500); }); tafel(-486, 30, -0.2, function (c, a, b) { c.fillStyle = '#e8dfc8'; c.fillRect(0, 0, a, b); text(c, 'Bitte die Wildschweine', a / 2, b * 0.28, 70, '#1c3a22', a - 60); text(c, 'nicht duzen!', a / 2, b * 0.56, 86, '#a3160f', a - 60, 900); text(c, 'Ihr Forstamt Kieferngrund', a / 2, b * 0.84, 36, '#444', a - 60, 500); }); tafel(26, -470, 0.15, function (c, a, b) { c.fillStyle = '#1a3a63'; c.fillRect(0, 0, a, b); text(c, 'Nebelkamm', a / 2, b * 0.3, 110, '#eaf2ff', a - 60, 900); text(c, 'Skilift seit 1987 \u201ekurz defekt\u201c', a / 2, b * 0.68, 48, '#bcd4f2', a - 60, 500); }); tafel(-32, 466, 0.1, function (c, a, b) { c.fillStyle = '#f0e2b6'; c.fillRect(0, 0, a, b); text(c, 'Hinterdupfing', a / 2, b * 0.32, 110, '#5a2a12', a - 60, 900); text(c, 'Einwohner: 41. Kühe: 212. Ampeln: 0.', a / 2, b * 0.72, 46, '#3a2a18', a - 60, 600); }); tafel(690, 180, -0.4, function (c, a, b) { c.fillStyle = '#5b2436'; c.fillRect(0, 0, a, b); text(c, 'Dr. Eberle', a / 2, b * 0.3, 96, '#ffd9b0', a - 60, 900); text(c, 'Kakteen-Entfernung. Diskret.', a / 2, b * 0.7, 54, '#fff', a - 60, 500); });
   })();
 
-  // ── Viertel rund um die Stadt und Küstenorte (stadt-land-kueste.js) ──
+  // \u2500\u2500 Viertel rund um die Stadt und Küstenorte (stadt-land-kueste.js) \u2500\u2500
   var BAUKASTEN = { zufall: r, box: box, rohr: rohr, kugel: kugel, setze: setze, flaeche: flaeche, satteldach: satteldach, lok: lok, fest: fest, fenster: fenster, tuer: tuer, zaun: zaun, bank: bank, tisch: tisch, schirm: schirmBauen, liege: liege, fass: fass, kisten: kistenStapel, container: container, laterne: laterne, baum: baum, hausDorf: hausDorf, pflaster: pflaster, kann: kann, modell: modell, hecke: hecke, zwerg: zwerg, garten: garten, schild: schild, text: text }; if (S.baueKueste) S.baueKueste(W, H, BAUKASTEN);
   if (S.baueLandDinge) S.baueLandDinge(W, H, BAUKASTEN); if (S.sprungAutos) S.sprungAutos();
   // Was höher als ein Transporter ist, wird vor der Figur durchsichtig wie ein Haus (Autostapel, Türme, Silos)
   W.kisten.forEach(function (k) { var b = k.x1 - k.x0, t = k.z1 - k.z0; if (k.h < 3.3 || b < 1.4 || t < 1.4 || b > 40 || t > 40 || Math.max(Math.abs(k.x0), Math.abs(k.z0)) < 256) return; for (var i = 0; i < W.haeuser.length; i++) { var h = W.haeuser[i]; if (h.x0 < k.x1 && h.x1 > k.x0 && h.z0 < k.z1 && h.z1 > k.z0) return; } W.haeuser.push({ x0: k.x0, z0: k.z0, x1: k.x1, z1: k.z1, y0: 0, h: k.h, still: true }); });
   LD.dreher = (LD.dreher || []).concat(DREHER);
-  // ── Stoffe anmelden ──
+  // \u2500\u2500 Stoffe anmelden \u2500\u2500
   function st(o) { return new T.MeshStandardMaterial(Object.assign({ vertexColors: true, roughness: 0.85 }, o)); } var at = S.fertig(new T.CanvasTexture(ac)); at.colorSpace = T.SRGBColorSpace; at.anisotropy = S.aniso || 4; var fe = st({ roughness: 0.12, metalness: 0.35, color: 0x27343f, emissive: 0xffc67a, emissiveIntensity: 0, envMapIntensity: 1.4 }), si = st({ map: at, emissive: 0xffffff, emissiveMap: at, emissiveIntensity: 0, roughness: 0.6 }), le = new T.MeshBasicMaterial({ vertexColors: true });
   for (var hi = nH0; hi < W.haeuser.length; hi++) { var hh = W.haeuser[hi]; if (hh.y0 > 0 || hh.still) continue; hh.land = true; var hm = Math.max(Math.abs(hh.x0), Math.abs(hh.z0)); hh.innen = hm < 440 && LD.insel(hh.x0, hh.z0) > -5 ? (hh.stadtHalle ? 'halle' : null) : 'haus'; }
   function innen(x, z, art) { W.haeuser.forEach(function (h) { if (h.land && x >= h.x0 && x <= h.x1 && z >= h.z0 && z <= h.z1) h.innen = art; }); }
@@ -3170,7 +3188,7 @@ S.baueOrte = function (W, H) {
 ;/* Neon-City, Umland: Tiere mit Skelett. Alle Tiere einer Art in einem Rutsch (InstancedMesh), Knochenlage je Tier in einer kleinen Daten-Textur.
    Braucht die Modelle aus stadt-land-daten.js (S.landForm, S.landStoff, S.LANDDATEN).
      var T = S.baueTiere(szene, { handy: false, max: 60 });            // arten: ['hirsch', 'kuh'] = nur diese laden (sonst alle vorhandenen)
-     T.arten.hirsch → { laenge, hoehe, breite, schritt, trab, galopp }  // Tempo in m/s, bei dem die Gangart natürlich aussieht
+     T.arten.hirsch \u2192 { laenge, hoehe, breite, schritt, trab, galopp }  // Tempo in m/s, bei dem die Gangart natürlich aussieht
      T.beginn(); T.zeige(t, dt) je Tier; T.ende();                      // jedes Bild; t muss dasselbe Objekt bleiben (es merkt sich den Takt)
      t = { art, x, z, y: 0, h, tempo, s: 1, farbe: 0xffffff, haltung: 'steht' | 'frisst' | 'liegt' | 'tot', blick: Winkel (freiwillig) }
      h: Blickrichtung, vorn = (cos h, -sin h).  T.netze = alle InstancedMesh (zum Nachflicken für die Bodenhöhe: Material und customDepthMaterial).
@@ -3179,7 +3197,7 @@ S.baueOrte = function (W, H) {
 'use strict';
 var S = window.Stadt = window.Stadt || {}, T3 = null;
 var NB = 20, RUMPF = 0, HINTEN = 1, HALS = 2, HALS2 = 3, KOPF = 4, OHRL = 5, OHRR = 6, SCHW = 7, BEIN = 8, PI = Math.PI, ZP = PI * 2;
-/* v = [Schritt, Trab, Galopp] in m/s; sk/se: Schrittlänge = sk · Beinlänge · (v/√(g·Bein))^se; nick/bieg/hub: Wippen, Rückenbeugung, Hub im Galopp;
+/* v = [Schritt, Trab, Galopp] in m/s; sk/se: Schrittlänge = sk · Beinlänge · (v/\u221a(g·Bein))^se; nick/bieg/hub: Wippen, Rückenbeugung, Hub im Galopp;
    fv/fh: Einknicken vorn/hinten beim Vorschwingen; fers: Ferse hebt beim Abstoßen; hoch: Fußhub; lauf: Hals im [Schritt, Trab, Galopp]; atem: Atemzüge je Sekunde */
 var WERTE = {
   hirsch: { v: [1.3, 3.6, 12], nick: 0.085, bieg: 0.20, hub: 0.055, fv: 1.35, fh: 0.55, fers: 0.18, hoch: 0.11, lauf: [-0.10, -0.02, -0.22], atem: 0.25, schw: -0.9, wedel: 0.3, geweih: 0.42 },
@@ -3274,7 +3292,7 @@ S.baueTiere = function (szene, o) {
     for (nick = 0; nick > -0.24 && !best; nick -= 0.02) for (w = 0; w < 2.3; w += 0.02) if (spitze(nick, w) < 0.015 * A.L) { best = [nick, w]; break; }
     best = best || [-0.22, 2.2]; return { nick: best[0], h1: -best[1] * 0.6, h2: -best[1] * 0.4, k: kz - kopf0 - best[0] + best[1] };
   }
-  // Liegen: absolute Winkel der Knochen (0 = nach vorn, -90° = nach unten) → Drehung gegenüber der Ruhestellung
+  // Liegen: absolute Winkel der Knochen (0 = nach vorn, -90° = nach unten) \u2192 Drehung gegenüber der Ruhestellung
   function liegen(A) {
     var g = PI / 180, v = A.W.sphinx ? [-112, 4, -4] : A.W.hops ? [-100, -60, -8] : [-118, 6, -176], h = A.W.sphinx ? [-28, -158, -3] : A.W.hops ? [-20, -165, -2] : [-34, -157, -4], q = A.bein, w = function (z, r) { return wrap(z * g - r); };
     var tief = A.un + 0.012 * A.L;   // Bauch sinkt leicht ins Gras; Oberarm und Oberschenkel so drehen, dass Knie und Ferse knapp über dem Boden liegen
@@ -3385,7 +3403,7 @@ function klemm(v, a, b) { return v < a ? a : v > b ? b : v; }
 function wrap(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
 function kg(n) { return (Math.round(n * 10) / 10).toFixed(1).replace('.', ',') + ' kg'; }
 
-// ───────────── Tiere ─────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Tiere \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 // v = [bummeln, rennen] m/s, scheu = ab dieser Nähe flieht es, lohn = Geld für erlegtes Wild (minus = Bauer schimpft)
 var ART = {
   kuh: { n: 'Kuh', v: [0.7, 4.2], scheu: 2.6, hp: 300, r: 1.05, lohn: -120, zahm: true },
@@ -3408,20 +3426,20 @@ var HERDEN = [
 ];
 var KUHNAMEN = ['Elfriede', 'Berta', 'Resi', 'Chantal', 'Uschi', 'Frau Doktor', 'Lola', 'Mandy', 'Gisela', 'Beyoncé'];
 
-// ───────────── Fische ───────────── [Name, von kg, bis kg, € je kg, Häufigkeit, Wasser: s = See, m = Meer, b = beides]
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Fische \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 [Name, von kg, bis kg, \u20ac je kg, Häufigkeit, Wasser: s = See, m = Meer, b = beides]
 var FISCHE = [
-  ['Rotfeder', 0.1, 0.9, 60, 9, 's'], ['Barsch', 0.2, 1.8, 55, 8, 's'], ['Karpfen', 2, 14, 16, 5, 's'], ['Hecht', 1.5, 13, 24, 5, 's'], ['Zander', 1, 8, 34, 4, 's'], ['Wels „Dieter“', 25, 78, 14, 0.7, 's'],
+  ['Rotfeder', 0.1, 0.9, 60, 9, 's'], ['Barsch', 0.2, 1.8, 55, 8, 's'], ['Karpfen', 2, 14, 16, 5, 's'], ['Hecht', 1.5, 13, 24, 5, 's'], ['Zander', 1, 8, 34, 4, 's'], ['Wels \u201eDieter\u201c', 25, 78, 14, 0.7, 's'],
   ['Makrele', 0.2, 1.2, 60, 9, 'm'], ['Hering', 0.1, 0.4, 90, 9, 'm'], ['Dorsch', 1, 9, 26, 6, 'm'], ['Wolfsbarsch', 0.8, 6, 40, 4, 'm'], ['Steinbutt', 1.5, 9, 48, 2.5, 'm'], ['Hai (klein, aber sauer)', 18, 64, 20, 0.8, 'm'],
   ['Aal', 0.3, 2.5, 60, 4, 'b'], ['Goldfisch mit Vorstrafen', 0.1, 0.2, 4000, 0.6, 'b']
 ];
 var KRAM = [
   ['Gummistiefel (links)', 5], ['Gummistiefel (auch links)', 8], ['Einkaufswagen-Chip', 1], ['Handy. Es klingelt noch.', 60], ['Perücke, gut erhalten', 25], ['Ortsschild Hinterdupfing', 90],
-  ['Goldzahn', 420], ['Fahrradschloss ohne Fahrrad', 4], ['Flaschenpost: „Sitze auf der Möweninsel. Bringt Bier.“', 30], ['Kennzeichen von Kalles altem Auto', 45], ['Badehose, Größe XXL', 12], ['Navi: „Sie haben Ihr Ziel erreicht.“', 70]
+  ['Goldzahn', 420], ['Fahrradschloss ohne Fahrrad', 4], ['Flaschenpost: \u201eSitze auf der Möweninsel. Bringt Bier.\u201c', 30], ['Kennzeichen von Kalles altem Auto', 45], ['Badehose, Größe XXL', 12], ['Navi: \u201eSie haben Ihr Ziel erreicht.\u201c', 70]
 ];
 // Wo man angeln kann: [Punkt aus LD.stelle, Verschiebung x/z, Wasser]
 var ANGEL = [['pier', 0, 1, 'm'], ['altsteg', 1, 0, 'm'], ['strandsteg', -1, 0, 'm'], ['jacht', 0, 3, 'm'], ['mole', -1, 0, 'm'], ['kapsteg', 1, 0, 'm'], ['see', 0, 0, 's']];
 
-// ───────────── Gartenzwerge ───────────── [x, z, Name, Spruch]
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Gartenzwerge \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 [x, z, Name, Spruch]
 var ZWERGE = [
   ['kirche', -9, -11, 'Hochwürden Knut', 'Er hat gebeichtet. Es dauerte drei Stunden.'], ['teich', 9, 6, 'Schwimmer-Siggi', 'Kann nicht schwimmen. Wollte es keinem sagen.'], ['hofa', 14, -15, 'Bauer Bodo', 'Er riecht nach Huhn und schweigt.'],
   ['hofb', -14, 12, 'Hanf-Hannes', 'Er grinst. Er hört nicht mehr auf.'], ['bar', 9, 7, 'Cocktail-Conny', 'Schirmchen im Hut. Null Reue.'], ['camp', -12, 14, 'Socken-Sepp', 'Er hatte nie Schuhe. Jetzt weißt du es.'],
@@ -3430,7 +3448,7 @@ var ZWERGE = [
   ['ufo', 9, 8, 'Alien-Alfons', 'Der einzige Zwerg mit Entführungserfahrung.'], ['tower', 12, 11, 'Tower-Torben', 'Landeerlaubnis: verweigert.'], ['schrott', -17, 13, 'Kotflügel-Karl', 'Leicht verbeult, innen top.'],
   ['garten2', 9, 12, 'Der Vorsitzende', 'Er will den Vorfall protokollieren.'], ['sandkasten', 10, 8, 'Förmchen-Falk', 'Dein Namensvetter. Bisschen kleiner.'], ['docks', 26, 24, 'Container-Cem', 'Reiste als Tomatensoße.'],
   ['zollturm', -8, 11, 'Zöllner Zacharias', 'Er hat nichts anzumelden.'], ['rummel', 13, -8, 'Karussell-Kurti', 'Ihm ist seit 1998 schlecht.'], ['leuchtturm', 9, 8, 'Leucht-Ludwig', 'Trägt nachts Sonnenbrille.'],
-  ['kap', -14, -13, 'Freiherr von Gips', 'Er verlangt, gesiezt zu werden.'], ['endstation', -21, 9, 'Dosenbier-Detlef', 'Voll. In jeder Hinsicht.'], ['schatz', 7, 7, 'Käpt’n Kies', 'Er bewacht etwas. Es liegt ganz nah.']
+  ['kap', -14, -13, 'Freiherr von Gips', 'Er verlangt, gesiezt zu werden.'], ['endstation', -21, 9, 'Dosenbier-Detlef', 'Voll. In jeder Hinsicht.'], ['schatz', 7, 7, 'Käpt\u2019n Kies', 'Er bewacht etwas. Es liegt ganz nah.']
 ];
 
 var CSS = '.sl-angel{position:absolute;right:calc(12px + env(safe-area-inset-right));bottom:calc(120px + env(safe-area-inset-bottom));z-index:7;display:none;flex-direction:column;align-items:flex-end;gap:8px;width:min(230px,58vw)}.sl-angel.sl-an{display:flex}'
@@ -3446,7 +3464,7 @@ S.baueLandleben = function (E) {
   function frei(x, z, r) { return LD.abstand(x, z) > 1.4 && !W.schieb(x, z, r); }
   if (!document.getElementById('st-css-landleben')) { var css = document.createElement('style'); css.id = 'st-css-landleben'; css.textContent = CSS; document.head.appendChild(css); }
 
-  // ═════════════ Tiere ═════════════
+  // \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 Tiere \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
   var TI = S.baueTiere && S.LANDDATEN ? S.baueTiere(W.szene, { handy: handy, max: handy ? 26 : 60 }) : null, tiere = [], nah = [], MAXT = handy ? 16 : 40, sucheU = 0, kuhNr = 0; V.ziele = [];
   function neuesTier(art, x, z, r, hx, hz) { var a = ART[art]; return { art: art, a: a, x: x, z: z, y: 0, hx: hx == null ? x : hx, hz: hz == null ? z : hz, weit: r || 14, h: rnd() * 6.28, tempo: 0, s: 0.92 + rnd() * 0.16, haltung: 'frisst', u: rnd() * 5, hp: a.hp, r: a.r, tut: 'steht', soll: 0, zh: 0, farbe: 0xffffff }; }
   if (TI) HERDEN.forEach(function (q) { if (!TI.arten[q[0]]) return; for (var i = 0; i < q[3]; i++) for (var v = 0; v < 24; v++) { var w = rnd() * 6.28, d = Math.sqrt(rnd()) * q[4], x = q[1] + Math.cos(w) * d, z = q[2] + Math.sin(w) * d; if (!frei(x, z, ART[q[0]].r) || LD.strasse(x, z)) continue; tiere.push(neuesTier(q[0], x, z, q[4], q[1], q[2])); break; } });
@@ -3454,7 +3472,7 @@ S.baueLandleben = function (E) {
     var t = this; if (t.haltung === 'tot') return; t.hp -= sm; FX.blut(t.x, 0.7 * t.a.r + 0.3, t.z, dx, dz, t.hp <= 0 ? 12 : 5); t.wild = 7; if (Tn.dumpf) Tn.dumpf(4); if (t.hp > 0) { if (!t.a.boese) fliehen(t, SP.x, SP.z, 6); return; }
     t.haltung = 'tot'; t.tempo = 0; t.totU = 0; if (L.blutLache) L.blutLache(t.x, t.z, t.a.r * 1.5); if (t.beiTod) { t.beiTod(t); return; } var a = t.a;
     if (a.zahm) { geld(a.lohn); E.sp.meldung(t.art === 'kuh' ? 'Das war ' + KUHNAMEN[kuhNr++ % KUHNAMEN.length] + '. Der Bauer schickt dir die Rechnung: ' + S.taler(-a.lohn) : 'Der Schäfer hat das gesehen. Rechnung: ' + S.taler(-a.lohn), 3.4); }
-    else { var w = E.ST.wild; w[t.art] = (w[t.art] || 0) + 1; geld(a.lohn); E.sp.meldung(a.n + ' erlegt – der Wildhändler zahlt ' + S.taler(a.lohn), 3); if (t.art === 'baer' && w.baer === 1) E.sag('jochen', 'Du hast einen BÄREN erlegt? Allein? Ich trinke seit dreißig Jahren auf den Tag, an dem das einer schafft.'); }
+    else { var w = E.ST.wild; w[t.art] = (w[t.art] || 0) + 1; geld(a.lohn); E.sp.meldung(a.n + ' erlegt \u2013 der Wildhändler zahlt ' + S.taler(a.lohn), 3); if (t.art === 'baer' && w.baer === 1) E.sag('jochen', 'Du hast einen BÄREN erlegt? Allein? Ich trinke seit dreißig Jahren auf den Tag, an dem das einer schafft.'); }
   }
   function fliehen(t, x, z, sek) { t.tut = 'flieht'; t.u = sek; t.zh = Math.atan2(-(t.z - z), t.x - x) + (rnd() - 0.5) * 0.7; t.soll = t.a.v[1] * (0.85 + rnd() * 0.2); }
   function tierTick(t, dt) {
@@ -3481,7 +3499,7 @@ S.baueLandleben = function (E) {
   E.tierWeg = function (t) { var i = tiere.indexOf(t); if (i >= 0) tiere.splice(i, 1); sucheU = 0; };
   E.tiere = function () { return tiere; }; tiere.forEach(function (t) { t.treffer = treffer; });
 
-  // ═════════════ Gartenzwerge ═════════════
+  // \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 Gartenzwerge \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
   function verschmelze(l) { var P = [], N = [], C = []; l.forEach(function (q) { var g = q[0].index ? q[0].toNonIndexed() : q[0], p = g.attributes.position.array, n = g.attributes.normal.array, i; for (i = 0; i < p.length; i++) { P.push(p[i]); N.push(n[i]); } for (i = 0; i < p.length / 3; i++) C.push(q[1][0], q[1][1], q[1][2]); }); var o = new T.BufferGeometry(); o.setAttribute('position', new T.Float32BufferAttribute(P, 3)); o.setAttribute('normal', new T.Float32BufferAttribute(N, 3)); o.setAttribute('color', new T.Float32BufferAttribute(C, 3)); return o; }
   var HAUT = [0.80, 0.55, 0.42], zg = verschmelze([[new T.CylinderGeometry(0.15, 0.21, 0.36, 12).translate(0, 0.24, 0), [0.05, 0.13, 0.34]], [new T.CylinderGeometry(0.212, 0.212, 0.05, 12).translate(0, 0.2, 0), [0.10, 0.05, 0.02]], [new T.SphereGeometry(0.09, 8, 6).translate(0.1, 0.05, 0.08), [0.08, 0.05, 0.03]], [new T.SphereGeometry(0.09, 8, 6).translate(-0.1, 0.05, 0.08), [0.08, 0.05, 0.03]],
     [new T.SphereGeometry(0.135, 12, 10).translate(0, 0.52, 0), HAUT], [new T.SphereGeometry(0.038, 8, 6).translate(0, 0.51, 0.14), [0.75, 0.32, 0.24]], [new T.ConeGeometry(0.13, 0.30, 10).rotateX(Math.PI).translate(0, 0.38, 0.06), [0.86, 0.86, 0.84]], [new T.ConeGeometry(0.15, 0.40, 12).translate(0, 0.78, -0.01), [0.60, 0.03, 0.02]], [new T.SphereGeometry(0.055, 7, 6).translate(0.19, 0.27, 0.08), HAUT], [new T.SphereGeometry(0.055, 7, 6).translate(-0.19, 0.27, 0.08), HAUT]]);
@@ -3499,16 +3517,16 @@ S.baueLandleben = function (E) {
     if (E.ST.zwerge !== zwergeTick.alt) { zwergeTick.alt = E.ST.zwerge = E.ST.zwerge || {}; zwergeSetzen(); }
     for (var i = 0; i < zwerge.length; i++) {
       var q = zwerge[i]; if (E.ST.zwerge[q.i]) continue; var d = Math.hypot(q.x - SP.x, q.z - SP.z); if (d < 55) E.punkt(q.x, q.z, 'freund'); if (d > 1.9 || G.heli || (G.auto && Math.hypot(G.auto.vx, G.auto.vz) > 6)) continue;
-      E.ST.zwerge[q.i] = 1; zwergeSetzen(); var n = zwergZahl(); geld(150); if (Tn.nimm) Tn.nimm(); E.sp.meldung('🧙 Zwerg ' + n + ' von ' + zwerge.length + ': ' + q.n + ' – ' + q.t + ' +150 €', 5);
+      E.ST.zwerge[q.i] = 1; zwergeSetzen(); var n = zwergZahl(); geld(150); if (Tn.nimm) Tn.nimm(); E.sp.meldung('\ud83e\uddd9 Zwerg ' + n + ' von ' + zwerge.length + ': ' + q.n + ' \u2013 ' + q.t + ' +150 \u20ac', 5);
       if (n === 1) E.sag('pfennig', 'Du hast einen gefunden! Man hat uns ALLE Gartenzwerge entführt. Vierundzwanzig Stück! Bring sie heim, und der Verein ist dir auf ewig dankbar.');
       if (n === 12) E.sag('pfennig', 'Zwölf! Der halbe Verein weint. Die andere Hälfte gießt.');
       if (n === zwerge.length) { geld(10000); V.geben('minigun', 600); E.sag('pfennig', 'Alle vierundzwanzig! Hier: zehntausend aus der Vereinskasse. Und das Ding aus Opas Laube. Frag nicht, wir haben nie gefragt.'); }
     }
   }
 
-  // ═════════════ Angeln ═════════════
+  // \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 Angeln \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
   var angelN = [], AN = null, angelE = document.createElement('div'); angelE.className = 'sl-angel';
-  angelE.innerHTML = S.huebsch('<div class="sl-text"></div><div class="sl-balken"><i></i></div><button type="button" class="st-knopf st-glas st-gelb sl-los">🎣 Angeln</button><button type="button" class="st-knopf st-glas sl-zu">✕ Einpacken</button>'); root.appendChild(angelE);
+  angelE.innerHTML = S.huebsch('<div class="sl-text"></div><div class="sl-balken"><i></i></div><button type="button" class="st-knopf st-glas st-gelb sl-los">\ud83c\udfa3 Angeln</button><button type="button" class="st-knopf st-glas sl-zu">\u2715 Einpacken</button>'); root.appendChild(angelE);
   var aText = angelE.querySelector('.sl-text'), aBalken = angelE.querySelector('.sl-balken i'), aLos = angelE.querySelector('.sl-los'), aZu = angelE.querySelector('.sl-zu');
   ANGEL.forEach(function (q) { var s = LD.stelle[q[0]]; if (!s) return; var best = null, bd = -1; for (var i = 0; i < 16; i++) { var w = i / 16 * 6.283, dx = Math.cos(w), dz = Math.sin(w), n = 0; for (var r = 4; r < 13; r += 1.5) if (LD.abstand(s[0] + dx * r, s[1] + dz * r) < -0.4) n++; n += (dx * q[1] + dz * q[2]) * 1.5; if (n > bd) { bd = n; best = [dx, dz]; } } if (best) { var ax = s[0], az = s[1]; for (var v = 0; v < 9; v += 0.5) { if (W.schieb(s[0] + best[0] * (v + 1.1), s[1] + best[1] * (v + 1.1), 0.5) || LD.abstand(s[0] + best[0] * (v + 1.1), s[1] + best[1] * (v + 1.1)) < 0.2) break; ax = s[0] + best[0] * v; az = s[1] + best[1] * v; } angelN.push({ x: ax, z: az, dx: best[0], dz: best[1], w: q[3] }); } });
   var hz = new T.MeshStandardMaterial({ color: 0x3a2a1a, roughness: 0.6 }), rute = new T.Mesh(new T.CylinderGeometry(0.008, 0.022, 3.1, 6).translate(0, 1.55, 0), hz), pose = new T.Mesh(verschmelze([[new T.SphereGeometry(0.13, 10, 8), [0.75, 0.05, 0.03]], [new T.CylinderGeometry(0.018, 0.018, 0.32, 6).translate(0, 0.16, 0), [0.9, 0.9, 0.86]]]), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.4 })), schnurG = new T.BufferGeometry(); schnurG.setAttribute('position', new T.Float32BufferAttribute(new Float32Array(27), 3));
@@ -3535,7 +3553,7 @@ S.baueLandleben = function (E) {
   window.addEventListener('keyup', function (e) { if (AN && (e.key === ' ' || e.key === 'Enter' || e.key.toLowerCase() === 'g')) AN.halt = false; }, S.bisEnde(true));
   function angelNah() { if (G.auto || G.heli || G.tot > 0 || (E.Q && !E.Q.d.angel)) return null; for (var i = 0; i < angelN.length; i++) { var q = angelN[i]; if (Math.hypot(q.x - SP.x, q.z - SP.z) < 3.4) return q; } return null; }
   function angelTick(dt) {
-    var q = angelNah(); if (!AN) { angelE.classList.toggle('sl-an', !!q); if (q) { setT(aText, '<b>Angelplatz</b> · Arten ' + artenZahl() + ' von ' + FISCHE.length + (E.ST.fang._r ? '<br>Rekord: ' + E.ST.fang._r : '')); setT(aLos, U.pad && U.pad.an ? '🎣 Angeln (A)' : handy ? '🎣 Angeln' : '🎣 Angeln (G)'); aZu.style.display = 'none'; } for (var i = 0; i < angelN.length; i++) { var p = angelN[i], d = Math.hypot(p.x - SP.x, p.z - SP.z); if (d < 60) { E.marke(p.x, p.z, 1.3, 'neben'); E.punkt(p.x, p.z, 'neben'); } } return; }
+    var q = angelNah(); if (!AN) { angelE.classList.toggle('sl-an', !!q); if (q) { setT(aText, '<b>Angelplatz</b> · Arten ' + artenZahl() + ' von ' + FISCHE.length + (E.ST.fang._r ? '<br>Rekord: ' + E.ST.fang._r : '')); setT(aLos, U.pad && U.pad.an ? '\ud83c\udfa3 Angeln (A)' : handy ? '\ud83c\udfa3 Angeln' : '\ud83c\udfa3 Angeln (G)'); aZu.style.display = 'none'; } for (var i = 0; i < angelN.length; i++) { var p = angelN[i], d = Math.hypot(p.x - SP.x, p.z - SP.z); if (d < 60) { E.marke(p.x, p.z, 1.3, 'neben'); E.punkt(p.x, p.z, 'neben'); } } return; }
     if (!q || G.pause) { if (!q) angelEnde(); return; } var a = AN; a.u += dt; aZu.style.display = ''; var fx = a.q.dx, fz = a.q.dz, hx = SP.x + fx * 0.35 - fz * 0.2, hz2 = SP.z + fz * 0.35 + fx * 0.2, biegt = a.z === 'drill' ? 0.35 + a.sp * 0.5 : 0.12, t0;
     rute.visible = true; rute.position.set(hx, 0.98, hz2); rute.quaternion.setFromUnitVectors(ya, po.set(fx * Math.cos(0.55 - biegt * 0.5), Math.sin(0.55 - biegt * 0.5), fz * Math.cos(0.55 - biegt * 0.5)).normalize()); var tx = hx + po.x * 3.1, ty = 0.98 + po.y * 3.1, tz = hz2 + po.z * 3.1, w = 0, py = -1.24;
     if (a.z === 'fliegt') { t0 = klemm(a.u / 0.7, 0, 1); w = 2.6 + (a.weit - 2.6) * t0; py = ty * (1 - t0) - 1.24 * t0 + Math.sin(t0 * 3.14) * 1.6; if (t0 >= 1) { a.z = 'wartet'; a.u = 0; a.bis = 2.5 + rnd() * 5.5; FX.staub && FX.wolke && FX.wolke(SP.x + fx * a.weit, -1.2, SP.z + fz * a.weit, 0, 0.6, 0, 0.5, 0.2, 0.8, [0.9, 0.95, 1], 0.5); if (Tn.klick) Tn.klick(1); } }
@@ -3544,13 +3562,13 @@ S.baueLandleben = function (E) {
     else if (a.z === 'drill') {
       var st = a.kram ? 0.3 : klemm(0.35 + a.fi.kg / 30, 0.35, 1.05); a.zug -= dt; if (a.zug < -1.6 - rnd() * 1.4) a.zug = 0.5 + rnd() * 0.7; var reisst = a.zug > 0 ? 1 : 0; a.sp = klemm(a.sp + (a.halt ? 0.34 + st * 0.28 + reisst * st * 0.75 : -0.62 + reisst * st * 0.2) * dt, 0, 1.02); a.dist += (a.halt ? -2.1 + st * 0.7 : 0.35 + reisst * st * 1.3) * dt; w = Math.max(1.6, a.dist); py = -1.32 + Math.sin(uhr * 11) * 0.05 * (1 + reisst); if (a.halt && (a.ku = (a.ku || 0) - dt) < 0) { a.ku = 0.14; if (Tn.klick) Tn.klick(0); }
       if (a.sp >= 1) { a.z = 'fang'; a.t = 'Schnur gerissen! Bei <b>Rot</b> kurz loslassen.'; a.u = 0; if (Tn.krach) Tn.krach(2, 2); } else if (a.dist > 17) { a.z = 'fang'; a.t = 'Er hat sich losgerissen. Er winkt.'; a.u = 0; }
-      else if (a.dist < 1.8) { var F = E.ST.fang; a.z = 'fang'; a.u = 0; if (Tn.nimm) Tn.nimm(); if (a.kram) { geld(a.kram[1]); a.t = 'Am Haken: <b>' + a.kram[0] + '</b> · +' + S.taler(a.kram[1]); } else { var f = a.fi, lohn = Math.max(5, Math.round(f.kg * f.f[3])), neu = !F[f.f[0]], bes = !neu && f.kg > F[f.f[0]], r0 = F._k || 0; if (neu || bes) F[f.f[0]] = Math.round(f.kg * 10) / 10 || 0.1; if (f.kg > r0) { F._k = f.kg; F._r = f.f[0] + ', ' + kg(f.kg); } geld(lohn + (neu ? 100 : 0)); a.t = '<b>' + f.f[0] + '</b>, ' + kg(f.kg) + ' · +' + S.taler(lohn) + (neu ? '<br>Neue Art! +100 € · ' + artenZahl() + ' von ' + FISCHE.length : bes ? '<br>Dein größter bisher!' : ''); if (neu && artenZahl() === FISCHE.length) { geld(7500); E.sag('fiete', 'Alle Arten! Alle! Hier, siebeneinhalbtausend. Und jetzt lass meinen Enkeln noch was drin.'); } E.merken(); } if (E.beiFang) E.beiFang(a.kram ? null : a.fi); } }
+      else if (a.dist < 1.8) { var F = E.ST.fang; a.z = 'fang'; a.u = 0; if (Tn.nimm) Tn.nimm(); if (a.kram) { geld(a.kram[1]); a.t = 'Am Haken: <b>' + a.kram[0] + '</b> · +' + S.taler(a.kram[1]); } else { var f = a.fi, lohn = Math.max(5, Math.round(f.kg * f.f[3])), neu = !F[f.f[0]], bes = !neu && f.kg > F[f.f[0]], r0 = F._k || 0; if (neu || bes) F[f.f[0]] = Math.round(f.kg * 10) / 10 || 0.1; if (f.kg > r0) { F._k = f.kg; F._r = f.f[0] + ', ' + kg(f.kg); } geld(lohn + (neu ? 100 : 0)); a.t = '<b>' + f.f[0] + '</b>, ' + kg(f.kg) + ' · +' + S.taler(lohn) + (neu ? '<br>Neue Art! +100 \u20ac · ' + artenZahl() + ' von ' + FISCHE.length : bes ? '<br>Dein größter bisher!' : ''); if (neu && artenZahl() === FISCHE.length) { geld(7500); E.sag('fiete', 'Alle Arten! Alle! Hier, siebeneinhalbtausend. Und jetzt lass meinen Enkeln noch was drin.'); } E.merken(); } if (E.beiFang) E.beiFang(a.kram ? null : a.fi); } }
     pose.visible = schnur.visible = a.z !== 'bereit' && a.z !== 'fang'; if (pose.visible) { var px = SP.x + fx * w, pz = SP.z + fz * w; pose.position.set(px, py, pz); var v = schnurG.attributes.position; for (var n = 0; n < 9; n++) { var k = n / 8; v.setXYZ(n, tx + (px - tx) * k, ty + (py + 0.2 - ty) * k - Math.sin(k * 3.14) * (a.z === 'drill' ? 0.05 : 0.5), tz + (pz - tz) * k); } v.needsUpdate = true; }
     angelE.classList.toggle('sl-drill', a.z === 'drill'); aLos.classList.toggle('sl-biss', a.z === 'biss'); if (a.z === 'drill') { aBalken.style.width = Math.round(a.sp * 100) + '%'; aBalken.style.background = a.sp > 0.75 ? '#ff5a48' : a.sp > 0.5 ? '#f2b84a' : '#7ddc6a'; }
-    setT(aText, a.z === 'bereit' ? 'Wirf die Angel aus.' : a.z === 'fliegt' ? 'Schöner Wurf …' : a.z === 'wartet' ? 'Warten, bis der Schwimmer abtaucht …' : a.z === 'biss' ? '<b>Er beißt!</b>' : a.z === 'drill' ? 'Gedrückt halten = einholen. <b>Rot = loslassen!</b>' : a.t || ''); setT(aLos, a.z === 'biss' ? '❗ Ziehen!' : a.z === 'drill' ? '🎣 Einholen' : a.z === 'wartet' || a.z === 'fliegt' ? '🎣 Warten …' : '🎣 Auswerfen');
+    setT(aText, a.z === 'bereit' ? 'Wirf die Angel aus.' : a.z === 'fliegt' ? 'Schöner Wurf \u2026' : a.z === 'wartet' ? 'Warten, bis der Schwimmer abtaucht \u2026' : a.z === 'biss' ? '<b>Er beißt!</b>' : a.z === 'drill' ? 'Gedrückt halten = einholen. <b>Rot = loslassen!</b>' : a.t || ''); setT(aLos, a.z === 'biss' ? '\u2757 Ziehen!' : a.z === 'drill' ? '\ud83c\udfa3 Einholen' : a.z === 'wartet' || a.z === 'fliegt' ? '\ud83c\udfa3 Warten \u2026' : '\ud83c\udfa3 Auswerfen');
   }
 
-  // ═════════════ Leute, die draußen spazieren ═════════════
+  // \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 Leute, die draußen spazieren \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
   var ORTE = LD.orte.filter(function (o) { return !/^(Kieferngrund|Nebelkamm|Staubtal|Bauernland|Hechtsee|Steinbruch Grollmann|Möweninsel)$/.test(o.n); }), leute = [], lu = 1, vk = new T.Vector3(), MAXL = handy ? 7 : 14;
   var STIL = { strand: ['m_shirt', 'w_kleid', 'w_shirt', 'm_shirt'], alle: null }, HOSE = { strand: ['#c9a227', '#3f7a8a', '#a8372c', '#e4e0d8'] };
   function imBild(x, z) { vk.set(x, S.hoehe(x, z) + 1 - (LD.hy || 0), z).project(W.kamera); return vk.z < 1 && Math.abs(vk.x) < 1.12 && Math.abs(vk.y) < 1.15; }
@@ -3577,7 +3595,7 @@ S.baueLandleben = function (E) {
   E.extraKarte.push(function () { var l = angelN.map(function (q) { return { x: q.x, z: q.z, r: 5, f: '#5cc8ff' }; }); zwerge.forEach(function (q) { if (!E.ST.zwerge[q.i] && Math.hypot(q.x - SP.x, q.z - SP.z) < 130) l.push({ x: q.x, z: q.z, r: 5, f: '#ff7ad0' }); }); return l; });
 };
 })();
-;/* Neon-City – Stunt-Rampen: fünfzehn Rampen im Umland. Mit Schwung drüber, in Zeitlupe fliegen, Weite wird gemessen.
+;/* Neon-City \u2013 Stunt-Rampen: fünfzehn Rampen im Umland. Mit Schwung drüber, in Zeitlupe fliegen, Weite wird gemessen.
    S.baueSpruenge(E) wird am Ende von S.baueAuftraege aufgerufen. Spielstand: E.ST.sprung = { Nummer: beste Weite in Metern }.
    Am Auto: c.sprung 1 = auf der Rampe, 2 = in der Luft (stadt-autos.js lenkt und stößt dann nicht). G.zeitlupe und G.kino wirken in stadt-spiel.js. */
 (function () {
@@ -3602,7 +3620,7 @@ S.baueSpruenge = function (E) {
   E.sprungZahl = zahl; E.sprungGesamt = RAMPEN.length;
   if (E.sammel) E.sammel.push(function () { return { k: 'rampe', n: 'Stunt-Rampen', zahl: zahl(), von: RAMPEN.length, hinText: 'Zur nächsten Rampe', ziele: RAMPEN.filter(function (r) { return !((E.ST.sprung[r.i] || 0) >= r.ziel); }).map(function (r) { return { x: r.x - r.c * 34, z: r.z - r.s * 34, n: r.n }; }) }; });
 
-  // ── Modell: Bohlen auf Stahlgerüst, Pfeile auf der Fahrbahn, Warntafeln an den Seiten ──
+  // \u2500\u2500 Modell: Bohlen auf Stahlgerüst, Pfeile auf der Fahrbahn, Warntafeln an den Seiten \u2500\u2500
   function verschmelze(l) { var P = [], N = [], C = []; l.forEach(function (q) { var g = q[0].index ? q[0].toNonIndexed() : q[0], p = g.attributes.position.array, n = g.attributes.normal.array, i; for (i = 0; i < p.length; i++) { P.push(p[i]); N.push(n[i]); } for (i = 0; i < p.length / 3; i++) C.push(q[1][0], q[1][1], q[1][2]); }); var o = new T.BufferGeometry(); o.setAttribute('position', new T.Float32BufferAttribute(P, 3)); o.setAttribute('normal', new T.Float32BufferAttribute(N, 3)); o.setAttribute('color', new T.Float32BufferAttribute(C, 3)); return o; }
   var teile = [], z0 = 5, STAHL = [0.16, 0.17, 0.19], ROST = [0.3, 0.14, 0.07], GELB = [0.85, 0.52, 0.04], SCHW = [0.03, 0.03, 0.035], ROT = [0.62, 0.05, 0.04], WEISS = [0.84, 0.83, 0.8];
   function zf() { z0 = (z0 * 16807) % 2147483647; return z0 / 2147483647; }
@@ -3621,7 +3639,7 @@ S.baueSpruenge = function (E) {
   var netz = new T.InstancedMesh(verschmelze(teile), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.08 }), RAMPEN.length), mx = new T.Matrix4(), qu = new T.Quaternion(), ya = new T.Vector3(0, 1, 0), eins = new T.Vector3(1, 1, 1), po = new T.Vector3();
   RAMPEN.forEach(function (r) { mx.compose(po.set(r.x, 0, r.z), qu.setFromAxisAngle(ya, r.h), eins); netz.setMatrixAt(r.i, mx); }); netz.frustumCulled = false; netz.castShadow = netz.receiveShadow = true; W.szene.add(netz);
 
-  // ── Ablauf ──
+  // \u2500\u2500 Ablauf \u2500\u2500
   function boden(x, z) { return S.hoehe ? S.hoehe(x, z) : 0; }
   function nass(x, z) { return LD.abstand(x, z) < 0.7 && boden(x, z) < 0.35; }
   function platzFrei(x, z) { return LD.abstand(x, z) > 1.1 && boden(x, z) > 0.35 && !W.schieb(x, z, 1.1); }
@@ -3640,11 +3658,11 @@ S.baueSpruenge = function (E) {
   }
   function landen(c) {
     var f = flug, r = f.r, w = Math.hypot(c.x - f.x0, c.z - f.z0), st = E.ST.sprung, alt = st[r.i] || 0; flug = null; c.sprung = 0; c.kippN = c.kippR = 0; c.luft = 0.001; c.vLuft = -Math.min(9, 3 + Math.abs(f.vy) * 0.4); kino.aus = 0.55; kino.f = f; G.kinoAus = 0.55;
-    if (nass(c.x, c.z)) { for (var p = 0; p < 9; p++) FX.wasser && FX.wasser(c.x + (Math.random() - 0.5) * 3.4, 0.2, c.z + (Math.random() - 0.5) * 3.4); if (Tn.klatsch) Tn.klatsch(3, 1); c.vx = c.vz = 0; E.sp.meldung('💦 Platsch. ' + Math.round(w) + ' m, aber leider nass. Mehr Anlauf!', 3.4); var weg = f; E.blende ? E.blende(function () { zurueck(c, weg.r); }) : zurueck(c, r); return; }
+    if (nass(c.x, c.z)) { for (var p = 0; p < 9; p++) FX.wasser && FX.wasser(c.x + (Math.random() - 0.5) * 3.4, 0.2, c.z + (Math.random() - 0.5) * 3.4); if (Tn.klatsch) Tn.klatsch(3, 1); c.vx = c.vz = 0; E.sp.meldung('\ud83d\udca6 Platsch. ' + Math.round(w) + ' m, aber leider nass. Mehr Anlauf!', 3.4); var weg = f; E.blende ? E.blende(function () { zurueck(c, weg.r); }) : zurueck(c, r); return; }
     if (w < 9) return; w = Math.round(w * 10) / 10; var t = String(w).replace('.', ',') + ' m';
-    if (w >= r.ziel && alt < r.ziel) { st[r.i] = w; var n = zahl(); geld(500); if (Tn.nimm) Tn.nimm(); E.sp.meldung('🚗 „' + r.n + '“ geschafft: ' + t + ' · Stunt ' + n + ' von ' + RAMPEN.length + ' · +500 €', 5); sprueche(n, c); }
-    else if (w > alt) { st[r.i] = w; if (alt >= r.ziel) { geld(100); E.sp.meldung('🚗 Neuer Rekord auf „' + r.n + '“: ' + t + ' · +100 €', 4); } else { E.merken(); E.sp.meldung('🚗 ' + t + ' geflogen. Für „' + r.n + '“ brauchst du ' + r.ziel + ' m.', 4); } }
-    else E.sp.meldung('🚗 ' + t + ' geflogen. Dein Rekord hier: ' + String(alt).replace('.', ',') + ' m', 3);
+    if (w >= r.ziel && alt < r.ziel) { st[r.i] = w; var n = zahl(); geld(500); if (Tn.nimm) Tn.nimm(); E.sp.meldung('\ud83d\ude97 \u201e' + r.n + '\u201c geschafft: ' + t + ' · Stunt ' + n + ' von ' + RAMPEN.length + ' · +500 \u20ac', 5); sprueche(n, c); }
+    else if (w > alt) { st[r.i] = w; if (alt >= r.ziel) { geld(100); E.sp.meldung('\ud83d\ude97 Neuer Rekord auf \u201e' + r.n + '\u201c: ' + t + ' · +100 \u20ac', 4); } else { E.merken(); E.sp.meldung('\ud83d\ude97 ' + t + ' geflogen. Für \u201e' + r.n + '\u201c brauchst du ' + r.ziel + ' m.', 4); } }
+    else E.sp.meldung('\ud83d\ude97 ' + t + ' geflogen. Dein Rekord hier: ' + String(alt).replace('.', ',') + ' m', 3);
   }
   function zurueck(c, r) { if (G.auto !== c) return; c.x = r.x - r.c * 40; c.z = r.z - r.s * 40; c.h = r.h; c.vx = c.vz = c.v = 0; c.luft = c.vLuft = 0; c.brennt = 0; SP.x = c.x; SP.z = c.z; }
   function sprueche(n, c) {
@@ -3682,7 +3700,7 @@ S.baueSpruenge = function (E) {
   void handy;
 };
 })();
-;/* Neon-City – Freizeit: Riesenrad fahren, Hau den Lukas, Dosenwerfen, Losbude, Wahrsagerin, Imbiss, Ausruhen (Tageszeit wechseln).
+;/* Neon-City \u2013 Freizeit: Riesenrad fahren, Hau den Lukas, Dosenwerfen, Losbude, Wahrsagerin, Imbiss, Ausruhen (Tageszeit wechseln).
    S.baueFreizeit(E) wird am Ende von S.baueAuftraege aufgerufen. Bedient wird mit einem Knopf (Taste G), alles freiwillig, nie während eines Auftrags.
    Spielstand: E.ST.wahl.los (gekaufte Lose), E.ST.wahl.rad (Fahrten). Buden: LD.buden[Nummer] aus stadt-land-kueste.js, Gondeln: LD.gondeln. */
 (function () {
@@ -3707,18 +3725,18 @@ S.baueFreizeit = function (E) {
   Object.keys(BU).forEach(function (n) { var b = BU[n]; if (b.p[1] < b.z - 0.4 && !b.um) { b.um = true; b.p = [2 * b.x - b.p[0], 2 * b.z - b.p[1]]; } });   // Bude zeigt zur Straße im Norden: die Kamera schaut von Süden, also hierhin, sonst verdeckt das Vordach die Figur
   function vor(n) { return BU[n] ? BU[n].p : null; }
 
-  // ── Kasten mit Knopf (gleiches Aussehen wie beim Angeln) ──
+  // \u2500\u2500 Kasten mit Knopf (gleiches Aussehen wie beim Angeln) \u2500\u2500
   var box = document.createElement('div'); box.className = 'sl-angel sf'; box.innerHTML = '<div class="sl-text"></div><div class="sf-bahn"><i></i><b></b></div><button type="button" class="st-knopf st-glas st-gelb sl-los"></button><button type="button" class="st-knopf st-glas sl-zu"></button>'; root.appendChild(box);
   var kT = box.children[0], kB = box.children[1], kL = box.children[2], kZ = box.children[3], zone = kB.children[0], zeiger = kB.children[1];
   function setT(n, t) { if (n.dataset.t !== t) { n.dataset.t = t; n.innerHTML = S.huebsch(t); } }
   function zeig(text, knopf, zu) { setT(kT, text); setT(kL, knopf || ''); kL.style.display = knopf ? '' : 'none'; setT(kZ, zu || ''); kZ.style.display = zu ? '' : 'none'; box.classList.add('sl-an'); }
   function weg() { root.classList.remove('sf-fahrt'); an = null; U.angelt = false; box.classList.remove('sf-spiel'); }
 
-  // ═════════════ Riesenrad: eine Runde mit Blick über Stadt, Meer und Berge ═════════════
+  // \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 Riesenrad: eine Runde mit Blick über Stadt, Meer und Berge \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
   var KAM = null, rv = new T.Vector3();
   function radLos() {
     if (!GO || !zahlt(8)) return; var g = GO[0]; GO.forEach(function (m) { if (m.position.y < g.position.y) g = m; });
-    an = { tu: 'rad', u: 0, w: 0, g: g, ax: null }; U.angelt = true; E.blende(function () { if (!an || an.tu !== 'rad') return; an.ab = true; G.mitfahrt = 1; KAM = [W.kamera.near, W.kamera.fov]; W.kamera.near = 0.3; W.kamera.fov = root.clientHeight > root.clientWidth ? 62 : 50; if (handy) { G.sichtMax = 330; KAM[2] = W.kamera.far; W.kamera.far = 345; setTimeout(function () { if (an && an.tu === 'rad' && !an.endet) W.R.shadowMap.autoUpdate = false; }, 700); } W.kamera.updateProjectionMatrix(); root.classList.add('sf-fahrt'); G.kino = radKamera; }); if (merk('rad', 1) === 1) setTimeout(function () { E.sag('kalle', 'Riesenrad? Du? Allein? … Wink mal, ich seh dich von hier.'); }, 9000);
+    an = { tu: 'rad', u: 0, w: 0, g: g, ax: null }; U.angelt = true; E.blende(function () { if (!an || an.tu !== 'rad') return; an.ab = true; G.mitfahrt = 1; KAM = [W.kamera.near, W.kamera.fov]; W.kamera.near = 0.3; W.kamera.fov = root.clientHeight > root.clientWidth ? 62 : 50; if (handy) { G.sichtMax = 330; KAM[2] = W.kamera.far; W.kamera.far = 345; setTimeout(function () { if (an && an.tu === 'rad' && !an.endet) W.R.shadowMap.autoUpdate = false; }, 700); } W.kamera.updateProjectionMatrix(); root.classList.add('sf-fahrt'); G.kino = radKamera; }); if (merk('rad', 1) === 1) setTimeout(function () { E.sag('kalle', 'Riesenrad? Du? Allein? \u2026 Wink mal, ich seh dich von hier.'); }, 9000);
   }
   function radKamera(kam, dt) {
     if (!an || an.tu !== 'rad') { G.kino = null; return; } var p = an.g.position, h = klemm((p.y - 2.3) / 27, 0, 1), y0 = S.hoehe(p.x, p.z) - (LD.hy || 0), a = Math.atan2(-112, -332) + Math.sin(an.u * 0.17 - 0.4) * (handy ? 0.8 : 0.62), k = 70;
@@ -3729,7 +3747,7 @@ S.baueFreizeit = function (E) {
     if (sofort) fn(); else E.blende(fn);
   }
 
-  // ═════════════ Hau den Lukas und Dosenwerfen: im richtigen Moment drücken ═════════════
+  // \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 Hau den Lukas und Dosenwerfen: im richtigen Moment drücken \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
   var turm = null, puck = null, dosen = null, dF = [];
   function bauen() {
     var q = BU[5]; if (q) {
@@ -3766,38 +3784,38 @@ S.baueFreizeit = function (E) {
     a.u += dt; if (a.ph === 'zielen') { a.t += dt; zeiger.style.left = pos(a) * 100 + '%'; }
     if (a.tu === 'lukas') {
       if (a.ph === 'flug') { var k = a.u / 0.42; if (puck) puck.position.y = 0.6 + (k < 1 ? 1 - (1 - k) * (1 - k) : Math.max(0, 1 - (k - 1) * (k - 1) * 0.8)) * 5.05 * a.kraft; if (k >= 1 && !a.ding) { a.ding = true; if (a.gut) { if (Tn.besonders) Tn.besonders('glocke'); a.serie++; a.topf = Math.min(1280, 20 * Math.pow(2, a.serie)); a.txt = '<b>DING! Lukas liegt.</b><br>Gewinn: ' + S.taler(a.topf) + (a.serie > 1 ? ' · ' + a.serie + '-mal in Folge' : ''); } else { var t = LUK[3][1]; for (var i = 3; i >= 0; i--) if (a.kraft < LUK[i][0]) t = LUK[i][1]; a.txt = '<b>' + t + '</b>' + (a.topf ? '<br>Der Gewinn von ' + S.taler(a.topf) + ' ist weg.' : ''); a.topf = 0; a.serie = 0; } } if (k > 2.3) { if (puck) puck.position.y = 0.6; a.ph = a.gut && a.topf < 1280 ? 'frage' : 'aus'; a.ding = false; a.u = 0; box.classList.toggle('sf-spiel', false); if (a.ph === 'aus' && a.topf) kassieren(a); } }
-      zeig(a.ph === 'zielen' ? '<b>Hau den Lukas</b><br>Drück, wenn der Strich im grünen Feld ist!' : a.ph === 'flug' ? a.ding ? a.txt : '<b>WUMMS …</b>' : a.ph === 'frage' ? a.txt + '<br>Nochmal zuhauen und verdoppeln?' : a.txt, a.ph === 'zielen' ? 'Zuschlagen' : a.ph === 'frage' ? 'Verdoppeln' : a.ph === 'aus' ? 'Nochmal (5 €)' : '', a.ph === 'frage' ? '✓ ' + S.taler(a.topf) + ' nehmen' : a.ph === 'flug' ? '' : '✕ Aufhören');
+      zeig(a.ph === 'zielen' ? '<b>Hau den Lukas</b><br>Drück, wenn der Strich im grünen Feld ist!' : a.ph === 'flug' ? a.ding ? a.txt : '<b>WUMMS \u2026</b>' : a.ph === 'frage' ? a.txt + '<br>Nochmal zuhauen und verdoppeln?' : a.txt, a.ph === 'zielen' ? 'Zuschlagen' : a.ph === 'frage' ? 'Verdoppeln' : a.ph === 'aus' ? 'Nochmal (5 \u20ac)' : '', a.ph === 'frage' ? '\u2713 ' + S.taler(a.topf) + ' nehmen' : a.ph === 'flug' ? '' : '\u2715 Aufhören');
     } else {
       if (a.ph === 'flug' && a.u > 0.32 && !a.ding) { a.ding = true; if (a.gut) { a.tref++; dosenWeg(a.wurf === 2 || a.tref === 3 ? 10 : 4); if (Tn.krach) Tn.krach(5, 4); a.txt = wahl(['<b>Scheppernd getroffen!</b>', '<b>Volltreffer!</b>', '<b>Blech am Boden!</b>']); } else a.txt = wahl(['<b>Vorbei.</b> Der Budenmann duckt sich.', '<b>Daneben.</b> Irgendwo klirrt etwas Teures.', '<b>Das war die Lampe.</b>']); a.wurf++; }
       if (a.ph === 'flug' && a.u > 1.25) { a.ding = false; a.u = 0; if (a.wurf < 3) { a.ph = 'zielen'; neueZone(a); } else { a.ph = 'aus'; box.classList.remove('sf-spiel'); var l = [0, 10, 40, 150][a.tref]; if (l) { geld(l); if (Tn.nimm) Tn.nimm(); } a.txt = '<b>' + a.tref + ' von 3 getroffen</b><br>' + (l ? 'Gewinn: ' + S.taler(l) : 'Trostpreis: ein feuchter Händedruck.') + (a.tref === 3 ? ' und ein Teddy mit nur einem Auge.' : ''); } }
-      zeig(a.ph === 'zielen' ? '<b>Dosenwerfen</b> · Wurf ' + (a.wurf + 1) + ' von 3<br>Drück, wenn der Strich im grünen Feld ist!' : a.ph === 'flug' ? a.ding ? a.txt : '<b>Wurf …</b>' : a.txt, a.ph === 'zielen' ? 'Werfen' : a.ph === 'aus' ? 'Nochmal (5 €)' : '', a.ph === 'flug' ? '' : '✕ Aufhören');
+      zeig(a.ph === 'zielen' ? '<b>Dosenwerfen</b> · Wurf ' + (a.wurf + 1) + ' von 3<br>Drück, wenn der Strich im grünen Feld ist!' : a.ph === 'flug' ? a.ding ? a.txt : '<b>Wurf \u2026</b>' : a.txt, a.ph === 'zielen' ? 'Werfen' : a.ph === 'aus' ? 'Nochmal (5 \u20ac)' : '', a.ph === 'flug' ? '' : '\u2715 Aufhören');
     }
   }
   function kassieren(a) { if (!a.topf) return; geld(a.topf); if (Tn.nimm) Tn.nimm(); tx('Hau den Lukas: +' + S.taler(a.topf), 3); a.topf = 0; }
 
-  // ═════════════ Losbude, Wahrsagerin, Imbiss, Ausruhen ═════════════
-  var LOSE = ['Niete. Aber eine schöne.', 'Niete mit Autogramm.', 'Sie haben ein weiteres Los gewonnen. Es ist auch eine Niete.', 'Gratis-Umarmung. Einzulösen beim Losverkäufer. Er will nicht.', 'Niete. Laut Rückseite „recycelbar“.', 'Knapp daneben: Die Nummer gehört zum Parkschein.', 'Ein Kugelschreiber! Ohne Mine.', 'Hier stand mal ein Hauptgewinn.', 'Niete. Der Verkäufer kichert.', 'Ein Gutschein für den Gutschein-Laden. Der hat zu.', 'Niete. Langsam wird es persönlich.'];
-  function los() { if (!zahlt(5)) return; var n = merk('los', 1); if (n % 12 === 0) { geld(777); if (Tn.besonders) Tn.besonders('glocke'); tx('HAUPTGEWINN! 777 €. Der Verkäufer weint und macht Feierabend.', 5); } else { if (Tn.klick) Tn.klick(2); tx('Los Nr. ' + n + ': ' + LOSE[(n - 1) % 12 % LOSE.length], 3.6); } }
+  // \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 Losbude, Wahrsagerin, Imbiss, Ausruhen \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
+  var LOSE = ['Niete. Aber eine schöne.', 'Niete mit Autogramm.', 'Sie haben ein weiteres Los gewonnen. Es ist auch eine Niete.', 'Gratis-Umarmung. Einzulösen beim Losverkäufer. Er will nicht.', 'Niete. Laut Rückseite \u201erecycelbar\u201c.', 'Knapp daneben: Die Nummer gehört zum Parkschein.', 'Ein Kugelschreiber! Ohne Mine.', 'Hier stand mal ein Hauptgewinn.', 'Niete. Der Verkäufer kichert.', 'Ein Gutschein für den Gutschein-Laden. Der hat zu.', 'Niete. Langsam wird es persönlich.'];
+  function los() { if (!zahlt(5)) return; var n = merk('los', 1); if (n % 12 === 0) { geld(777); if (Tn.besonders) Tn.besonders('glocke'); tx('HAUPTGEWINN! 777 \u20ac. Der Verkäufer weint und macht Feierabend.', 5); } else { if (Tn.klick) Tn.klick(2); tx('Los Nr. ' + n + ': ' + LOSE[(n - 1) % 12 % LOSE.length], 3.6); } }
   var ORAKEL = { zwerg: ['Ich sehe einen kleinen Mann. Er bewegt sich nie. Er weiß alles.', 'Rote Mütze. Kalter Blick. Aus Ton. Du musst ihn holen.'], rampe: ['Ich sehe dich fliegen. Kurz. Sehr laut. Schnall dich an.', 'Zwei Bretter, viel Luft, wenig Verstand. Deine Zukunft.'], ort: ['Da ist ein Ort, an dem du noch nie warst. Ich auch nicht. Soll schön sein.', 'Dein Schicksal liegt am Ende der gelben Linie. Bring Kleingeld mit.'], fisch: ['Etwas Nasses denkt an dich.', 'Schuppen. Ich sehe Schuppen. Fisch oder Friseur.'], wild: ['Es hat vier Beine und schlechte Laune.', 'Im Wald wartet jemand. Er riecht streng.'] };
   function orakel() {
-    if (!zahlt(10)) return; var l = []; (E.sammel || []).forEach(function (f) { var q = f(); if (!q || q.zahl >= q.von) return; (q.ziele || []).forEach(function (o) { l.push([q.k, o]); }); }); if (!l.length) { E.sag('gerda', 'Ich sehe … nichts mehr. Du hast alles gefunden. Geh nach Hause, Junge.'); return; }
+    if (!zahlt(10)) return; var l = []; (E.sammel || []).forEach(function (f) { var q = f(); if (!q || q.zahl >= q.von) return; (q.ziele || []).forEach(function (o) { l.push([q.k, o]); }); }); if (!l.length) { E.sag('gerda', 'Ich sehe \u2026 nichts mehr. Du hast alles gefunden. Geh nach Hause, Junge.'); return; }
     var arten = l.map(function (o) { return o[0]; }).filter(function (k, i, a) { return a.indexOf(k) === i; }), k = wahl(arten), z = l.filter(function (o) { return o[0] === k; }).sort(function (a, b) { return Math.hypot(a[1].x - SP.x, a[1].z - SP.z) - Math.hypot(b[1].x - SP.x, b[1].z - SP.z); })[Math.random() * 3 | 0] || l[0]; E.wegpunkt = { x: z[1].x, z: z[1].z, n: z[1].n }; if (Tn.besonders) Tn.besonders('glocke'); E.sag(S.FIGUREN.gerda ? 'gerda' : 'hotte', wahl(ORAKEL[k] || ORAKEL.ort), 6);
   }
-  function essen(n, preis, heil, spr) { return { n: n, k: 'Essen (' + preis + ' €)', t: 'Macht satt und gibt ' + heil + ' Leben.', tu: function () { if (G.leben >= 100) { tx('Du bist pappsatt.', 2); return; } if (!zahlt(preis)) return; G.leben = Math.min(100, G.leben + heil); if (Tn.nimm) Tn.nimm(); tx(wahl(spr), 3); } }; }
+  function essen(n, preis, heil, spr) { return { n: n, k: 'Essen (' + preis + ' \u20ac)', t: 'Macht satt und gibt ' + heil + ' Leben.', tu: function () { if (G.leben >= 100) { tx('Du bist pappsatt.', 2); return; } if (!zahlt(preis)) return; G.leben = Math.min(100, G.leben + heil); if (Tn.nimm) Tn.nimm(); tx(wahl(spr), 3); } }; }
   var NAECHST = { tag: ['abend', 'bis zum Abend'], abend: ['nacht', 'bis es Nacht ist'], nacht: ['tag', 'bis zum Morgen'], stromaus: ['tag', 'bis zum Morgen'] };
   function ruhe(n, spr, preis) { var zul = -1e4; return { n: n, ruhe: true, preis: preis, t: 'Leben wieder voll.', tu: function () { if (performance.now() - zul < 2500 || (preis && !zahlt(preis))) return; zul = performance.now(); var z = NAECHST[W.zeitName] || NAECHST.tag; E.blende(function () { if (U.zeitSetzen) U.zeitSetzen(z[0]); else W.zeit(z[0]); G.leben = 100; }); setTimeout(function () { tx(wahl(spr), 3.4); }, 1900); } }; }
 
-  spot(ST.riesenrad, GO ? { n: 'Riesenrad', k: 'Mitfahren (8 €)', t: 'Eine Runde, die ganze Stadt von oben.', tu: radLos } : null);
-  spot(vor(5), { n: 'Hau den Lukas', k: 'Zuhauen (5 €)', t: 'Triff die Glocke und verdopple.', tu: function () { spielLos('lukas'); } });
-  spot(vor(1), { n: 'Dosenwerfen', k: 'Werfen (5 €)', t: 'Drei Würfe, bis zu 150 €.', tu: function () { spielLos('dosen'); } });
-  spot(vor(2) || ST.losbude, { n: 'Losbude', k: 'Los kaufen (5 €)', t: 'Jedes Los verliert. Fast.', tu: los });
-  spot(vor(8) || ST.gerda, { n: 'Wahrsagerin Gerda', k: 'Zukunft (10 €)', t: 'Sie sieht, was du noch nicht gefunden hast.', tu: orakel });
+  spot(ST.riesenrad, GO ? { n: 'Riesenrad', k: 'Mitfahren (8 \u20ac)', t: 'Eine Runde, die ganze Stadt von oben.', tu: radLos } : null);
+  spot(vor(5), { n: 'Hau den Lukas', k: 'Zuhauen (5 \u20ac)', t: 'Triff die Glocke und verdopple.', tu: function () { spielLos('lukas'); } });
+  spot(vor(1), { n: 'Dosenwerfen', k: 'Werfen (5 \u20ac)', t: 'Drei Würfe, bis zu 150 \u20ac.', tu: function () { spielLos('dosen'); } });
+  spot(vor(2) || ST.losbude, { n: 'Losbude', k: 'Los kaufen (5 \u20ac)', t: 'Jedes Los verliert. Fast.', tu: los });
+  spot(vor(8) || ST.gerda, { n: 'Wahrsagerin Gerda', k: 'Zukunft (10 \u20ac)', t: 'Sie sieht, was du noch nicht gefunden hast.', tu: orakel });
   spot(vor(3) || ST.wurst, essen('Currywurst', 6, 40, ['Scharf. Du siehst kurz deine Großmutter.', 'Mit Pommes, ohne Reue.', 'Die Wurst war besser als ihr Ruf.']));
   spot(vor(6), essen('Fischbrötchen', 5, 30, ['Der Hering hat gewonnen. Du auch.', 'Viel Zwiebel. Du redest heute mit niemandem mehr.', 'Schmeckt nach Hafen, aber im Guten.']));
   spot(vor(0), essen('Zuckerwatte', 3, 15, ['Jetzt klebt alles. Auch die Pistole.', 'Rosa Wolke, null Nährwert.']));
   spot(ST.strand && [ST.strand[0] + 6, ST.strand[1] - 3], ruhe('Strandliege', ['Sonnenbrand auf nur einer Seite. Klassiker.', 'Ein Kind hat dich eingegraben. Halb.', 'Du hast von Möwen geträumt. Es war kein Traum.']));
   spot(ST.camp, ruhe('Zelt am Hechtsee', ['Etwas Großes hat am Zelt geschnüffelt. Es fand dich langweilig.', 'Ein Zapfen im Rücken, aber die Luft!', 'Der Nachbar hat Gitarre gespielt. Die ganze Zeit.']));
-  spot(ST.motel, ruhe('Motel „Zur letzten Düne“', ['Das Kissen hatte eine Vergangenheit.', 'Zimmer 9. Fragen Sie nicht nach Zimmer 8.', 'Frühstück: ein Keks. Inklusive.'], 25));
+  spot(ST.motel, ruhe('Motel \u201eZur letzten Düne\u201c', ['Das Kissen hatte eine Vergangenheit.', 'Zimmer 9. Fragen Sie nicht nach Zimmer 8.', 'Frühstück: ein Keks. Inklusive.'], 25));
   bauen();
   E.extraKarte.push(function () { return spots.map(function (s) { return { x: s.x, z: s.z, r: 5, f: '#ff8fc7' }; }); });
 
@@ -3817,16 +3835,16 @@ S.baueFreizeit = function (E) {
     uhr += dt; if (dF.length && dF[0]) dosenTakt(dt); if (turm) turm.visible = Math.hypot(turm.x - SP.x, turm.z - SP.z) < 190; if (dosen) dosen.visible = Math.hypot(dosen.q.x - SP.x, dosen.q.z - SP.z) < 120;
     if (an) {
       if (G.tot > 0 || SP.zustand === 'faellt' || SP.zustand === 'liegt' || E.Q || G.auto || G.heli) { if (an.tu === 'rad') radEnde(true); else weg(); return; }
-      if (an.tu === 'rad') { an.u += dt; if (an.ab && !an.endet && an.u > 39.6) radEnde(); if (an && an.ab) zeig('<b>Riesenrad</b> · Genieß die Aussicht', '', '✕ Aussteigen'); else box.classList.remove('sl-an'); } else spielTakt(an, dt);
+      if (an.tu === 'rad') { an.u += dt; if (an.ab && !an.endet && an.u > 39.6) radEnde(); if (an && an.ab) zeig('<b>Riesenrad</b> · Genieß die Aussicht', '', '\u2715 Aussteigen'); else box.classList.remove('sl-an'); } else spielTakt(an, dt);
       return;
     }
-    var s = nahe(); box.classList.toggle('sl-an', !!s); if (s) zeig('<b>' + s.n + '</b><br>' + s.t, s.ruhe ? 'Ausruhen ' + (NAECHST[W.zeitName] || NAECHST.tag)[1] + (s.preis ? ' (' + s.preis + ' €)' : '') : s.k + (U.pad && U.pad.an ? ' · A' : handy ? '' : ' · G'), '');
+    var s = nahe(); box.classList.toggle('sl-an', !!s); if (s) zeig('<b>' + s.n + '</b><br>' + s.t, s.ruhe ? 'Ausruhen ' + (NAECHST[W.zeitName] || NAECHST.tag)[1] + (s.preis ? ' (' + s.preis + ' \u20ac)' : '') : s.k + (U.pad && U.pad.an ? ' · A' : handy ? '' : ' · G'), '');
     if (E.Q) return; for (var i = 0; i < spots.length; i++) { var p = spots[i], d = Math.hypot(p.x - SP.x, p.z - SP.z); if (d < 45) { E.marke(p.x, p.z, 1.1, 'spass'); E.punkt(p.x, p.z, 'spass'); } }
   }
   E.extra.push(tick); E.freizeit = { spot: spot, geld: geld, spots: spots, los: knopf, ende: schluss, stand: function () { return an; } };
 };
 })();
-;/* Neon-City – sichtbarer Himmel (Riesenrad, Stunt-Kamera, Startbild) und Wetter: Regen in der Stadt, Schnee im Gebirge.
+;/* Neon-City \u2013 sichtbarer Himmel (Riesenrad, Stunt-Kamera, Startbild) und Wetter: Regen in der Stadt, Schnee im Gebirge.
    S.baueHimmel(E) wird am Ende von S.baueAuftraege aufgerufen. Einstellung im Menü: E.ST.wahl.wetter = 'wechsel' | 'sonne' | 'regen'.
    Regen ist nur fürs Auge: keine Folgen für Aufträge. Alles läuft über Regler (Uniforms, Materialwerte), nichts wird neu übersetzt. */
 (function () {
@@ -3855,7 +3873,7 @@ S.baueHimmel = function (E) {
       + ' gl_FragColor = vec4(c, 1.0); }' }));
   him.frustumCulled = false; him.renderOrder = -50; him.matrixAutoUpdate = false; him.castShadow = him.receiveShadow = false; sz.add(him);
 
-  // ═════════════ Niederschlag: Tropfen als schmale Streifen rund um den Blickpunkt, im Gebirge Flocken ═════════════
+  // \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 Niederschlag: Tropfen als schmale Streifen rund um den Blickpunkt, im Gebirge Flocken \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
   var N = handy ? 700 : 1500, BREIT = handy ? 46 : 62, HOCH = 34, g = new T.InstancedBufferGeometry(), off = new Float32Array(N * 4), i;
   g.setAttribute('position', new T.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); for (i = 0; i < N * 4; i++) off[i] = Math.random(); g.setAttribute('aO', new T.InstancedBufferAttribute(off, 4)); g.instanceCount = N;
   var ru = { uB: { value: new T.Vector3() }, uT: { value: 0 }, uK: { value: 0 }, uSch: { value: 0 }, uF: { value: new T.Color(0.75, 0.83, 0.95) }, uA: { value: 0.3 } };
@@ -3872,7 +3890,7 @@ S.baueHimmel = function (E) {
     fragmentShader: 'uniform vec3 uF; uniform float uA; varying vec2 vU; varying float vA; void main(){ float r = length(vU), a = smoothstep(0.55, 0.85, r) * smoothstep(1.0, 0.9, r) * vA * uA * 1.5; if (a < 0.004) discard; gl_FragColor = vec4(uF, a); }' }));
   ringe.frustumCulled = false; ringe.renderOrder = 12; ringe.visible = false; ringe.matrixAutoUpdate = false; sz.add(ringe);
 
-  // ═════════════ Nässe und Licht ═════════════
+  // \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 Nässe und Licht \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
   var halb = null; sz.children.forEach(function (o) { if (o.isHemisphereLight) halb = o; });
   var M = W.MAT || {}, NASS = [['asphalt', 0.8, 0.4], ['geh', 0.78, 0.5], ['platten', 0.8, 0.5], ['beton', 0.8, 0.55], ['kies', 0.82, 0.8], ['rasen', 0.88, 0.8], ['dach', 0.82, 0.5], ['dachkies', 0.84, 0.75]].filter(function (q) { return M[q[0]]; }).map(function (q) { return { m: M[q[0]], f: q[1], r: q[2], f0: null }; });
   var nass = 0, stark = 0, alt = '', altN = -1, sicht = 0, nebF = new T.Color(), grau = new T.Color(), uhr = 0, naechst = 150 + Math.random() * 150, regnet = false;
@@ -3895,9 +3913,9 @@ S.baueHimmel = function (E) {
   E.extra.push(tick); E.wetter = { setz: function (w) { (E.ST.wahl || (E.ST.wahl = {})).wetter = w; if (w === 'wechsel') { uhr = 0; naechst = 200; } E.merken(); }, ist: wetter, regnet: function () { return stark > 0.3; }, sofort: function (k) { stark = nass = k; } };
 };
 })();
-;/* Neon-City – Spielautomaten: vier kleine Spiele im Neon-Look, je ein Hausrekord zum Knacken.
-   S.baueHalle(E) wird am Ende von S.baueAuftraege aufgerufen (nach S.baueFreizeit). Rekorde liegen in E.ST.wahl.halle = { heli: n, … }.
-   Solange gespielt wird, steht die Stadt still (G.pause) – das spart Akku. G.halle = Schließen-Funktion (Zurück-Taste, Esc). */
+;/* Neon-City \u2013 Spielautomaten: vier kleine Spiele im Neon-Look, je ein Hausrekord zum Knacken.
+   S.baueHalle(E) wird am Ende von S.baueAuftraege aufgerufen (nach S.baueFreizeit). Rekorde liegen in E.ST.wahl.halle = { heli: n, \u2026 }.
+   Solange gespielt wird, steht die Stadt still (G.pause) \u2013 das spart Akku. G.halle = Schließen-Funktion (Zurück-Taste, Esc). */
 (function () {
 'use strict';
 var S = window.Stadt = window.Stadt || {};
@@ -3906,7 +3924,7 @@ function klemm(v, a, b) { return v < a ? a : v > b ? b : v; }
 function zuf(a, b) { return a + Math.random() * (b - a); }
 function hash(n) { var x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
 
-// ── Zeichnen wie auf einer alten Röhre: jede Linie leuchtet ──
+// \u2500\u2500 Zeichnen wie auf einer alten Röhre: jede Linie leuchtet \u2500\u2500
 function neon(c, farbe, w, weg, fuell) {
   c.beginPath(); weg(c); if (fuell) { c.fillStyle = fuell; c.fill(); }
   c.strokeStyle = farbe; c.lineJoin = c.lineCap = 'round'; c.globalAlpha = 0.13; c.lineWidth = w + Math.min(w * 5, 9); c.stroke(); c.globalAlpha = 0.3; c.lineWidth = w + Math.min(w * 1.6, 4); c.stroke(); c.globalAlpha = 1; c.lineWidth = w; c.stroke();
@@ -3918,7 +3936,7 @@ function Funken() { var l = []; return {
   tick: function (dt) { for (var i = l.length - 1; i >= 0; i--) { var p = l[i]; p.t -= dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.t <= 0) l.splice(i, 1); } },
   mal: function (c) { l.forEach(function (p) { c.globalAlpha = Math.min(1, p.t * 2.4); c.fillStyle = p.f; c.fillRect(p.x - 1, p.y - 1, 2, 2); }); c.globalAlpha = 1; }, weg: function () { l.length = 0; } }; }
 
-// ═════════════ 1 · Tunnel-Heli ═════════════
+// \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 1 · Tunnel-Heli \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
 function Heli(ton) {
   var s, fu = Funken(), X = 58;
   function mitte(x) { return 166 + Math.sin(x * 0.011) * 44 + Math.sin(x * 0.027 + 2) * 20 * Math.min(1, x / 1500); }
@@ -3948,7 +3966,7 @@ function Heli(ton) {
     } }; sp.schau = function () { var v = []; for (var i = 0; i < 40; i++) v.push(klotz(i)); return { s: s, mitte: mitte, halb: halb, klotz: v, X: X }; }; sp.neu(); return sp;
 }
 
-// ═════════════ 2 · Meteor ═════════════
+// \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 2 · Meteor \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
 function Meteor(ton) {
   var s, fu = Funken();
   function stein(x, y, r, vx) { var f = []; for (var i = 0; i < 9; i++) f.push(0.72 + Math.random() * 0.4); s.st.push({ x: x, y: y, r: r, vx: vx != null ? vx : zuf(-18, 18), vy: zuf(28, 50) + Math.min(62, s.t * 0.5) + (20 - r) * 1.2, w: 0, d: zuf(-2, 2), f: f, h: Math.round(r / 6) }); }
@@ -3973,13 +3991,13 @@ function Meteor(ton) {
       sterne(c, s.t * 2 + 20, 60); s.st.forEach(function (m) { neon(c, m.r > 16 ? '#ff9a4a' : m.r > 10 ? '#ffc05a' : '#ffe58a', 1.4, function (g) { for (var i = 0; i < 9; i++) { var a = m.w + i * PI2 / 9, r = m.r * m.f[i]; g[i ? 'lineTo' : 'moveTo'](m.x + Math.cos(a) * r, m.y + Math.sin(a) * r); } g.closePath(); }, '#241408'); });
       c.fillStyle = '#d8ecff'; s.k.forEach(function (k) { c.fillRect(k.x - 1, k.y - 5, 2, 9); }); s.uk.forEach(function (k) { neon(c, '#ff6ad5', 1.4, function (g) { g.arc(k.x, k.y, 2.4, 0, PI2); }); });
       if (s.ufo) neon(c, '#ff6ad5', 1.5, function (g) { var x = s.ufo.x; g.ellipse(x, 41, 14, 5, 0, 0, PI2); g.moveTo(x - 7, 37); g.quadraticCurveTo(x, 27, x + 7, 37); }, '#2e0c26');
-      s.g.forEach(function (k) { neon(c, k.a === 'D' ? '#5aa8ff' : '#7dffb0', 1.4, function (g) { g.rect(k.x - 8, k.y - 8, 16, 16); }, 'rgba(255,255,255,.06)'); schrift(c, k.a === 'D' ? '»' : '♥', k.x, k.y + 0.5, 13, k.a === 'D' ? '#bcdcff' : '#c8ffdc'); });
+      s.g.forEach(function (k) { neon(c, k.a === 'D' ? '#5aa8ff' : '#7dffb0', 1.4, function (g) { g.rect(k.x - 8, k.y - 8, 16, 16); }, 'rgba(255,255,255,.06)'); schrift(c, k.a === 'D' ? '»' : '\u2665', k.x, k.y + 0.5, 13, k.a === 'D' ? '#bcdcff' : '#c8ffdc'); });
       fu.mal(c); if (!sp.tot && (s.heil <= 0 || Math.sin(s.t * 26) > 0)) { neon(c, '#5aa8ff', 1.6, function (g) { g.moveTo(s.x, 274); g.lineTo(s.x + 9, 296); g.lineTo(s.x + 3, 292); g.lineTo(s.x - 3, 292); g.lineTo(s.x - 9, 296); g.closePath(); }, '#0c2140'); neon(c, '#ffb45a', 1.3, function (g) { g.moveTo(s.x - 2, 295); g.lineTo(s.x, 299 + Math.random() * 6); g.lineTo(s.x + 2, 295); }); if (s.schild) neon(c, '#7dffb0', 1.1, function (g) { g.arc(s.x, 287, 16, 0, PI2); }); }
       for (var i = 0; i < s.hp; i++) neon(c, '#5aa8ff', 1, function (g) { var x = B - 14 - i * 13; g.moveTo(x, 10); g.lineTo(x + 4, 19); g.lineTo(x - 4, 19); g.closePath(); });
     } }; sp.schau = function () { return { s: s }; }; sp.neu(); return sp;
 }
 
-// ═════════════ 3 · Schlange ═════════════
+// \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 3 · Schlange \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
 function Schlange(ton) {
   var s, fu = Funken(), Z = 12, GX = 20, GY = 24, OY = 28;
   function frei(ab) { for (var n = 0; n < 400; n++) { var p = [Math.random() * GX | 0, Math.random() * GY | 0]; if (s.k.concat(s.steine, s.apf ? [s.apf] : []).every(function (q) { return q[0] !== p[0] || q[1] !== p[1]; }) && (!ab || Math.abs(p[0] - s.k[0][0]) + Math.abs(p[1] - s.k[0][1]) > ab)) return p; } return [1, 1]; }
@@ -4002,7 +4020,7 @@ function Schlange(ton) {
     } }; sp.schau = function () { return { s: s }; }; sp.neu(); return sp;
 }
 
-// ═════════════ 4 · Container-Turm ═════════════
+// \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 4 · Container-Turm \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
 function Turm(ton) {
   var s, fu = Funken(), HO = 17, F = ['#ff8a3c', '#4aa8e0', '#e04a5a', '#5ac878', '#e0b83c', '#9a7ae0'];
   function neuer() { var o = s.t[s.t.length - 1], li = s.t.length % 2 === 0; s.c = { x: li ? -o.w : B + o.w, w: o.w, v: (li ? 1 : -1) * (74 + Math.min(110, s.t.length * 3.3)) }; }
@@ -4049,7 +4067,7 @@ S.baueHalle = function (E) {
   if (!document.getElementById('sh-css')) { var css = document.createElement('style'); css.id = 'sh-css'; css.textContent = CSS; document.head.appendChild(css); }
   function stand() { var w = E.ST.wahl || (E.ST.wahl = {}); return w.halle || (w.halle = {}); }
 
-  // ── Töne: kleine Piepser wie früher, eigener Ausgang (die Stadt ist währenddessen stumm) ──
+  // \u2500\u2500 Töne: kleine Piepser wie früher, eigener Ausgang (die Stadt ist währenddessen stumm) \u2500\u2500
   var ac = null; function ton(f, d, art, v, bis) {
     try { if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); var laut = (Tn.lautGer == null ? 0.8 : Tn.lautGer) * 0.11 * v; if (laut < 0.002) return; var o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime; o.type = art; o.frequency.setValueAtTime(f, t); if (bis) o.frequency.exponentialRampToValueAtTime(Math.max(20, bis), t + d); g.gain.setValueAtTime(laut, t); g.gain.exponentialRampToValueAtTime(0.0006, t + d); o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + d + 0.02); } catch (e) { /* kein Ton möglich */ }
   }
@@ -4057,7 +4075,7 @@ S.baueHalle = function (E) {
 
   function auf(n) {
     if (wand || G.pause) return; nr = n || 0; G.pause = true; G.halle = zu; Tn.pause(true);
-    wand = document.createElement('div'); wand.className = 'sh-wand'; wand.innerHTML = S.huebsch('<div class="sh-kasten"><div class="sh-schild"><button type="button" class="sh-k sh-vor" aria-label="Voriges Spiel">◀</button><b></b><button type="button" class="sh-k sh-nach" aria-label="Nächstes Spiel">▶</button></div><div class="sh-rohr"><canvas width="480" height="640"></canvas></div><div class="sh-pult"><button type="button" class="sh-k sh-zu" aria-label="Aufhören">✕</button><div class="sh-info"></div><button type="button" class="sh-los"></button></div></div>'); root.appendChild(wand);
+    wand = document.createElement('div'); wand.className = 'sh-wand'; wand.innerHTML = S.huebsch('<div class="sh-kasten"><div class="sh-schild"><button type="button" class="sh-k sh-vor" aria-label="Voriges Spiel">\u25c0</button><b></b><button type="button" class="sh-k sh-nach" aria-label="Nächstes Spiel">\u25b6</button></div><div class="sh-rohr"><canvas width="480" height="640"></canvas></div><div class="sh-pult"><button type="button" class="sh-k sh-zu" aria-label="Aufhören">\u2715</button><div class="sh-info"></div><button type="button" class="sh-los"></button></div></div>'); root.appendChild(wand);
     ['kasten', 'vor', 'nach', 'zu', 'info', 'los'].forEach(function (k) { el[k] = wand.querySelector('.sh-' + k); }); el.name = wand.querySelector('.sh-schild b'); var cv = wand.querySelector('canvas'); c = cv.getContext('2d'); c.scale(2, 2);
     ein = { druck: false, frisch: false, x: null, links: 0, rechts: 0, wisch: null };
     el.vor.onclick = function () { wechsel(-1); }; el.nach.onclick = function () { wechsel(1); }; el.zu.onclick = zu; el.los.onclick = los;
@@ -4076,7 +4094,7 @@ S.baueHalle = function (E) {
   }
   function tasteWeg(e) { var k = e.key.toLowerCase(); e.stopImmediatePropagation(); if (k === 'arrowleft' || k === 'a') ein.links = 0; if (k === 'arrowright' || k === 'd') ein.rechts = 0; if (/^( |enter|g|arrowup|w)$/.test(k)) ein.druck = false; }
   function wechsel(d) { if (ph === 'spiel') return; nr = (nr + d + SP.length) % SP.length; ton(330 + nr * 110, 0.07, 'square', 0.4); titel(); }
-  function info() { var p = SP[nr], r = stand()[p.id] || 0; el.name.textContent = p.name; el.kasten.style.setProperty('--f', p.farbe); el.info.innerHTML = p.hilfe.join('<br>'); el.los.textContent = ph === 'ende' ? 'Nochmal (1 €)' : 'Münze rein (1 €)'; void r; }
+  function info() { var p = SP[nr], r = stand()[p.id] || 0; el.name.textContent = p.name; el.kasten.style.setProperty('--f', p.farbe); el.info.innerHTML = p.hilfe.join('<br>'); el.los.textContent = ph === 'ende' ? 'Nochmal (1 \u20ac)' : 'Münze rein (1 \u20ac)'; void r; }
   function titel() { ph = 'titel'; seit = 0; erg = null; SP[nr].spielt = false; SP[nr].neu(); wand.classList.remove('sh-spielt'); info(); }
   function los() { if (ph === 'spiel' || !wand) return; if ((E.ST.geld || 0) < 1) { el.info.innerHTML = '<b>Kein Euro mehr da.</b> Verdien erst was in der Stadt.'; return; } F.geld(-1); ph = 'spiel'; seit = 0; SP[nr].spielt = true; SP[nr].neu(); ein.druck = ein.frisch = false; ein.x = null; ein.wisch = null; wand.classList.add('sh-spielt'); info(); ton(660, 0.09, 'square', 0.6, 990); setTimeout(function () { ton(990, 0.16, 'square', 0.6, 1480); }, 90); }
   function fertig() {
@@ -4089,13 +4107,13 @@ S.baueHalle = function (E) {
     if (ph === 'spiel') { p.tick(dt, ein); ein.frisch = false; ein.wisch = null; p.mal(c); schrift(c, String(p.punkte), 9, 14, 17, '#fff', 'left'); var hr = Math.max(p.haus[1], stand()[p.id] || 0); if (p.id !== 'meteor') schrift(c, 'REKORD ' + hr, B - 8, 14, 11, p.punkte > hr ? '#ffd257' : '#7d879c', 'right'); if (p.tot) fertig(); return; }
     if (ph === 'ende' && seit < 0.9) { p.tick(dt * 0.6, { druck: false, frisch: false, links: 0, rechts: 0, x: null }); p.mal(c); return; }
     c.globalAlpha = 0.5; sterne(c, seit * 1.5 + 30, 46, p.farbe); c.globalAlpha = 1; var m = B / 2, r = stand()[p.id] || 0, l = [[p.haus[0], p.haus[1], 0]]; if (r) l.push(['FALK', r, 1]); l.sort(function (a, b) { return b[1] - a[1]; }); while (l.length < 3) l.push(l.length === 2 ? ['NIEMAND', 10, 0] : ['UWE', Math.round(p.haus[1] * 0.4), 0]); l.sort(function (a, b) { return b[1] - a[1]; });
-    if (ph === 'ende') { schrift(c, erg.knack ? 'REKORD GEKNACKT!' : erg.neu ? 'NEUE BESTLEISTUNG' : 'VORBEI', m, 52, erg.knack ? 21 : 18, erg.knack ? '#ffd257' : p.farbe); schrift(c, String(erg.p), m, 94, 40, '#fff'); if (erg.geld) schrift(c, '+' + erg.geld + ' €', m, 128, 16, '#9df07c'); }
+    if (ph === 'ende') { schrift(c, erg.knack ? 'REKORD GEKNACKT!' : erg.neu ? 'NEUE BESTLEISTUNG' : 'VORBEI', m, 52, erg.knack ? 21 : 18, erg.knack ? '#ffd257' : p.farbe); schrift(c, String(erg.p), m, 94, 40, '#fff'); if (erg.geld) schrift(c, '+' + erg.geld + ' \u20ac', m, 128, 16, '#9df07c'); }
     else { neon(c, p.farbe, 1.6, function (g) { g.rect(20, 34, B - 40, 62); }, 'rgba(255,255,255,.03)'); var gr = p.name.length > 11 ? 19 : 25; schrift(c, p.name, m, 60, gr, '#fff'); schrift(c, 'NEON-CITY AUTOMATEN', m, 82, 9, p.farbe); }
     schrift(c, 'BESTENLISTE', m, 164, 12, '#7d879c'); l.slice(0, 3).forEach(function (q, i) { var f = q[2] ? '#ffd257' : i ? '#aeb8cc' : '#e8ecf4', y = 188 + i * 21; schrift(c, (i + 1) + '.', 34, y, 14, f, 'left'); schrift(c, q[0], 60, y, 14, f, 'left'); schrift(c, String(q[1]), B - 34, y, 14, f, 'right'); });
-    if (r <= p.haus[1]) schrift(c, 'Knack ' + p.haus[0] + ': +500 €', m, 258, 11, '#9df07c'); if (Math.sin(t / 260) > -0.35) schrift(c, 'MÜNZE EINWERFEN', m, 286, 14, '#ffd257'); schrift(c, '1 €', m, 304, 10, '#7d879c');
+    if (r <= p.haus[1]) schrift(c, 'Knack ' + p.haus[0] + ': +500 \u20ac', m, 258, 11, '#9df07c'); if (Math.sin(t / 260) > -0.35) schrift(c, 'MÜNZE EINWERFEN', m, 286, 14, '#ffd257'); schrift(c, '1 \u20ac', m, 304, 10, '#7d879c');
   }
 
-  // ═════════════ Die Automaten in der Stadt und im Land ═════════════
+  // \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 Die Automaten in der Stadt und im Land \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
   function eng(x, z) { for (var n in LD.buden) { var b = LD.buden[n]; if (Math.hypot(b.x - x, b.z - z) < 6.5 || Math.hypot(b.p[0] - x, b.p[1] - z) < 5) return true; } return F.spots.some(function (q) { return Math.hypot(q.x - x, q.z - z) < 6; }) || W.pfosten.some(function (q) { return Math.abs(q.x - x) < 2.1 && q.z > z - 0.5 && q.z < z + 10; }); }
   var JOBS = (S.NEBEN || []).map(function (n) { try { return n.ort && n.ort(E); } catch (e) { return null; } }).filter(Boolean).map(function (o) { return o.x != null ? [o.x, o.z] : o; });
   function wandplatz(x, z, weit, tief, frei) {   // Platz mit dem Rücken zu einer Wand (Kamera schaut von Süden): dort sieht man Bildschirm und Figur
@@ -4103,7 +4121,7 @@ S.baueHalle = function (E) {
   }
   function ecke(i, j) { var k = E.kreuz(i, j); return k && [k.x + 26, k.z - 8, 30, 5]; }
   var ST = LD.stelle || {}, wo = [ecke(2, 2), ecke(4, 2), ecke(1, 4), ecke(3, 4), ST.motel && [ST.motel[0] + 4, ST.motel[1] - 8, 26], ST.rummel && [ST.rummel[0] - 12, ST.rummel[1] + 34, 14, 14, true], [-790, 420, 40]];
-  wo.forEach(function (o) { if (!o || orte.length > 6) return; var p = wandplatz(o[0], o[1], o[2], o[3], o[4]); if (!p || orte.some(function (q) { return Math.hypot(q.x - p[0], q.z - p[1]) < 60; })) return; var q = F.spot([p[0], p[1]], { n: 'Spielautomaten', k: 'Spielen (1 €)', t: 'Vier Spiele, vier Rekorde.', tu: function () { auf(0); } }); if (q) { q.wx = p[0]; q.wz = p[1] - 1.25; orte.push(q); } });
+  wo.forEach(function (o) { if (!o || orte.length > 6) return; var p = wandplatz(o[0], o[1], o[2], o[3], o[4]); if (!p || orte.some(function (q) { return Math.hypot(q.x - p[0], q.z - p[1]) < 60; })) return; var q = F.spot([p[0], p[1]], { n: 'Spielautomaten', k: 'Spielen (1 \u20ac)', t: 'Vier Spiele, vier Rekorde.', tu: function () { auf(0); } }); if (q) { q.wx = p[0]; q.wz = p[1] - 1.25; orte.push(q); } });
   bauen();
   if (E.sammel) E.sammel.push(function () { var r = stand(), n = SP.filter(function (p) { return (r[p.id] || 0) > p.haus[1]; }).length; return { k: 'halle', n: 'Automaten-Rekorde', zahl: n, von: 4, hinText: 'Zum nächsten Automaten', ziele: n < 4 ? orte : [] }; });
 
@@ -4126,9 +4144,9 @@ S.baueHalle = function (E) {
   E.halle = { auf: auf, zu: zu, orte: orte, spiele: SP, stand: function () { return { ph: ph, nr: nr, offen: !!wand }; } };
 };
 })();
-;/* Neon-City – Teil 1: die Welt.
+;/* Neon-City \u2013 Teil 1: die Welt.
    Eine Insel-Stadt aus 6×6 Blöcken: Hafen im Norden, Hochhäuser in der Mitte, Wohnblöcke, Altbau, Büros, zwei Parks, ein Parkplatz,
-   ringsum Promenade, Kaimauer und Wasser. Alles wird beim Start selbst gemalt (Canvas) und gebaut – keine fertigen Modelle.
+   ringsum Promenade, Kaimauer und Wasser. Alles wird beim Start selbst gemalt (Canvas) und gebaut \u2013 keine fertigen Modelle.
    Realistisch, nicht bonbonbunt. Koordinaten: x = Osten, z = Süden, y = oben; Norden ist auf dem Bildschirm immer oben. */
 (function () {
 'use strict';
@@ -4149,8 +4167,8 @@ M.art = function (bx, bz) { return (PLAN[bz] || '')[bx] || ''; };
 function zufall(s) { return function () { s = (s + 0x6D2B79F5) | 0; var t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 S.zufall = zufall;
 
-// ───────────────────────── Malen ─────────────────────────
-// Speicher (26.12.): Ein fertig gemaltes Bild, an dem niemand mehr malt, hier melden. Sobald es auf der Grafikkarte liegt, wird seine Malfläche gepackt (SpielBilder.schlankAlle in startbild.js) – das waren rund 150 MB
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Malen \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+// Speicher (26.12.): Ein fertig gemaltes Bild, an dem niemand mehr malt, hier melden. Sobald es auf der Grafikkarte liegt, wird seine Malfläche gepackt (SpielBilder.schlankAlle in startbild.js) \u2013 das waren rund 150 MB
 S.fertig = function (t) { if (S.FERTIG) S.FERTIG.push(t); return t; };
 function leinwand(w, h) { var c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
 function stift(c) { return c.getContext('2d', { willReadFrequently: true }); }   // bleibt im normalen Speicher (Handy wirft sonst Bilder weg)
@@ -4204,8 +4222,8 @@ function ableiten(hc, staerke, glas, wand) {
   return { n: nc, r: oc };
 }
 
-// ── Böden ──
-function bodenAsphalt() {   // feiner Splitt (1 Pixel ≈ 1,4 cm), Flickstellen, Risse, Ölflecken
+// \u2500\u2500 Böden \u2500\u2500
+function bodenAsphalt() {   // feiner Splitt (1 Pixel \u2248 1,4 cm), Flickstellen, Risse, Ölflecken
   var c = leinwand(1024, 1024), r = leinwand(512, 512), x = stift(c), y = stift(r), pf = [];
   x.fillStyle = '#4a4c50'; x.fillRect(0, 0, 1024, 1024);
   flecken(x, 1024, 1024, 34, 120, 360, '#2a2b2e', 0.025, 0.06); flecken(x, 1024, 1024, 16, 80, 260, '#5a5246', 0.02, 0.04); flecken(x, 1024, 1024, 14, 80, 260, '#77746e', 0.015, 0.03);
@@ -4316,7 +4334,7 @@ function kaiStein() {
   return c;
 }
 
-// ── Fassaden: 8×8 Fenster je Kachel, damit sich das Muster selten wiederholt ──
+// \u2500\u2500 Fassaden: 8×8 Fenster je Kachel, damit sich das Muster selten wiederholt \u2500\u2500
 function neu(w, h) { var c = leinwand(w, h), n = leinwand(w, h), hc = leinwand(w, h), y = stift(n), z = stift(hc); y.fillStyle = '#000'; y.fillRect(0, 0, w, h); z.fillStyle = 'rgb(200,200,200)'; z.fillRect(0, 0, w, h); return { c: c, n: n, h: hc, x: stift(c), y: y, z: z }; }
 function licht(y, px, py, w, h, an) {
   if (Math.random() > an) return;
@@ -4548,7 +4566,7 @@ function empfang(q, art) {
   } else if (art === 1) {   // Aufzüge: heller Marmor, drei Türen, Drehkreuze
     eck = halle(q, ['#c9c3b8', '#e8e4db'], ['#6a625a', '#4c4640'], '#f1efe9'); q.lineWidth = 0.7; for (i = 0; i < 16; i++) { q.strokeStyle = 'rgba(120,112,104,' + zf_(0.14, 0.4) + ')'; x = zf_(36, 190); j = zf_(16, 60); q.beginPath(); q.moveTo(x, j); q.bezierCurveTo(x + zf_(3, 9), j + zf_(2, 9), x + zf_(8, 16), j - zf_(2, 9), x + zf_(16, 30), j + zf_(4, 18)); q.stroke(); }
     for (i = 0; i < 4; i++) kiste(q, 36 + i * 54.4, 14, 0.7, 66, 'rgba(90,84,76,0.5)'); spots(q, 5);
-    [54, 101, 148].forEach(function (X, n) { kiste(q, X - 3, 27, 40, 53, '#a98645'); g = q.createLinearGradient(X, 0, X + 34, 0); ['#8a9096', '#cfd4d8', '#9aa0a6', '#d8dcdf', '#8f959b'].forEach(function (f, k) { g.addColorStop(k / 4, f); }); q.fillStyle = g; q.fillRect(X, 30, 34, 50); kiste(q, X + 16.7, 30, 0.7, 50, '#2c3034'); kiste(q, X + 10, 20, 14, 5, '#15171a'); q.fillStyle = '#ff5a3a'; q.font = '700 4.4px Arial'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(['▲ 7', 'E', '▼ 12'][n], X + 17, 22.7); kiste(q, X + 38.6, 52, 2.2, 5, '#e8e4da'); kiste(q, X + 39.2, 53, 1, 1.2, '#ffcf6a'); });
+    [54, 101, 148].forEach(function (X, n) { kiste(q, X - 3, 27, 40, 53, '#a98645'); g = q.createLinearGradient(X, 0, X + 34, 0); ['#8a9096', '#cfd4d8', '#9aa0a6', '#d8dcdf', '#8f959b'].forEach(function (f, k) { g.addColorStop(k / 4, f); }); q.fillStyle = g; q.fillRect(X, 30, 34, 50); kiste(q, X + 16.7, 30, 0.7, 50, '#2c3034'); kiste(q, X + 10, 20, 14, 5, '#15171a'); q.fillStyle = '#ff5a3a'; q.font = '700 4.4px Arial'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(['\u25b2 7', 'E', '\u25bc 12'][n], X + 17, 22.7); kiste(q, X + 38.6, 52, 2.2, 5, '#e8e4da'); kiste(q, X + 39.2, 53, 1, 1.2, '#ffcf6a'); });
     [60, 88, 116, 144, 172].forEach(function (X) { kiste(q, X, 82, 5, 17, '#c2c7cb'); kiste(q, X, 82, 5, 1.4, '#eef1f3'); kiste(q, X + 1.6, 84.4, 1.8, 1.2, '#4ad07a'); kiste(q, X + 5, 85, 10, 9, 'rgba(190,226,236,0.42)'); }); pflanze(q, 42, 97, 40); pflanze(q, 197, 97, 40);
   } else if (art === 2) {   // Lounge: Bild, Sofas, Bücherwand, Stehlampe
     eck = halle(q, ['#24434a', '#315a62'], ['#9a7448', '#7a5a36'], '#e2ddd2'); spots(q, 4);
@@ -4587,7 +4605,7 @@ function fLobby(handy) {
   var d = ableiten(f.h, 1.8, [0.07, 0.3], [0.7, 0.05]); return { c: f.c, n: f.n, nm: d.n, r: d.r, tw: 32, th: 4.25 };
 }
 
-// ───────────────────────── Bauen ─────────────────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Bauen \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 // Zahlenreihe zum Bauen: wächst in festen Stücken (4 statt 8 Byte je Zahl) und gibt ihren Platz beim Fertigwerden sofort zurück.
 // 26.12.2026: Vorher blieben nach dem Laden rund 500 MB Bau-Listen liegen, auf vielen Handys warf der Browser das Spiel deshalb hinaus.
 function Reihe() { this.length = 0; this.st = []; this.d = null; this.o = 65536; }
@@ -4671,7 +4689,7 @@ S.laubLicht = function (mat, r0, r1) {   // r0, r1: Loch vor der Figur (Meter)
 };
 S.durchsichtig = durchsichtig;
 
-// ───────────────────────── die Welt ─────────────────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 die Welt \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 // Licht am Boden: liegt als zwei Lagen genau auf Straße und Gehweg (sonst schneidet es Reifen und Schuhe an oder endet am Bordstein)
 // Sparstufen: ein Netz trägt mehrere Dreieckslisten (blender\\sparen.py). Das Bild nimmt die feine (Handy: mittlere), der Schatten eine gröbere.
 S.stufen = function (g, voll, mittel, grob, handy) {
@@ -4713,7 +4731,7 @@ S.baueWelt = function (canvas, o) {
   var W = { R: R, szene: szene, kamera: kamera, rnd: zufall(20261222), kisten: [], pfosten: [], ringe: [], parken: [], lampen: [], baeume: [], waende: [], haeuser: [], durch: DURCH };
   var rnd = W.rnd;
 
-  // ── Licht ──
+  // \u2500\u2500 Licht \u2500\u2500
   var sonne = new T.DirectionalLight(0xffb877, 3); sonne.castShadow = true;
   var sm = handy ? 1536 : 2048; sonne.shadow.mapSize.set(sm, sm); sonne.shadow.radius = handy ? 2.2 : 1.8; sonne.shadow.bias = -0.0005; sonne.shadow.normalBias = 0.05;
   sonne.shadow.camera.near = 1; sonne.shadow.camera.far = 1100;
@@ -4721,7 +4739,7 @@ S.baueWelt = function (canvas, o) {
   var halbku = new T.HemisphereLight(0x96a7d6, 0x6a4a3a, 0.7); szene.add(halbku);
   W.sonne = sonne;
 
-  // ── Stoffe ──
+  // \u2500\u2500 Stoffe \u2500\u2500
   var A = bodenAsphalt(), Z = dachZiegel();
   var MAT = W.MAT = {};
   MAT.asphalt = new T.MeshStandardMaterial({ map: tex(A.c), roughnessMap: tex(A.r, false), roughness: 1, metalness: 0, envMapIntensity: 1.3 });
@@ -4751,7 +4769,7 @@ S.baueWelt = function (canvas, o) {
   var BAU = {};
   function bau(k) { return BAU[k] || (BAU[k] = new Bauer()); }
 
-  // ── Statische Hindernisse (für Autos, Figuren, Kugeln) ──
+  // \u2500\u2500 Statische Hindernisse (für Autos, Figuren, Kugeln) \u2500\u2500
   var ZELLE = 16, WELT = M.welt = S.LAND ? S.LAND.gr : M.rand + 20, NZ = Math.ceil(2 * WELT / ZELLE), raster = [];
   for (var ri = 0; ri < NZ * NZ; ri++) raster.push([]);
   function zelle(v) { return Math.max(0, Math.min(NZ - 1, Math.floor((v + WELT) / ZELLE))); }
@@ -4773,7 +4791,7 @@ S.baueWelt = function (canvas, o) {
     return aus;
   };
   W.nahe.n = 0;
-  // Kreis (x, z, r) aus allem Festen herausschieben → {x, z, nx, nz, tief} oder null
+  // Kreis (x, z, r) aus allem Festen herausschieben \u2192 {x, z, nx, nz, tief} oder null
   var NAH = [], GELAENDE = { art: 'gelaende', h: 5 };
   W.schieb = function (x, z, r) {
     var l = W.nahe(x, z, r + 1, NAH), best = null;
@@ -4813,7 +4831,7 @@ S.baueWelt = function (canvas, o) {
     return Math.abs(x - M.mitte(bx)) < M.block / 2 && Math.abs(z - M.mitte(bz)) < M.block / 2 ? M.geh : 0;
   };
 
-  // ── Häuser ──
+  // \u2500\u2500 Häuser \u2500\u2500
   var TINT = {
     ziegel: ['#ffffff', '#ead8cc', '#d8c0b0', '#f4e6d6', '#c9b2a4'], platte: ['#ffffff', '#eef0f2', '#f3eee4', '#e4e6e0'],
     altbau: ['#fff3e0', '#ffe4d2', '#e9f0e2', '#f6e8ca', '#e4ebf3', '#f4dfd9', '#fffbea', '#e8dccb'],
@@ -4875,7 +4893,7 @@ S.baueWelt = function (canvas, o) {
     }
   }
   var GESIMS = { altbau: [0.96, 0.93, 0.87], ziegel: [0.84, 0.8, 0.74], platte: [0.8, 0.79, 0.76], buero: [0.72, 0.74, 0.76], halle: [0.6, 0.63, 0.66] };
-  // Hauseingang: Steinrahmen, zweiflügelige Tür mit Kassetten, Oberlicht, Griffe und Stufe – sitzt genau über einer Fensterachse
+  // Hauseingang: Steinrahmen, zweiflügelige Tür mit Kassetten, Oberlicht, Griffe und Stufe \u2013 sitzt genau über einer Fensterachse
   var TUERF = [[0.16, 0.22, 0.17], [0.24, 0.13, 0.08], [0.11, 0.15, 0.22], [0.30, 0.09, 0.08], [0.20, 0.17, 0.14]];
   function haustuer(p, sd) {
     var Pz = bau('putz'), ax = sd.a[0], az = sd.a[1], bx = sd.b[0], bz = sd.b[1], len = Math.hypot(bx - ax, bz - az); if (len < 7) return;
@@ -4886,7 +4904,7 @@ S.baueWelt = function (canvas, o) {
     [-1, 1].forEach(function (s) { var m = s * 0.41; box(m - 0.26, m + 0.26, 0.135, 0.42, 1.05, hell); box(m - 0.26, m + 0.26, 0.135, 1.25, 2.1, [0.12, 0.15, 0.18]); box(s * 0.10 - 0.02, s * 0.10 + 0.02, 0.19, 1.0, 1.32, [0.72, 0.58, 0.3]); });
     box(1.22, 1.40, 0.16, 1.55, 1.95, [0.62, 0.63, 0.64]);   // Klingelschild
   }
-  // waagerechte Leiste rund ums Haus (Gesims, Sockel): steht um „vor“ Meter aus der Wand
+  // waagerechte Leiste rund ums Haus (Gesims, Sockel): steht um \u201evor\u201c Meter aus der Wand
   function leiste(p, sd, y0, y1, vor, col) {
     var Pz = bau('putz'), ax = sd.a[0], az = sd.a[1], bx = sd.b[0], bz = sd.b[1], nx = sd.n[0], nz = sd.n[2];
     var x0 = Math.min(ax, bx) - (nx === 0 ? vor : 0), x1 = Math.max(ax, bx) + (nx === 0 ? vor : 0), z0 = Math.min(az, bz) - (nz === 0 ? vor : 0), z1 = Math.max(az, bz) + (nz === 0 ? vor : 0);
@@ -4894,7 +4912,7 @@ S.baueWelt = function (canvas, o) {
     if (nz > 0) { z0 = az; z1 = az + vor; } else if (nz < 0) { z0 = az - vor; z1 = az; }
     Pz.kasten(x0, y0, z0, x1, y1, z1, col, 2, mal(col, 0.8));
   }
-  // echte Balkone am Plattenbau: Platte, farbige Brüstung vorn, Seitenwände – genau vor den Balkontüren der Fassade
+  // echte Balkone am Plattenbau: Platte, farbige Brüstung vorn, Seitenwände \u2013 genau vor den Balkontüren der Fassade
   var BALKON = [[0.74, 0.64, 0.45], [0.56, 0.63, 0.69], [0.68, 0.54, 0.47], [0.62, 0.62, 0.58], [0.72, 0.73, 0.66], [0.8, 0.78, 0.72]];
   function balkone(p, sd, uStart, y0) {
     var Pz = bau('putz'), ax = sd.a[0], az = sd.a[1], bx = sd.b[0], bz = sd.b[1], len = Math.hypot(bx - ax, bz - az), st = STIL.platte, fw = st.tw / 8, k = Math.max(1, Math.round(len / fw)), cw = len / k;
@@ -5109,7 +5127,7 @@ S.baueWelt = function (canvas, o) {
   for (var bz = 0; bz < M.n; bz++) for (var bx = 0; bx < M.n; bx++) blockBauen(bx, bz);
   W.ringe.push({ cx: 0, cz: 0, h: M.kante + 4.6, art: 'jogg' });   // Promenade am Wasser
 
-  // ── Boden: Asphalt über die ganze Insel, Gehwege als Platten darauf ──
+  // \u2500\u2500 Boden: Asphalt über die ganze Insel, Gehwege als Platten darauf \u2500\u2500
   var groesse = 2 * M.rand, asph = new T.Mesh(new T.PlaneGeometry(groesse, groesse), MAT.asphalt);
   asph.rotation.x = -Math.PI / 2; MAT.asphalt.map.repeat.set(groesse / 14, groesse / 14); MAT.asphalt.roughnessMap.repeat.set(groesse / 37, groesse / 37);
   asph.receiveShadow = true; szene.add(asph);
@@ -5143,7 +5161,7 @@ S.baueWelt = function (canvas, o) {
     W.teiche = W.teiche || []; W.teiche.push([p[0], p[1]]);
   });
 
-  // ── Markierungen: Mittellinie gestrichelt, Zebrastreifen, Haltelinien ──
+  // \u2500\u2500 Markierungen: Mittellinie gestrichelt, Zebrastreifen, Haltelinien \u2500\u2500
   var MK = bau('markierung'), weiss = [1, 1, 1], halbStr = M.str / 2;
   M.linien.forEach(function (lc) {
     for (var s = 0; s < M.n; s++) {
@@ -5160,7 +5178,7 @@ S.baueWelt = function (canvas, o) {
   });
   (W.parkLinien || []).forEach(function (p) { MK.boden(p[0] - 0.06, p[1] - 2.5, p[0] + 0.06, p[1] + 2.5, M.geh + 0.03, 1, [0.9, 0.9, 0.9]); });
 
-  // ── Kaimauer, Geländer, Wasser ──
+  // \u2500\u2500 Kaimauer, Geländer, Wasser \u2500\u2500
   var kaiH = 3.2, K2 = [];
   [[-M.rand, M.rand, M.rand, M.rand, 0, 0, 1], [M.rand, -M.rand, -M.rand, -M.rand, 0, 0, -1], [-M.rand, -M.rand, -M.rand, M.rand, -1, 0, 0], [M.rand, M.rand, M.rand, -M.rand, 1, 0, 0]].forEach(function (q) {
     var g = new T.BufferGeometry(), len = Math.hypot(q[2] - q[0], q[3] - q[1]);
@@ -5199,7 +5217,7 @@ S.baueWelt = function (canvas, o) {
     });
   }
 
-  // ── Umland mit Brücken, Straßen, Orten, Wald (stadt-land.js, stadt-land-orte.js) ──
+  // \u2500\u2500 Umland mit Brücken, Straßen, Orten, Wald (stadt-land.js, stadt-land-orte.js) \u2500\u2500
   W.bau = { handy: handy, bau: bau, teil: teil, giebel: giebel, stehtAuf: stehtAuf, baum: baum, farbe: farbe, mal: mal, wahl: wahl, hindernis: hindernis, pfosten: pfosten, tex: tex, leinwand: leinwand, stift: stift, durchsichtig: durchsichtig, MAT: MAT };
   if (S.baueLand) S.baueLand(W, W.bau); if (S.baueOrte) { W.bau.stamm = function (x, z, r, art) { var p = { x: x, z: z, r: r, art: art, rund: true }; for (var a = zelle(x - r); a <= zelle(x + r); a++) for (var c = zelle(z - r); c <= zelle(z + r); c++) raster[c * NZ + a].push(p); return p; }; S.landPflanzen(W, W.bau); S.baueOrte(W, W.bau); }
 
@@ -5251,13 +5269,13 @@ S.baueWelt = function (canvas, o) {
     W.teiche.forEach(function (p) { var tm = new T.Mesh(new T.PlaneGeometry(17.6, 13.6), tMat); tm.rotation.x = -Math.PI / 2; tm.position.set(p[0], M.geh + 0.25, p[1]); szene.add(tm); });
   }
 
-  // ── Laternen an den Kreuzungen: an zwei gegenüberliegenden Ecken, der Arm zeigt zur Mitte ──
+  // \u2500\u2500 Laternen an den Kreuzungen: an zwei gegenüberliegenden Ecken, der Arm zeigt zur Mitte \u2500\u2500
   M.linien.forEach(function (kx0, i) { M.linien.forEach(function (kz0, j) {
     var e = [[1, 1], [-1, -1], [1, -1], [-1, 1]].filter(function (s) { return Math.abs(kx0 + s[0] * 9) < M.halb && Math.abs(kz0 + s[1] * 9) < M.halb; });
     if (e.length === 4) e = (i + j) % 2 ? [e[0], e[1]] : [e[2], e[3]];
     e.forEach(function (s) { W.lampen.push({ x: kx0 + s[0] * 8.7, z: kz0 + s[1] * 8.7, dx: -s[0] * 0.707, dz: -s[1] * 0.707 }); });
   }); });
-  // ── Laternen an den Blöcken ──
+  // \u2500\u2500 Laternen an den Blöcken \u2500\u2500
   for (var lz = 0; lz < M.n; lz++) for (var lx = 0; lx < M.n; lx++) {
     var kx = M.mitte(lx), kz = M.mitte(lz), off = 31.3, artL = M.art(lx, lz);
     [-13, 13].forEach(function (t) {
@@ -5272,7 +5290,7 @@ S.baueWelt = function (canvas, o) {
   W.pfostenSetzen = pfosten;
   if (S.baueMoebel) W.moebel = S.baueMoebel(W, rnd);   // Bänke, Mülleimer, Poller, Gullys, Litfaßsäulen, Haltestellen
 
-  // ── Parkplätze am Straßenrand ──
+  // \u2500\u2500 Parkplätze am Straßenrand \u2500\u2500
   M.linien.forEach(function (lc) {
     for (var s = 0; s < M.n; s++) {
       var a = M.linien[s] + M.str / 2 + 9, b = M.linien[s + 1] - M.str / 2 - 9;
@@ -5286,7 +5304,7 @@ S.baueWelt = function (canvas, o) {
   });
   var alleW = W.waende; W.waende = alleW.filter(function (q) { return !q.land; }); if (S.baueDreck) W.dreck = S.baueDreck(W, rnd, handy); W.waende = alleW;   // Dreck, Graffiti, Müll, Feuerleitern, Leuchtreklamen
 
-  // ── Container am Hafen ──
+  // \u2500\u2500 Container am Hafen \u2500\u2500
   var cont = [], contFarben = [0x9c3b2e, 0x2c5d8a, 0x3f6b45, 0xb07a2a, 0x6a6e72, 0x7a2f45, 0x2f7a7a, 0xc0b8a8];
   (W.containerFlaechen || []).forEach(function (f) {
     var cx = f[0], cz = f[1], zeilen = f[2] === 1 ? [[cz + 18, -24, 24]] : [[cz + 16, -24, 24], [cz + 4, 8, 24]];
@@ -5311,7 +5329,7 @@ S.baueWelt = function (canvas, o) {
     cI.castShadow = cI.receiveShadow = true; szene.add(cI);
   }
 
-  // ── Wassertanks auf Dächern, Hubschrauber-Landeplätze ──
+  // \u2500\u2500 Wassertanks auf Dächern, Hubschrauber-Landeplätze \u2500\u2500
   if (W.tanks.length) {
     var tg = new T.CylinderGeometry(1.4, 1.4, 2.4, 14).translate(0, 2.2, 0), tMat = durchsichtig(new T.MeshStandardMaterial({ color: 0x8a6a4a, roughness: 0.85 }));
     var tI = new T.InstancedMesh(tg, tMat, W.tanks.length);
@@ -5330,7 +5348,7 @@ S.baueWelt = function (canvas, o) {
     hm.rotation.x = -Math.PI / 2; hm.position.set(h[0], h[1] + 0.02, h[2]); hm.receiveShadow = true; szene.add(hm);
   });
 
-  // ── alle gesammelten Flächen als je ein Netz ──
+  // \u2500\u2500 alle gesammelten Flächen als je ein Netz \u2500\u2500
   var STATT = { geh: MAT.geh, rasen: MAT.rasen, kies: MAT.kies, platten: MAT.platten, beton: MAT.beton, dach: MAT.dach, dachkies: MAT.dachkies, ziegeldach: MAT.ziegeldach, markierung: MAT.markierung,
     putz: MAT.putz, blech: MAT.blech, technik: MAT.technik, solar: MAT.solar, holz: MAT.holz };
   if (BAU.asphaltL) { var asL = STATT.asphaltL = MAT.asphalt.clone(); ['map', 'roughnessMap', 'normalMap'].forEach(function (k) { if (asL[k]) { asL[k] = asL[k].clone(); asL[k].repeat.set(1, 1); asL[k].needsUpdate = true; } }); asL.vertexColors = true; }
@@ -5342,12 +5360,12 @@ S.baueWelt = function (canvas, o) {
     szene.add(m);
   });
 
-  // ── Bäume: echte Kronen aus Blattbüscheln (stadt-baeume.js) ──
+  // \u2500\u2500 Bäume: echte Kronen aus Blattbüscheln (stadt-baeume.js) \u2500\u2500
   var q4 = new T.Quaternion(), sc = new T.Vector3(), po = new T.Vector3();
   W.baumNetze = S.baueBaeume(W, durchsichtig, rnd); W.knick = (W.knick || []).concat(W.baumNetze);
   S.baueWiese(W, INNEN, handy);
 
-  // ── Laternen: Mast mit Arm über die Straße, Leuchte, Lichtfleck am Boden, Lichthof ──
+  // \u2500\u2500 Laternen: Mast mit Arm über die Straße, Leuchte, Lichtfleck am Boden, Lichthof \u2500\u2500
   var nL = W.lampen.length, PL = W.parkLampen = []; (W.teiche || []).forEach(function (p) { [[9.1, 7.1], [9.1, -7.1], [-9.1, 7.1], [-9.1, -7.1]].forEach(function (e) { PL.push({ x: p[0] + e[0], z: p[1] + e[1], hx: p[0] + e[0], hz: p[1] + e[1], hy: 3.3, kraft: 0.22 }); }); });
   var mastGeo = new T.CylinderGeometry(0.07, 0.11, 7, 6).translate(0, 3.5, 0), armGeo = new T.BoxGeometry(1.9, 0.08, 0.08).translate(0.95, 6.95, 0);
   var leuchteGeo = new T.BoxGeometry(0.62, 0.14, 0.28).translate(1.85, 6.86, 0);
@@ -5383,7 +5401,7 @@ S.baueWelt = function (canvas, o) {
   mastI.castShadow = armI.castShadow = true;
   szene.add(mastI, armI, leuchteI, fleckI, hofI); leuchteI.userData.kopf = true; W.knick.push(mastI, armI, leuchteI); W.lampenBild = [fleckI, hofI];
 
-  // ── Himmel als Umgebungslicht (Spiegelungen in Glas, Lack, Pfützen) ──
+  // \u2500\u2500 Himmel als Umgebungslicht (Spiegelungen in Glas, Lack, Pfützen) \u2500\u2500
   var pm = new T.PMREMGenerator(R), umRT = null;
   var himmelMat = new T.ShaderMaterial({ side: T.BackSide, depthWrite: false,
     uniforms: { uO: { value: new T.Color() }, uH: { value: new T.Color() }, uU: { value: new T.Color() }, uS: { value: new T.Vector3() }, uSF: { value: new T.Color() }, uWin: { value: new T.Color() }, uWolk: { value: new T.Color() } },
@@ -5400,7 +5418,7 @@ S.baueWelt = function (canvas, o) {
       + ' gl_FragColor = vec4(c, 1.0); }' });
   var himmelSzene = new T.Scene(); himmelSzene.add(new T.Mesh(new T.SphereGeometry(50, 32, 16), himmelMat));
 
-  // ── Echte Lichter: wandern unsichtbar zu den nächsten Laternen und Neonschildern (feste Anzahl, sonst müsste die Grafikkarte neu übersetzen) ──
+  // \u2500\u2500 Echte Lichter: wandern unsichtbar zu den nächsten Laternen und Neonschildern (feste Anzahl, sonst müsste die Grafikkarte neu übersetzen) \u2500\u2500
   var LI = W.LI = { an: 0, laterne: [], neon: [], uhr: 0 }, ZL = handy ? 3 : 5, ZN = handy ? 1 : 3;
   (function () { for (var i = 0; i < ZL + ZN; i++) { var p = new T.PointLight(i < ZL ? 0xffc98a : 0xffffff, 0, i < ZL ? 25 : 12, 1.7); p.position.set(0, -40, 0); szene.add(p); (i < ZL ? LI.laterne : LI.neon).push({ p: p, q: null, neu: null, k: 0 }); } })();
   if (!handy) { LI.schein = new T.SpotLight(0xfff0d8, 0, 46, 0.5, 0.9, 0.9); LI.schein.position.set(0, -40, 0); szene.add(LI.schein, LI.schein.target); }
@@ -5428,7 +5446,7 @@ S.baueWelt = function (canvas, o) {
     else if (LI.blau) { LI.blau = false; sl.p.distance = 11; sl.p.intensity = 0; }
   };
 
-  // ── Tageszeiten ──
+  // \u2500\u2500 Tageszeiten \u2500\u2500
   var ZEITEN = W.ZEITEN = {
     tag: { sonne: [-0.38, 0.8, 0.46], sF: 0xffe7c4, sK: 3.3, hO: 0xe4e0d8, hU: 0x857a6a, hK: 1.4, nebel: 0xc4d2df, nNah: 220, nFern: 700, umwelt: 0.85, nacht: 0, belicht: 0.86,
       himmel: [0x7d9dc4, 0xd6dfe6, 0x8a8276], wasser: [0x0e3440, 0x4a8a96] },
@@ -5459,7 +5477,7 @@ S.baueWelt = function (canvas, o) {
     if (W.beiZeit) W.beiZeit(z);
   };
 
-  // ── Häuser vor der Figur ducken sich samt Dach ──
+  // \u2500\u2500 Häuser vor der Figur ducken sich samt Dach \u2500\u2500
   function klemm(v, a, b) { return v < a ? a : v > b ? b : v; }
   var duckDaten = null, DK = 16, duckNetz = null, VORDACH = [], ALLE = W.haeuser, NAHD = [];
   function hausNetz() {   // Suchgitter: welche Häuser stehen in dieser Ecke
@@ -5530,7 +5548,7 @@ S.baueWelt = function (canvas, o) {
     W.haeuser.forEach(function (h) { h.fest = !h.still && !h.frei && !h.auf && (Math.max(Math.abs(h.x0), Math.abs(h.x1), Math.abs(h.z0), Math.abs(h.z1)) > 256) && (h.h < 7 || (h.h < 13 && h.h - h.y1 > 3.3)); }); W.haeuser.forEach(function (h) { if (h.fest || h.still || h.frei || h.auf || h.x1 - h.x0 > 9.5 || h.z1 - h.z0 > 9.5) return; W.haeuser.forEach(function (n) { if (n.fest && n.h > 12 && n.x0 < h.x1 + 1.5 && n.x1 > h.x0 - 1.5 && n.z0 < h.z1 + 1.5 && n.z1 > h.z0 - 1.5) h.fest = true; }); }); VORDACH.forEach(function (q) { q.fest = !!q.auf.fest; });
     BAUTEILE.length = 0;
   };
-  // Wie steil muss man auf (x, z) schauen, damit kein Haus davor steht – und wie hoch sind die Dächer dort? l0..l1 = Streifen von West nach Ost, y = Höhe der Figur, r = so weit daneben zählt ein Haus noch mit, nach außen immer weniger
+  // Wie steil muss man auf (x, z) schauen, damit kein Haus davor steht \u2013 und wie hoch sind die Dächer dort? l0..l1 = Streifen von West nach Ost, y = Höhe der Figur, r = so weit daneben zählt ein Haus noch mit, nach außen immer weniger
   var DACHBLICK = [0, 0];
   W.dachBlick = function (x, z, y, l0, l1, r) {
     var e = 0, hn = 0, i, j, h, l, a; if (!duckDaten) { DACHBLICK[0] = DACHBLICK[1] = 0; return DACHBLICK; }
@@ -5560,7 +5578,7 @@ S.baueWelt = function (canvas, o) {
     return false;
   };
 
-  // ── Schatten folgen dem Blick ──
+  // \u2500\u2500 Schatten folgen dem Blick \u2500\u2500
   var lichtZiel = new T.Vector3(), liR = new T.Vector3(), liO = new T.Vector3(), hochY = new T.Vector3(0, 1, 0);
   W.schattenBei = function (ziel, groesse) {
     var s = Math.ceil(groesse / 10) * 10, cam = sonne.shadow.camera;
@@ -5573,7 +5591,7 @@ S.baueWelt = function (canvas, o) {
   };
 
   if (S.landWuchs) S.landWuchs(W, W.bau);
-  // ── Zeichnen: im Umland heben sich Kamera, Sonne und Lampen für das Bild auf die Geländehöhe, gerechnet wird überall flach ──
+  // \u2500\u2500 Zeichnen: im Umland heben sich Kamera, Sonne und Lampen für das Bild auf die Geländehöhe, gerechnet wird überall flach \u2500\u2500
   var LAMPEN = null;
   W.hy = function (x, z) { return W.land ? S.hoehe(x, z) - W.land.hy : 0; };   // Höhe einer Stelle gegenüber der Bildmitte
   W.zeichne = function (kam, bx, bz) {
@@ -5588,10 +5606,10 @@ S.baueWelt = function (canvas, o) {
   return W;
 };
 })();
-;/* Neon-City – Sichtfenster: gezeichnet wird nur, was in der Nähe der Kamera steht (oder seinen Schatten ins Bild wirft).
+;/* Neon-City \u2013 Sichtfenster: gezeichnet wird nur, was in der Nähe der Kamera steht (oder seinen Schatten ins Bild wirft).
    Alle unbeweglichen Teile der Stadt werden einmal in Kacheln sortiert; wandert die Kamera, werden nur die nahen Kacheln an die
    Grafikkarte gegeben. Spart am Handy den Löwenanteil, sichtbar ändert sich nichts.
-   S.sichtfenster(W) → W.fenster(kamera, blick) je Bild aufrufen; W.fenster.alles = true zeigt wieder die ganze Insel (für Prüfbilder) */
+   S.sichtfenster(W) \u2192 W.fenster(kamera, blick) je Bild aufrufen; W.fenster.alles = true zeigt wieder die ganze Insel (für Prüfbilder) */
 (function () {
 'use strict';
 var S = window.Stadt = window.Stadt || {};
@@ -5618,7 +5636,7 @@ S.sichtfenster = function (W) {
   });
 
   var FE = { x0: 1e9, x1: -1e9, z0: 0, z1: 0 }, cx = 0, cy = 0, cz = 0, sx = 0, sz = 0, sonne = '', v3 = new T.Vector3(), stand = 0;
-  function drin(x0, x1, z0, z1, y, wirft) {   // im Bild? (Fenster am Boden, in Höhe y zur Kamera hin gerückt) – oder fällt der Schatten hinein?
+  function drin(x0, x1, z0, z1, y, wirft) {   // im Bild? (Fenster am Boden, in Höhe y zur Kamera hin gerückt) \u2013 oder fällt der Schatten hinein?
     var f = Math.min(0.92, y / Math.max(1, cy)), a0 = FE.x0 + Math.min(0, (cx - FE.x0) * f), a1 = FE.x1 + Math.max(0, (cx - FE.x1) * f), b0 = FE.z0 + Math.min(0, (cz - FE.z0) * f), b1 = FE.z1 + Math.max(0, (cz - FE.z1) * f);
     if (x1 >= a0 && x0 <= a1 && z1 >= b0 && z0 <= b1) return true; if (!wirft) return false;
     var dx = -sx * y, dz = -sz * y; if (dx < 0) x0 += dx; else x1 += dx; if (dz < 0) z0 += dz; else z1 += dz; return x1 >= FE.x0 && x0 <= FE.x1 && z1 >= FE.z0 && z0 <= FE.z1;
@@ -5656,8 +5674,8 @@ S.sichtfenster = function (W) {
   W.fenster.alles = false; W.fenster.stand = function () { return [stand, netze.length, inst.length, FE]; };
 };
 })();
-;/* Neon-City – Symbole aus einem Guss: feine Linien in Gold statt bunter Handy-Bildchen.
-   S.symbol(name) → SVG-Text · S.huebsch(html) ersetzt bekannte Bildzeichen im Text durch unsere Symbole */
+;/* Neon-City \u2013 Symbole aus einem Guss: feine Linien in Gold statt bunter Handy-Bildchen.
+   S.symbol(name) \u2192 SVG-Text · S.huebsch(html) ersetzt bekannte Bildzeichen im Text durch unsere Symbole */
 (function () {
 'use strict';
 var S = window.Stadt = window.Stadt || {};
@@ -5705,19 +5723,19 @@ var VOLL = { sternVoll: 'M14 3.500l3.200 6.500 7.100 1-5.100 5 1.200 7.100L14 19
 S.symbol = function (k, kl) {
   var v = VOLL[k]; return '<svg class="' + (kl || 'st-sy st-sy-' + k) + '" viewBox="0 0 28 26" aria-hidden="true" ' + (v ? 'fill="currentColor"' : 'fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"') + '><path d="' + (v || P[k]) + '"/></svg>';
 };
-var ZEICHEN = { '👽': 'ufo', '🛸': 'ufo', '🦀': 'krebs', '⏻': 'aus', '★': 'sternVoll', '☆': 'sternLeer', '💬': 'reden', '📦': 'paket', '↺': 'weg', '☰': 'menue', '📻': 'radio', '🎧': 'kopf', '🎨': 'farbe', '👍': 'haken', '🏠': 'heim', '🚗': 'auto', '🚪': 'raus', '✋': 'bremse', '💥': 'schuss', '▲': 'hoch', '▼': 'tief', '🛬': 'landen', '🚁': 'heli', '↩': 'zurueckP', '🕹': 'laufen', '🎯': 'ziel', '❤': 'herz', '🛡': 'weste', '👮': 'sirene', '🚨': 'sirene', '👀': 'auge', '😎': 'haken', '✨': 'haken', '🔥': 'feuer', '🎁': 'alles', '🎲': 'wuerfel', '☀': 'sonne', '🌇': 'abend', '🌙': 'mond', '💣': 'panzer', '🎮': 'pult', '▶': 'weiter', '◀': 'links' };
+var ZEICHEN = { '\ud83d\udc7d': 'ufo', '\ud83d\udef8': 'ufo', '\ud83e\udd80': 'krebs', '\u23fb': 'aus', '\u2605': 'sternVoll', '\u2606': 'sternLeer', '\ud83d\udcac': 'reden', '\ud83d\udce6': 'paket', '\u21ba': 'weg', '\u2630': 'menue', '\ud83d\udcfb': 'radio', '\ud83c\udfa7': 'kopf', '\ud83c\udfa8': 'farbe', '\ud83d\udc4d': 'haken', '\ud83c\udfe0': 'heim', '\ud83d\ude97': 'auto', '\ud83d\udeaa': 'raus', '\u270b': 'bremse', '\ud83d\udca5': 'schuss', '\u25b2': 'hoch', '\u25bc': 'tief', '\ud83d\udeec': 'landen', '\ud83d\ude81': 'heli', '\u21a9': 'zurueckP', '\ud83d\udd79': 'laufen', '\ud83c\udfaf': 'ziel', '\u2764': 'herz', '\ud83d\udee1': 'weste', '\ud83d\udc6e': 'sirene', '\ud83d\udea8': 'sirene', '\ud83d\udc40': 'auge', '\ud83d\ude0e': 'haken', '\u2728': 'haken', '\ud83d\udd25': 'feuer', '\ud83c\udf81': 'alles', '\ud83c\udfb2': 'wuerfel', '\u2600': 'sonne', '\ud83c\udf07': 'abend', '\ud83c\udf19': 'mond', '\ud83d\udca3': 'panzer', '\ud83c\udfae': 'pult', '\u25b6': 'weiter', '\u25c0': 'links' };
 var RX = new RegExp('(' + Object.keys(ZEICHEN).join('|') + ')\\uFE0F?', 'g');
 S.huebsch = function (html) { return String(html).replace(RX, function (m, z) { return S.symbol(ZEICHEN[z]); }); };
 S.sicherText = function (t) { return S.huebsch(String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')); };
 S.symbolCSS = '.st-sy{width:1.42em;height:1.32em;vertical-align:-.3em;flex:none;display:inline-block;color:#f0b45a;overflow:visible}.st-gross .st-sy,.st-gelb .st-sy,.st-an .st-sy,.st-rotk .st-sy{color:inherit}.st-sy-herz{color:#ff6b5c}.st-sy-weste{color:#7fb8ff}.st-geist .st-sy{width:30px;height:28px;color:rgba(255,226,180,.92);filter:drop-shadow(0 1px 3px rgba(0,0,0,.8))}.st-mini .st-sy{width:21px;height:20px;vertical-align:middle;color:#f4ecdf}.st-aus .st-sy{opacity:.45}.st-werte .st-sy{width:15px;height:14px}.st-meldung .st-sy{margin-right:3px}.st-knopf .st-sy{width:25px;height:23px}.st-radio button .st-sy{width:16px;height:15px;color:#f4ecdf}';
 })();
-;/* Neon-City – Teil 2b: so sehen die Fahrzeuge aus. Echte Karosserien (blender/autos.py) mit durchsichtigen Scheiben, Innenraum, Lack mit Klarlack,
+;/* Neon-City \u2013 Teil 2b: so sehen die Fahrzeuge aus. Echte Karosserien (blender/autos.py) mit durchsichtigen Scheiben, Innenraum, Lack mit Klarlack,
    Leuchten (Licht, Bremse, Blinker, Blaulicht), Schmutz, Dellen, ausgebrannt. Räder extra: sie drehen sich und lenken mit.
-   S.baueWagen(W, { handy }) → { daten(key), beginn(), zeige(auto, dt), ende(), nacht(n), zeit(t) } */
+   S.baueWagen(W, { handy }) \u2192 { daten(key), beginn(), zeige(auto, dt), ende(), nacht(n), zeit(t) } */
 (function () {
 'use strict';
 var S = window.Stadt = window.Stadt || {};
-// ───────── Bier-Lkws: selbst gemalte Spaß-Marken „Plörringer“ (billig, verbeult) und „Hosch“ (edel, blitzblank) ─────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Bier-Lkws: selbst gemalte Spaß-Marken \u201ePlörringer\u201c (billig, verbeult) und \u201eHosch\u201c (edel, blitzblank) \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 // Bild 2048 × 2048: oben die Seitenwand (6,0 × 2,1 m), darunter das Dach (6,05 × 2,16 m), unten links das Heck (2,2 × 2,04 m)
 var BIER = { seite: [0, 0, 2048, 716], dach: [0, 716, 2048, 732], heck: [0, 1448, 646, 600] };
 function zufall(s) { return function () { s = (s * 16807) % 2147483647; return s / 2147483647; }; }
@@ -5762,7 +5780,7 @@ function doettBild(gr) {
     x.strokeStyle = 'rgba(80,72,58,0.55)'; for (i = 0; i < 16 * stark; i++) { x.lineWidth = 1 + r() * 2.5; px = f[0] + r() * f[2]; py = f[1] + r() * f[3]; x.beginPath(); x.moveTo(px, py); x.lineTo(px + (r() - 0.3) * 260, py + (r() - 0.5) * 34); x.stroke(); }
     g = x.createLinearGradient(0, f[1] + f[3] * 0.55, 0, f[1] + f[3]); g.addColorStop(0, 'rgba(66,54,36,0)'); g.addColorStop(1, 'rgba(66,54,36,0.72)'); x.fillStyle = g; x.fillRect(f[0], f[1], f[2], f[3]); x.restore();
   }
-  var s = BIER.seite; grund(s); name(740, 250, 330, 1330); textMal(x, 'Kost’ fast nix. Schmeckt auch so.', 720, 474, 'bold 72px Arial, sans-serif', '#33301f'); textMal(x, 'BIER  ·  BIER  ·  BIER  ·  BIER', 900, 622, '900 70px ' + FETT, '#efe3bd', null, 0, 8); preis(1775, 300, 238, '29ct', 'die Flasche'); alt(s, 1);
+  var s = BIER.seite; grund(s); name(740, 250, 330, 1330); textMal(x, 'Kost\u2019 fast nix. Schmeckt auch so.', 720, 474, 'bold 72px Arial, sans-serif', '#33301f'); textMal(x, 'BIER  ·  BIER  ·  BIER  ·  BIER', 900, 622, '900 70px ' + FETT, '#efe3bd', null, 0, 8); preis(1775, 300, 238, '29ct', 'die Flasche'); alt(s, 1);
   x.fillStyle = 'rgba(150,152,150,0.92)'; x.save(); x.translate(1085, 330); x.rotate(0.5); x.fillRect(-105, -22, 210, 44); x.restore(); x.save(); x.translate(330, 160); x.rotate(-0.7); x.fillRect(-80, -20, 160, 40); x.restore();   // mit Klebeband geflickt
   var d = BIER.dach; grund(d); name(760, d[1] + 270, 340, 1380); textMal(x, 'BIER  ·  BIER  ·  BIER  ·  BIER', 900, d[1] + 636, '900 70px ' + FETT, '#efe3bd', null, 0, 8); preis(1775, d[1] + 310, 240, '29ct', 'die Flasche'); textMal(x, 'Hauptsache nass.', 760, d[1] + 490, 'bold 78px Arial, sans-serif', '#33301f'); alt(d, 1.1);
   var h = BIER.heck; grund(h); name(h[0] + 323, h[1] + 130, 110, 560); textMal(x, 'Zwei Kisten,', h[0] + 323, h[1] + 262, 'bold 52px Arial, sans-serif', '#33301f'); textMal(x, 'ein Kopfweh.', h[0] + 323, h[1] + 322, 'bold 52px Arial, sans-serif', '#33301f'); alt(h, 0.6); x.save(); x.translate(h[0] + 330, h[1] + 440); x.rotate(-0.06); textMal(x, 'WASCH MICH!', 0, 0, 'italic 74px "Segoe Print", "Comic Sans MS", cursive', 'rgba(236,230,206,0.62)'); x.restore(); return c;
@@ -5820,8 +5838,10 @@ S.baueWagen = function (W, o) {
     g.userData.t = S.stufen(g, new Uint16Array(roh(d.d)), d.d2 && new Uint16Array(roh(d.d2)), d.d3 && new Uint16Array(roh(d.d3)), o.handy); return g;
   }
   function textur(b, farbig, halb) {
-    var t = new T.Texture(), im = new Image(); t.colorSpace = farbig ? T.SRGBColorSpace : T.NoColorSpace; t.anisotropy = o.handy ? 2 : 8; t.flipY = true;
-    im.onload = function () { if (halb) { var c = document.createElement('canvas'); c.width = im.width >> 1; c.height = im.height >> 1; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); t.image = c; S.fertig(t); } else t.image = im; t.needsUpdate = true; }; im.src = 'data:image/webp;base64,' + b; return t;
+    var t = new T.Texture(), im, da = 'data:image/webp;base64,' + b; t.colorSpace = farbig ? T.SRGBColorSpace : T.NoColorSpace; t.anisotropy = o.handy ? 2 : 8; t.flipY = true;
+    function klein(q) { var c = document.createElement('canvas'); c.width = q.width >> 1; c.height = q.height >> 1; c.getContext('2d', { willReadFrequently: true }).drawImage(q, 0, 0, c.width, c.height); t.image = c; S.fertig(t); t.needsUpdate = true; }
+    if (halb && window.SpielBilder && window.SpielBilder.auspacken) { window.SpielBilder.auspacken(da, klein); return t; }   // nur kurz auspacken: Ein <img> auf der Malfläche bliebe im Vorrat des Browsers
+    im = new Image(); im.onload = function () { if (halb) klein(im); else { t.image = im; t.needsUpdate = true; } }; im.src = da; return t;
   }
   var KOPF = 'attribute vec4 aZu; attribute vec2 aZu2; varying vec4 vZu; varying vec2 vZu2; varying vec3 vLok; varying vec3 vWp;\nfloat wh(vec3 p){ return fract(sin(dot(p, vec3(12.99, 78.23, 37.72))) * 43758.55); }\nfloat wr(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(mix(wh(i), wh(i+vec3(1,0,0)), f.x), mix(wh(i+vec3(0,1,0)), wh(i+vec3(1,1,0)), f.x), f.y), mix(mix(wh(i+vec3(0,0,1)), wh(i+vec3(1,0,1)), f.x), mix(wh(i+vec3(0,1,1)), wh(i+vec3(1,1,1)), f.x), f.y), f.z); }\n';
   // Dellen: nur dort, wo es gekracht hat (aBe = vorn, hinten, rechts, links, je 0 bis 1). Unter der Gürtellinie, damit die Scheiben sitzen bleiben; die Normalen gehen mit.
@@ -5925,7 +5945,7 @@ S.baueWagen = function (W, o) {
     mat.customProgramCacheKey = function () { return 'rad'; }; var rn = netz(d.netz); if (o.handy) ohneRueck(rn);
     G.rad[k] = { m: insta(rn, mat, MAX * 5, !o.handy, false), n: 0, t: rn.index.count / 3, r: d.r };
   });
-  // ── Traktor und Quad: Formen aus stadt-land-daten.js (dort zeigt vorn nach +z, hier nach +x) ──
+  // \u2500\u2500 Traktor und Quad: Formen aus stadt-land-daten.js (dort zeigt vorn nach +z, hier nach +x) \u2500\u2500
   var FREMD = {};
   ['traktor', 'quad'].forEach(function (k) {
     var q = S.LANDDATEN && S.LANDDATEN.teile[k], f = q && q.fahrzeug; if (!f || !S.landForm) return; var ma = S.landMass(k), n = 7, st = o.handy ? 2 : 1, kk = ma.kasten, dr = 0;
@@ -6074,8 +6094,8 @@ S.baueWagen = function (W, o) {
   return G;
 };
 })();
-;/* Neon-City – Teil 2: Autos. 13 Bauarten (Aussehen: stadt-wagen.js + stadt-autos-daten.js). Verkehr fährt rechts auf Spuren, wartet an Kreuzungen,
-   blinkt, bremst vor Hindernissen. Gestohlene, angefahrene und geparkte Autos sind „frei“: Fahrphysik mit Stößen, Driften, Abprallen, Federung.
+;/* Neon-City \u2013 Teil 2: Autos. 13 Bauarten (Aussehen: stadt-wagen.js + stadt-autos-daten.js). Verkehr fährt rechts auf Spuren, wartet an Kreuzungen,
+   blinkt, bremst vor Hindernissen. Gestohlene, angefahrene und geparkte Autos sind \u201efrei\u201c: Fahrphysik mit Stößen, Driften, Abprallen, Federung.
    Steuerung des Spielers: das Auto fährt dahin, wohin man drückt (kein Panzer-Lenken). */
 (function () {
 'use strict';
@@ -6097,7 +6117,7 @@ var TYPEN = [
   { key: 'super', name: 'Supersportwagen', vmax: 56, acc: 25, anteil: 0.012, park: 0.014, masse: 0.95, rad: 'sport', lack: ['#d8a400', '#b00d14', '#e8e8e4', '#0e1013', '#3b8f2a', '#d4500a', '#2a56b8'] },
   { key: 'cabrio', name: 'Cabrio', vmax: 42, acc: 17, anteil: 0.03, park: 0.035, masse: 0.9, rad: 'alu', lack: ['#a40f16', '#e4e4e0', '#2c5f7a', '#1c3a2c', '#d8c9a0', '#15171a'] },
   { key: 'lkw', name: 'Koffer-Lkw', vmax: 24, acc: 7, anteil: 0.03, park: 0, masse: 3.8, rad: 'lkw', lack: ['#1d4a6e', '#8c1f2c', '#2c5a44', '#d8d5cc', '#c4761c'] },
-  { key: 'lkw', marke: 'doett', name: 'Plörringer-Bierlaster', vmax: 21, acc: 5.6, anteil: 0.022, park: 0, masse: 3.8, rad: 'lkw', rost: 0.92, lack: ['#b9ae86', '#c9bf9a'], spruch: ['Plörringer. Kost’ fast nix, schmeckt auch so.', 'Riecht nach nassem Hund. Und Plörringer.', 'Der dritte Gang fehlt. Der vierte eigentlich auch.'] },
+  { key: 'lkw', marke: 'doett', name: 'Plörringer-Bierlaster', vmax: 21, acc: 5.6, anteil: 0.022, park: 0, masse: 3.8, rad: 'lkw', rost: 0.92, lack: ['#b9ae86', '#c9bf9a'], spruch: ['Plörringer. Kost\u2019 fast nix, schmeckt auch so.', 'Riecht nach nassem Hund. Und Plörringer.', 'Der dritte Gang fehlt. Der vierte eigentlich auch.'] },
   { key: 'lkw', marke: 'hosch', name: 'Hosch-Edelbierlaster', vmax: 28, acc: 8.5, anteil: 0.017, park: 0, masse: 3.8, rad: 'lkw', edel: true, lack: ['#0b2a1f'], spruch: ['Hosch. Königlich herb, unverschämt gut.', 'Ledersitze. In einem Bierlaster. Respekt.', 'Hinten klirrt es sehr teuer.'] },
   { key: 'muell', name: 'Müllwagen', vmax: 21, acc: 6.8, anteil: 0.014, park: 0, masse: 4.2, rad: 'lkw', lack: ['#ffffff'], warn: true },
   { key: 'abschlepp', name: 'Abschleppwagen', vmax: 30, acc: 11, anteil: 0.012, park: 0.012, masse: 1.8, rad: 'alu', lack: ['#d9a514', '#c4591a', '#e4e4e0'], warn: true },
@@ -6139,7 +6159,7 @@ function fleckTextur(art) {
 }
 S.fleckTextur = function (art) { T = window.THREE; return fleckTextur(art); };
 
-// ───────────────────────── Autos ─────────────────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Autos \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 S.baueAutos = function (W, o) {
   T = window.THREE; o = o || {};
   var M = S.M, rnd = S.zufall(4711), szene = W.szene, A = { liste: [], typen: TYPEN, sperren: {}, verkehrZiel: o.verkehr || 30 };
@@ -6155,7 +6175,7 @@ S.baueAutos = function (W, o) {
   A.entfernen = function (c) { c.weg = true; };
   A.dazu = function (key, x, z, h) { var c = A.neuesAuto(key, { x: x, z: z, h: h || 0, zustand: 'park', vx: 0, vz: 0 }); c.y = W.bodenHoehe(x, z); A.liste.push(c); return c; };
 
-  // ── Straßennetz ──
+  // \u2500\u2500 Straßennetz \u2500\u2500
   var N = M.n, ABST = M.str / 2 + 4.6;   // Haltepunkt vor der Kreuzung (vor dem Zebrastreifen)
   function erlaubt(i, j, d) { var a = i + RICHT[d][0], b = j + RICHT[d][1]; return a >= 0 && b >= 0 && a <= N && b <= N; }
   function spurPunkt(i, j, d, raus) {
@@ -6244,7 +6264,7 @@ S.baueAutos = function (W, o) {
   });
   A.liste = A.liste.filter(function (c) { return !c.weg; });
 
-  // ── Kontaktschatten unter allen Autos, Scheinwerferkegel nachts ──
+  // \u2500\u2500 Kontaktschatten unter allen Autos, Scheinwerferkegel nachts \u2500\u2500
   var schattenMat = new T.MeshBasicMaterial({ map: fleckTextur('schatten'), transparent: true, depthWrite: false, opacity: 0.6, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
   var nMax = A.liste.length + 60, schatten = new T.InstancedMesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), schattenMat, nMax);
   schatten.frustumCulled = false; szene.add(schatten);
@@ -6256,7 +6276,7 @@ S.baueAutos = function (W, o) {
   A.licht = function (z) { WG.nacht(z.nacht); kegelMat.opacity = z.nacht * 0.5; blauMat.opacity = z.nacht * 0.5; schattenMat.opacity = 0.62 - z.nacht * 0.25; };
   if (W.z) A.licht(W.z);
 
-  // ── Ruhige Hand: mit dem Daumen am Handy fahren ──
+  // \u2500\u2500 Ruhige Hand: mit dem Daumen am Handy fahren \u2500\u2500
   // Der Daumen zeigt immer nur ungefähr. Zeigt er etwa die Straße entlang, läuft der Wagen von selbst gerade in seiner Spur. Zeigt er zur Seite, bremst er vor der Ecke und biegt dort ab.
   // Tippt man weit daneben oder fährt man langsam, geht es genau dahin, wohin der Daumen zeigt (Gehweg, Hof, Wiese).
   function linie(v) { return klemm(Math.round((v - M.linien[0]) / M.raster), 0, M.n) * M.raster + M.linien[0]; }
@@ -6276,7 +6296,7 @@ S.baueAutos = function (W, o) {
     if (!K || rest > 12 + tempo * 1.1) return null; var fahrt = Math.atan2(-(o[1] - u[1]) * r, (o[0] - u[0]) * r), li = wrap(w - fahrt); if (Math.abs(li) < 0.55 || Math.abs(li) > 2.5) return null;
     for (var i = 0; i < K.kanten.length; i++) { var q = K.kanten[i], P = q.p, l = P.length - 1, vor = q.a === K.k; if (q === e || l < 2) continue; var g = vor ? [P[0], P[Math.min(3, l)]] : [P[l], P[Math.max(0, l - 3)]]; if (Math.abs(wrap(Math.atan2(-(g[1][1] - g[0][1]), g[1][0] - g[0][0]) - w)) < 0.75) return { bis: rest + (li > 0 ? 2.3 : -2.3) - 4.5 - c.typ.L * 0.12 - tempo * 0.2 }; } return null;
   }
-  function ruhigeHand(c, ein, dt, tempo) {   // → c.hand: w (Daumen, beruhigt), m, ziel, vk (so schnell darf er gerade)
+  function ruhigeHand(c, ein, dt, tempo) {   // \u2192 c.hand: w (Daumen, beruhigt), m, ziel, vk (so schnell darf er gerade)
     var ty = c.typ, w0 = Math.atan2(-ein.z, ein.x), H = c.hand; if (!H) H = c.hand = { w: w0, m: 1, ziel: w0, vk: 99, aus: 0 };
     var d = wrap(w0 - H.w); H.w = wrap(H.w + d * Math.min(1, dt / (0.15 + 0.14 * klemm(1 - ein.m / 0.45, 0, 1) - 0.125 * klemm((Math.abs(d) - 0.14) / 0.5, 0, 1)))); H.m += (ein.m - H.m) * Math.min(1, dt * (ein.m > H.m ? 9 : 4));   // kleines Zittern schlucken, große Bewegungen sofort
     var w = H.w, ziel = w, vk = ty.vmax * (0.1 + 0.9 * Math.pow(H.m, 1.4)), quer = Math.PI / 2, ax = Math.round(w / quer) * quer, ta = Math.round(c.h / quer) * quer, stadt = !W.land || !W.land.draussen(c.x, c.z), eck = wrap(ax - ta), st = null, halt = false;
@@ -6301,7 +6321,7 @@ S.baueAutos = function (W, o) {
   function leit(st, ab, tempo) {   // Schrägfahrt ab (links = +) so begrenzen, dass der Wagen am Straßenrand von selbst parallel wird
     var v = Math.max(5, tempo), f = klemm((tempo - 2.5) / 3, 0, 1), rechts = -klemm((st.max - st.q) * 2.3 / v, -0.32, 1.2), links = klemm((st.max + st.q) * 2.3 / v, -0.32, 1.2), x = klemm(ab, Math.min(rechts, links), Math.max(rechts, links)); return ab + (x - ab) * f;
   }
-  // ── Fahrphysik (Spieler und freie Autos) ──
+  // \u2500\u2500 Fahrphysik (Spieler und freie Autos) \u2500\u2500
   A.fahren = function (c, ein, dt) { if (c.sprung === 2) { c.x += c.vx * dt; c.z += c.vz * dt; c.dreh = (c.dreh || 0) + 9 * dt; c.rutsch = 0; return; }
     var ty = c.typ, fx = Math.cos(c.h), fz = -Math.sin(c.h), rx = Math.sin(c.h), rz = Math.cos(c.h);
     var vf = c.vx * fx + c.vz * fz, vl = c.vx * rx + c.vz * rz, wunsch = 0, gas = 0, hand = !!(ein && ein.bremse), vorher = vf;
@@ -6362,7 +6382,7 @@ S.baueAutos = function (W, o) {
     while (h--) { c.vRoll = (c.vRoll || 0) + (((c.sRoll || 0) - (c.roll || 0)) * w2 - (c.vRoll || 0) * d2) * dt; c.roll = (c.roll || 0) + c.vRoll * dt; c.vNick = (c.vNick || 0) + (((c.sNick || 0) - (c.nick || 0)) * w2 - (c.vNick || 0) * d2) * dt; c.nick = (c.nick || 0) + c.vNick * dt; c.vFeder = (c.vFeder || 0) + (-(c.feder || 0) * 160 - (c.vFeder || 0) * 9) * dt; c.feder = klemm((c.feder || 0) + c.vFeder * dt, -0.09, 0.12); }
   }
   A.wippen = function (c, s) { c.vRoll = (c.vRoll || 0) + s * 0.5; c.vFeder = (c.vFeder || 0) - Math.abs(s) * 0.25; };
-  // Abprallen an Häusern, Bäumen, Laternen, Kaimauer → Aufprallstärke (m/s)
+  // Abprallen an Häusern, Bäumen, Laternen, Kaimauer \u2192 Aufprallstärke (m/s)
   A.wand = function (c) {
     if (c.typ.kette && A.umwerfen) A.umwerfen(c); else if (A.umfahren) A.umfahren(c);   // der Panzer knickt Laternen, Poller und Bäume einfach um
     var ty = c.typ, fx = Math.cos(c.h), fz = -Math.sin(c.h), r = ty.B / 2, off = ty.L / 2 - r, hart = 0;
@@ -6386,7 +6406,7 @@ S.baueAutos = function (W, o) {
     }
     return hart;
   };
-  // Stoß zwischen zwei Autos (a bewegt sich). Verkehr ist schwer – wird er hart getroffen, fliegt er aus der Spur.
+  // Stoß zwischen zwei Autos (a bewegt sich). Verkehr ist schwer \u2013 wird er hart getroffen, fliegt er aus der Spur.
   function kreise(c, out) { var fx = Math.cos(c.h), fz = -Math.sin(c.h), r = c.typ.B / 2, off = c.typ.L / 2 - r, n = c.typ.L > 7 ? 7 : 3; for (var k = 0; k < n; k++) { var t = k / (n - 1) * 2 - 1; if (!out[k]) out[k] = [0, 0]; out[k][0] = c.x + fx * off * t; out[k][1] = c.z + fz * off * t; } out.n = n; return r; }
   var KA = [[0, 0], [0, 0], [0, 0]], KB = [[0, 0], [0, 0], [0, 0]];
   function geschw(c) { if (c.zustand === 'verkehr') return [Math.cos(c.h) * c.v, -Math.sin(c.h) * c.v]; return [c.vx || 0, c.vz || 0]; }
@@ -6420,7 +6440,7 @@ S.baueAutos = function (W, o) {
   };
   A.freigeben = function (c) { if (c.sperre) { var kn = A.sperren[c.sperre], ki = kn ? kn.drin.indexOf(c) : -1; if (ki >= 0) kn.drin.splice(ki, 1); c.sperre = null; } };
 
-  // ── Verkehr: vorausschauen und Tempo wählen ──
+  // \u2500\u2500 Verkehr: vorausschauen und Tempo wählen \u2500\u2500
   function frei(c, leute, spieler) {
     var fx = Math.cos(c.h), fz = -Math.sin(c.h), rx = -fz, rz = fx, best = 99, L = c.typ.L / 2, hupen = false;
     for (var k = 0; k < A.liste.length; k++) {
@@ -6483,7 +6503,7 @@ S.baueAutos = function (W, o) {
     c.vx = Math.cos(c.h) * c.v; c.vz = -Math.sin(c.h) * c.v; c.tempo2 = c.v;
   }
 
-  // Schrottplatz: gestapelte, platt gedrückte Wagen ohne Räder und Scheiben – nur zum Ansehen, sie stehen nicht in der Autoliste
+  // Schrottplatz: gestapelte, platt gedrückte Wagen ohne Räder und Scheiben \u2013 nur zum Ansehen, sie stehen nicht in der Autoliste
   A.deko = []; if (W.land) (W.land.wracks || []).forEach(function (w) {
     var y = 0.02, ART = ['limo', 'kombi', 'eckig', 'klassiker', 'klein', 'van', 'pickup', 'gelaende'], FB = ['#7a2a20', '#2d4a63', '#8a8372', '#7d6224', '#3c5a40', '#5b5f63', '#6a3a26', '#a8a59b'];
     for (var k = 0; k < w[2]; k++) { var c = A.neuesAuto(ART[(rnd() * 8) | 0], { x: w[0] + (rnd() - 0.5) * 0.3, z: w[1] + (rnd() - 0.5) * 0.5, h: Math.PI / 2 * (rnd() < 0.5 ? 1 : -1) + (rnd() - 0.5) * 0.16, zustand: 'deko', lack: FB[(rnd() * 8) | 0] }); c.y = y; c.platt = 0.64 + rnd() * 0.2; c.schaden = 6; c.dreck = 0.75 + rnd() * 0.25; c.warn = false; c.roll = (rnd() - 0.5) * 0.05; c.nick = (rnd() - 0.5) * 0.04; y += WG.typ[c.typ.key].d.H * (1 - 0.6 * c.platt) * 0.95; A.deko.push(c); }
@@ -6569,10 +6589,10 @@ S.baueAutos = function (W, o) {
   return A;
 };
 })();
-;/* Neon-City – Blut und Feuer (nur mit FSK 18; Blut lässt sich im Menü abschalten).
-   S.baueBlut(W, L, { handy, an }) → { treffer, gross, tropf, brocken, tick(dt, SP, autos), weg, an }
+;/* Neon-City \u2013 Blut und Feuer (nur mit FSK 18; Blut lässt sich im Menü abschalten).
+   S.baueBlut(W, L, { handy, an }) \u2192 { treffer, gross, tropf, brocken, tick(dt, SP, autos), weg, an }
      Spritzer am Boden und an Hauswänden, Tropfspur von Verletzten, rote Schuhabdrücke und Reifenspuren, Fleischbrocken.
-   S.baueFeuer(W, { handy, funken, wolken }) → { brenne(x,y,z,r,dauer,auto), truemmer(...), tick(dt, blick), licht }
+   S.baueFeuer(W, { handy, funken, wolken }) \u2192 { brenne(x,y,z,r,dauer,auto), truemmer(...), tick(dt, blick), licht }
      Brandherde mit Flammenzungen, Funkenflug und Qualmsäule; Blechteile, die brennend durch die Luft fliegen. */
 (function () {
 'use strict';
@@ -6592,7 +6612,7 @@ S.fleischMat = function () { return new T.MeshStandardMaterial({ vertexColors: t
 
 S.baueBlut = function (W, L, o) {
   T = window.THREE; var handy = !!o.handy, szene = W.szene, B = { an: o.an !== false }, i;
-  // ── Bildtafel mit 8 Formen (4 × 2) ──
+  // \u2500\u2500 Bildtafel mit 8 Formen (4 × 2) \u2500\u2500
   var cv = document.createElement('canvas'); cv.width = 1024; cv.height = 512; var x = cv.getContext('2d');
   var ROT = 'rgba(84,3,6,0.97)', TIEF = 'rgba(36,1,3,0.62)';
   function fleck(px, py, r, dehn, w, f) { x.save(); x.translate(px, py); x.rotate(w || 0); x.scale(dehn || 1, 1); x.fillStyle = f || ROT; var ph = Math.random() * 6, ph2 = Math.random() * 6, n = r > 12 ? 40 : 14; x.beginPath(); for (var a = 0; a <= n; a++) { var t = a / n * 6.2832, rr = r * (1 + 0.13 * Math.sin(t * 3 + ph) + 0.08 * Math.sin(t * 7 + ph2)); x.lineTo(Math.cos(t) * rr, Math.sin(t) * rr); } x.closePath(); x.fill(); x.restore(); }
@@ -6623,7 +6643,7 @@ S.baueBlut = function (W, L, o) {
     var a = Math.abs(ex - k.x0), b = Math.abs(ex - k.x1), c = Math.abs(ez - k.z0), d = Math.abs(ez - k.z1), m = Math.min(a, b, c, d); if (m > 0.8) return false; if (m === a) { nx = -1; nz = 0; ex = k.x0; } else if (m === b) { nx = 1; nz = 0; ex = k.x1; } else if (m === c) { nx = 0; nz = -1; ez = k.z0; } else { nx = 0; nz = 1; ez = k.z1; }
     q.setFromUnitVectors(VOR, v2.set(nx, 0, nz)); q.multiply(q2.setFromAxisAngle(VOR, Math.random() * 6.28)); M4.compose(po.set(ex + nx * 0.05, Math.max(0.5, py + r2(-0.25, 0.35)), ez + nz * 0.05), q, sc.set(gr, gr, 1)); rein(WA, Math.random() < 0.5 ? 0 : 1, 1, W.hausNr(ex - nx * 0.1, Math.max(0.5, py), ez - nz * 0.1)); return true;
   }
-  // Treffer: Richtung dx/dz, n = Wucht (4 Streifschuss … 14 tödlich)
+  // Treffer: Richtung dx/dz, n = Wucht (4 Streifschuss \u2026 14 tödlich)
   B.treffer = function (px, py, pz, dx, dz, n) {
     if (!B.an) return; var l = Math.hypot(dx, dz), h, tot = n >= 10, k; if (l < 0.01) { h = Math.random() * 6.28; dx = Math.cos(h); dz = -Math.sin(h); } else { dx /= l; dz /= l; h = Math.atan2(-dz, dx); }
     for (k = 0; k < (tot ? 3 : 1); k++) { var w = h + r2(-0.35, 0.35), la = r2(1.1, 1.7) * (tot ? 1.75 : 1); boden(Math.random() < 0.5 ? 2 : 3, px + Math.cos(w) * la * 0.55, pz - Math.sin(w) * la * 0.55, w, la, la * 0.62, 1); }
@@ -6640,7 +6660,7 @@ S.baueBlut = function (W, L, o) {
   B.wand = wand; B.weg = function () { BO.nr = WA.nr = 0; BO.m.count = WA.m.count = 0; br.length = brN = 0; brI.count = 0; };
   B.zahl = function () { return [BO.m.count, WA.m.count, br.length]; };
 
-  // ── Brocken: kleine Fleischstücke, fliegen, klatschen auf, bleiben liegen ──
+  // \u2500\u2500 Brocken: kleine Fleischstücke, fliegen, klatschen auf, bleiben liegen \u2500\u2500
   var NBR = handy ? 40 : 120, brI = new T.InstancedMesh(S.fleischForm(), S.fleischMat(), NBR), br = [], brN = 0; brI.count = 0; brI.frustumCulled = false; brI.castShadow = !handy; brI.receiveShadow = true; szene.add(brI);
   B.brocken = function (px, py, pz, vx, vy, vz, g) { if (!B.an) return; br[brN] = { x: px, y: py, z: pz, vx: vx, vy: vy, vz: vz, g: g, w: r2(0, 6), wx: r2(-12, 12), a: r2(0, 6), ruht: false, spur: 0 }; brN = (brN + 1) % NBR; };
   B.beiTropfen = null;   // Teilchen-Tropfen in der Luft (setzt stadt-spiel.js)
@@ -6652,7 +6672,7 @@ S.baueBlut = function (W, L, o) {
     if (neu) { brI.count = br.length; brI.instanceMatrix.needsUpdate = true; }
   }
 
-  // ── je Bild: Tropfspur, Schuhabdrücke, Reifenspuren ──
+  // \u2500\u2500 je Bild: Tropfspur, Schuhabdrücke, Reifenspuren \u2500\u2500
   function inLache(px, pz, f) { var l = L.lachen || []; for (var k = 0; k < l.length; k++) { var b = l[k]; if (!b) continue; var dx = b.x - px, dz = b.z - pz, r = b.s * f; if (dx * dx + dz * dz < r * r) return true; } return false; }
   B.tick = function (dt, autos) {
     if (!B.an) return; brockenTick(dt); var l = L.liste, k, p, z;
@@ -6696,7 +6716,7 @@ S.baueFeuer = function (W, o) {
   };
   F.weg = function () { F.quellen.length = 0; };
 
-  // ── Blechteile ──
+  // \u2500\u2500 Blechteile \u2500\u2500
   var N = handy ? 26 : 70, g = new T.BoxGeometry(1, 0.05, 0.62, 3, 1, 2), p = g.attributes.position; for (var i = 0; i < p.count; i++) { var px = p.getX(i), pz = p.getZ(i); p.setY(i, p.getY(i) + 0.16 * Math.sin(px * 5 + 1) * Math.cos(pz * 4) + 0.10 * px); p.setX(i, px * (0.86 + 0.14 * Math.sin(pz * 9))); } g.computeVertexNormals();
   var bl = new T.InstancedMesh(g, new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, metalness: 0.45 }), N), B = [], bn = 0, M4 = new T.Matrix4(), Q = new T.Quaternion(), ax = new T.Vector3(), po = new T.Vector3(), sc = new T.Vector3(), fa = new T.Color(), nz = new T.Vector3(); bl.count = 0; bl.frustumCulled = false; bl.castShadow = !handy; bl.receiveShadow = true; for (i = 0; i < N; i++) bl.setColorAt(i, fa.set(0x222222)); W.szene.add(bl);
   F.truemmer = function (x, y, z, n, kraft, lack) {
@@ -6713,7 +6733,7 @@ S.baueFeuer = function (W, o) {
   return F;
 };
 })();
-;/* Neon-City – Teil 2b: Menschen mit Skelett. Ein Netz je Kleidung (aus Blender, stadt-leute-daten.js), weich verformt auf der Grafikkarte,
+;/* Neon-City \u2013 Teil 2b: Menschen mit Skelett. Ein Netz je Kleidung (aus Blender, stadt-leute-daten.js), weich verformt auf der Grafikkarte,
    beliebig viele Leute je Netz in einem Rutsch. Bewegung: Füße stehen fest auf dem Boden, bis sie abheben (kein Rutschen), Ferse zu Zehe,
    Hüfte und Schultern gegenläufig, Arme schwingen; Stolpern und Umfallen als Gliederkette mit Schwerkraft. Arme nie erhoben. */
 (function () {
@@ -6734,7 +6754,7 @@ var TAKT = [[0.3, 1.5], [0.7, 1.28], [1.3, 1.02], [2, 0.85], [3, 0.745], [4, 0.6
 
 function bytes(b) { var s = atob(b), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
 
-// ── Köpfe: jede Person hat ein eigenes Gesicht. Eine Tabelle von Pinseln verformt Kiefer, Nase, Wangen, Ohren … (gleich wie blender/kopfform.py, daraus sind
+// \u2500\u2500 Köpfe: jede Person hat ein eigenes Gesicht. Eine Tabelle von Pinseln verformt Kiefer, Nase, Wangen, Ohren \u2026 (gleich wie blender/kopfform.py, daraus sind
 //    auch die Porträts gerechnet). Maße in mm ab Augenmitte: a = zur Seite, f = nach vorn, u = nach oben. Zeile: Merkmal, Art, Mitte, Radius (0 = überall), Weg.
 var PINSEL = [["kiefer","s",0,-25,-82,0,62,30,10,55,0],["kinnB","s",0,18,-106,0,30,17,7,20,0],["kinnV","v",0,26,-106,26,30,18,0,9,0],["kinnH","v",0,18,-118,50,55,26,0,0,-11],["nasL","v",0,38,-40,15,18,15,0,1,-7],["nasV","v",0,40,-34,15,24,21,0,10,0],["nasB","s",0,26,-42,22,16,12,5.5,15,0],["knolle","b",0,33,-38,14,15,12,5.5,0,0],["spitz","s",0,40,-38,16,14,14,-4.5,10,0],["hoecker","v",0,26,-14,9,16,10,0,5.5,0],["nasR","s",0,20,-10,18,14,16,3.5,8,0],["schief","x",0,30,-18,16,20,13,4.5,0,0],["schief","x",0,38,-42,15,18,10,-2.0,0,0],["wange","b",30,-12,-54,24,34,23,9,0,0],["joch","v",53,2,-25,16,22,12,5,4,1],["backen","b",34,-8,-92,17,24,15,7,0,0],["stirnH","v",0,10,92,0,0,46,0,0,9],["stirnV","v",0,20,52,52,40,28,0,7,0],["wulst","v",24,15,15,26,16,8,0,5,-1],["augA","v",33,8,0,18,22,14,4,0,0],["augT","v",33,12,2,18,16,13,0,-4,0],["schlupf","v",37,14,9,14,13,5,0,3.4,-2.6],["traenen","v",32,14,-15,13,13,5,0,3.6,-1],["traenen","v",33,12,-23,15,13,4,0,-1.6,0],["lippen","v",0,32,-64,22,14,5,0,3.2,1.6],["lippen","v",0,31,-75,20,14,6,0,3.6,-1.8],["mundB","s",0,27,-69,34,18,9,5,24,0],["mundW","v",25,24,-69,11,16,9,0.5,-1,5],["grins","v",38,16,-42,17,20,14,2,3.5,4],["grins","s",0,27,-69,34,20,10,6,24,0],["kopfB","s",0,-60,40,0,0,66,8,75,0],["kopfL","v",0,-150,30,0,72,70,0,-10,0],["schlaefe","s",0,2,20,0,26,22,-5.5,60,0],["doppel","v",0,-4,-126,44,38,19,0,6,-15],["doppel","s",0,-40,-128,0,50,26,7,55,0],["kehle","v",0,-14,-152,10,24,11,0,7,0]];
 function schub(a, f, u, fo, aus) {   // -> aus = [nach außen, vor, hoch, einseitig]
@@ -6777,7 +6797,7 @@ S.baueMenschen = function (W, MAX, handy) {
   var KOPFTEIL = 'uniform highp sampler2D uKn; uniform highp sampler2D uKf; attribute float aNr; varying vec4 vZ; varying float vFix; varying float vTeil; flat varying float vTeilF;\n' +
     'float teil(float b, int n) { int i = int(b + 0.5); return texelFetch(uKn, ivec2(77 + i / 4, n), 0)[i % 4]; }\n' +
     'mat4 kn(int b, int n) { return transpose(mat4(texelFetch(uKn, ivec2(b * 3, n), 0), texelFetch(uKn, ivec2(b * 3 + 1, n), 0), texelFetch(uKn, ivec2(b * 3 + 2, n), 0), vec4(0.0, 0.0, 0.0, 1.0))); }\n';
-  // Haaransatz rund um den Kopf: Winkel über der Waagerechten, v = 0 hinten … 1 vorn (gleich wie in blender/haare.py)
+  // Haaransatz rund um den Kopf: Winkel über der Waagerechten, v = 0 hinten \u2026 1 vorn (gleich wie in blender/haare.py)
   var ANSATZ = 'const float KV[10] = float[10](0.0, 0.22, 0.38, 0.46, 0.52, 0.575, 0.625, 0.70, 0.80, 1.0);\nconst float KM[10] = float[10](-1.16, -1.11, -1.00, -0.66, -0.46, -0.70, -0.52, -0.12, 0.13, 0.235);\nconst float KW[10] = float[10](-1.16, -1.11, -1.00, -0.66, -0.46, -0.60, -0.44, -0.12, 0.13, 0.19);\n' +
     'float ansatz(float v) { for (int i = 1; i < 10; i++) if (v <= KV[i]) { float t = (v - KV[i - 1]) / (KV[i] - KV[i - 1]); return uKo.w > 0.5 ? mix(KW[i - 1], KW[i], t) : mix(KM[i - 1], KM[i], t); } return 0.2; }\n';
   var KOPFHAAR = '\nfloat haarM = 0.0; if (vHaut > 0.5 && vRuh.y > uKo.y - 0.22 && vHk.a + vHs.z > 0.01) {\n' +
@@ -6838,7 +6858,7 @@ S.baueMenschen = function (W, MAX, handy) {
     'float nb = g2.z > 0.0 ? max(1.3, fw * 0.6) : 1.0, nr2 = g2.z > 0.0 ? glk(strecke(vec2(sx, U), vec2(20.0, 37.0), vec2(43.0, -44.0)), nb) * smoothstep(8.0, 10.0, length(vec2(A - 33.0, U))) : 0.0; bm *= 1.0 - nr2; diffuseColor.rgb = mix(diffuseColor.rgb, mix(vHk.rgb * 0.68, hn * 0.4, 0.12), min(bm * (0.78 + 0.18 * st0), 0.96)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.56, 0.27, 0.22), 0.65 * nr2);\n' +
     'float lp = uKo.w > 0.5 ? -68.2 : -71.2, rm = (1.0 - smoothstep(26.0, 33.0, A)) * smoothstep(-91.0, -84.0, U) * (1.0 - smoothstep(-61.0, -55.0, U)) * step(4.0, F); diffuseColor.rgb = mix(diffuseColor.rgb, hn * (0.98 - 0.10 * glk(U + 84.0, 4.0) * (1.0 - smoothstep(8.0, 18.0, A))), rm); float la = vIr.a, ld = U > lp ? (U - lp) / (6.6 + 0.7 * smoothstep(0.0, 6.0, A)) : (lp - U) / 8.8, le = length(vec2(A / 24.5, ld)), lb = (1.0 - smoothstep(0.76, 1.05, le)) * step(4.0, F); diffuseColor.rgb = mix(diffuseColor.rgb, mix(hn * vec3(0.80, 0.52, 0.50), vec3(0.32, 0.035, 0.05), la), lb * (0.62 + 0.33 * la)); diffuseColor.rgb *= 1.0 - 0.66 * glk(U - lp - 2.4 * (A / 22.0) * (A / 22.0) * g1.y * 0.3, 0.85 + fw * 0.6) * (1.0 - smoothstep(21.0, 25.5, A)) * step(4.0, F); rauZ = mix(rauZ, 0.36, lb);\n' +
     'if (g3.w > 0.0) { float mz = uKo.w > 0.5 ? -69.0 : -72.0, um = U - mz - 5.0 * (A / 20.0) * (A / 20.0), el = length(vec2(A / 20.5, um / (3.9 * g3.w + 0.4))); float za = abs(fract(sx / 7.2) - 0.5) * 7.2, zk = smoothstep(3.5, 3.0, za); vec3 zf = vec3(0.62, 0.58, 0.49) * (0.55 + 0.45 * zk) * (1.0 - 0.55 * smoothstep(0.55, 1.0, el)); if (g2.w > 0.5 && abs(sx - 1.0) < 3.0) zf = vec3(0.03, 0.01, 0.01); diffuseColor.rgb = mix(diffuseColor.rgb, hn * vec3(0.55, 0.28, 0.28), 1.0 - smoothstep(1.10, 1.45, el)); diffuseColor.rgb = mix(diffuseColor.rgb, zf, 1.0 - smoothstep(0.92, 1.06, el)); rauZ = mix(rauZ, 0.25, 1.0 - smoothstep(0.92, 1.06, el)); } } }\n';
-  // haar: { b: Knochen, s: Farb-Spalte, zub: eigenes Teil (Brille, Tasche …), hut }
+  // haar: { b: Knochen, s: Farb-Spalte, zub: eigenes Teil (Brille, Tasche \u2026), hut }
   function flicken(mat, haar, tiefe, uKo) {
     mat.onBeforeCompile = function (sh) {
       sh.uniforms.uKn = uKn; sh.uniforms.uKf = uKf; var aufKopf = haar && haar.b === 4 && !haar.bart, bartH = haar && haar.bart; if (uKo) for (var un in uKo) sh.uniforms[un] = uKo[un]; var kopf = !haar && !tiefe, zub = haar && haar.zub, lose = haar && !haar.zub && !haar.hut;
@@ -6932,7 +6952,7 @@ S.baueMenschen = function (W, MAX, handy) {
   var strickM = flicken(new T.MeshStandardMaterial({ map: rippT, bumpMap: rippT, bumpScale: 2.5, roughness: 0.9, side: T.DoubleSide }), { b: 4, s: 69, hut: true }), kappM = flicken(new T.MeshStandardMaterial({ map: nahtT, roughness: 0.85, side: T.DoubleSide }), { b: 4, s: 69, hut: true });
   Object.keys(D.haare || {}).forEach(function (k) { if (k.charAt(0) === 'b') { ZB[k] = HAAR[k] = netz(D.haare[k], bartM, { b: 4, s: 70, bart: true }); HAAR[k].m.castShadow = false; return; } HAAR[k] = netz(D.haare[k], /muetze/.test(k) ? strickM : /kappe/.test(k) ? kappM : D.haare[k].hut ? hutM : /afro|locken/.test(k) ? krausM : haarM, D.haare[k].hut ? { hut: true } : KH); });
 
-  // ── Skelett je Körper: Ruhelage -> gerade hängende Arme und Beine ──
+  // \u2500\u2500 Skelett je Körper: Ruhelage -> gerade hängende Arme und Beine \u2500\u2500
   function V(a) { return new T.Vector3(a[0], a[1], a[2]); }
   var RUNTER = new T.Vector3(0, -1, 0), YA = new T.Vector3(0, 1, 0), XA = new T.Vector3(1, 0, 0), ZA = new T.Vector3(0, 0, 1);
   var SK = {};
@@ -6956,7 +6976,7 @@ S.baueMenschen = function (W, MAX, handy) {
   });
   MN.skelett = SK;
 
-  // ── Dinge am Körper: Brille, Kopfhörer, Rucksack, Tasche, Tüte, Schal, Kaffeebecher (hängen je an einem Knochen) ──
+  // \u2500\u2500 Dinge am Körper: Brille, Kopfhörer, Rucksack, Tasche, Tüte, Schal, Kaffeebecher (hängen je an einem Knochen) \u2500\u2500
   var ZUB = {}; MN.zub = ZUB;
   (function () {
     function kissen(a, b, c, e, ns, nh) { var g = new T.SphereGeometry(1, ns || 12, nh || 8), p = g.attributes.position; for (var i = 0; i < p.count; i++) { var x = p.getX(i), y = p.getY(i), z = p.getZ(i), f = function (v) { return Math.sign(v) * Math.pow(Math.abs(v), e || 0.4); }, m = Math.pow(Math.pow(Math.abs(x), 2 / (e || 0.4)) + Math.pow(Math.abs(y), 2 / (e || 0.4)) + Math.pow(Math.abs(z), 2 / (e || 0.4)), (e || 0.4) / 2) || 1; void f; p.setXYZ(i, x / m * a, y / m * b, z / m * c); } g.computeVertexNormals(); return g; }
@@ -7004,7 +7024,7 @@ S.baueMenschen = function (W, MAX, handy) {
     });
   })();
 
-  // ── Aussehen einer Person in die Tabelle schreiben ──
+  // \u2500\u2500 Aussehen einer Person in die Tabelle schreiben \u2500\u2500
   var fc = new T.Color();
   function farbe(i, zone, f, rau) { fc.set(f); var o = (i * BR + 63 + zone) * 4; dat[o] = fc.r; dat[o + 1] = fc.g; dat[o + 2] = fc.b; dat[o + 3] = rau; }
   MN.aussehen = function (p, a) {   // a: typ, haut, oben, unten, schuh, zweit, haar, frisur, dick; form/mal = Gesicht (S.kopfZufall), kopf = Name einer Figur
@@ -7017,7 +7037,7 @@ S.baueMenschen = function (W, MAX, handy) {
     dat[o8 + 4] = mal.braue || 0; dat[o8 + 5] = mal.neig || 0; dat[o8 + 6] = mal.mono || 0; dat[o8 + 7] = mal.rot || 0; dat[o8 + 8] = mal.ring || 0; dat[o8 + 9] = mal.sprossen || 0; dat[o8 + 10] = mal.narbe || 0; dat[o8 + 11] = mal.luecke || 0; dat[o8 + 12] = mal.lid || 0; dat[o8 + 13] = mal.schraeg || 0; dat[o8 + 14] = mal.gross || 0; dat[o8 + 15] = mal.grins || 0; if (mal.falten) dat[o2 + 7] = Math.max(dat[o2 + 7], mal.falten); kopfZeile(p, form, bn);
   };
 
-  // ── Hilfen fürs Rechnen ──
+  // \u2500\u2500 Hilfen fürs Rechnen \u2500\u2500
   var q1 = new T.Quaternion(), q2 = new T.Quaternion(), q3 = new T.Quaternion(), v1 = new T.Vector3(), v2 = new T.Vector3(), v3 = new T.Vector3(), v4 = new T.Vector3(), v5 = new T.Vector3(), v6 = new T.Vector3(), bm = new T.Matrix4(), wm = new T.Matrix4(), wq = new T.Quaternion();
   function rz(q, w) { q.x = q.y = 0; q.z = Math.sin(w / 2); q.w = Math.cos(w / 2); return q; }
   function ry(q, w) { q.x = q.z = 0; q.y = Math.sin(w / 2); q.w = Math.cos(w / 2); return q; }
@@ -7047,10 +7067,10 @@ S.baueMenschen = function (W, MAX, handy) {
       var r = sk.r[b], j = o + b * 12; dat[j] = m00; dat[j + 1] = m01; dat[j + 2] = m02; dat[j + 3] = px - m00 * r.x - m01 * r.y - m02 * r.z; dat[j + 4] = m10; dat[j + 5] = m11; dat[j + 6] = m12; dat[j + 7] = py - m10 * r.x - m11 * r.y - m12 * r.z; dat[j + 8] = m20; dat[j + 9] = m21; dat[j + 10] = m22; dat[j + 11] = pz - m20 * r.x - m21 * r.y - m22 * r.z;
     }
   }
-  // Knochen in der Welt (für Waffe, Handy, Tasche …)
+  // Knochen in der Welt (für Waffe, Handy, Tasche \u2026)
   MN.welt = function (p, b, aus) { var k = p.k; if (!k) return aus.identity(); if (k.welt) return aus.compose(k.pos[b], k.q[b], v1.set(p.s, p.s, p.s)); ry(wq, p.h); v2.copy(k.pos[b]).applyQuaternion(wq).multiplyScalar(p.s); v2.x += p.x; v2.y += p.y; v2.z += p.z; q3.copy(wq).multiply(k.q[b]); return aus.compose(v2, q3, v1.set(p.s, p.s, p.s)); };
 
-  // ── Beine: Füße setzen, abrollen, abheben ──
+  // \u2500\u2500 Beine: Füße setzen, abrollen, abheben \u2500\u2500
   var ROLL = [[0, 0.36], [0.13, 0], [0.55, 0], [0.8, -0.34], [1, -0.95]], ROLLR = [[0, 0.1], [0.08, 0], [0.38, 0], [0.7, -0.45], [1, -1.05]], SCHW = [[0, -0.95], [0.16, -1.15], [0.5, -0.32], [0.82, 0.3], [1, 0.36]], SCHWR = [[0, -1.05], [0.25, -1.5], [0.6, -0.5], [0.88, 0.12], [1, 0.1]];
   var hl = new T.Vector3(), kn = new T.Vector3(), an = new T.Vector3(), pol = new T.Vector3();
   function beine(p, k, dt, tempo, mdx, mdz, vor) {   // mdx/mdz = Laufrichtung (Welt), vor = wie sehr nach vorn (-1..1)
@@ -7089,7 +7109,7 @@ S.baueMenschen = function (W, MAX, handy) {
   }
 
   var ST = { v: 0 };
-  // ── Eine Person bewegen: berechnet alle Gelenke aus Tempo, Richtung und Haltung ──
+  // \u2500\u2500 Eine Person bewegen: berechnet alle Gelenke aus Tempo, Richtung und Haltung \u2500\u2500
   MN.bewege = function (p, dt) {
     var k = p.k || (p.k = neuK()), s = p.s, sk = p.sk; k.uhr += dt; k.welt = false; k.zielen += ((p.waffe ? 1 : 0) - k.zielen) * Math.min(1, dt * 9);
     if (k.schlagT > 0) { k.schlagT = Math.max(0, k.schlagT - dt * 2.5); var st0 = 1 - k.schlagT; k.schlagW = p.waffe && p.waffe.halt === 'faust' ? 0 : (st0 < 0.22 ? -0.75 * weich(st0, 0, 0.22) : st0 < 0.55 ? -0.75 + 1.9 * weich(st0, 0.22, 0.5) : 1.15 * (1 - weich(st0, 0.55, 1))) * (p.waffe && p.waffe.halt === 'schlag' ? 1 : 0.55); } else k.schlagW = 0;
@@ -7158,7 +7178,7 @@ S.baueMenschen = function (W, MAX, handy) {
     k.q[UA[f]].copy(k.q[OA[f]]).multiply(rz(q1, a[1])).multiply(ry(q2, sg * a[4])); fk(p, k, HA[f]); k.q[HA[f]].copy(k.q[UA[f]]).multiply(rz(q1, a[5]));
   }
 
-  // ── Am Steuer sitzen: p.x/y/z = Hüfte auf dem Sitz, Hände am Lenkrad ──
+  // \u2500\u2500 Am Steuer sitzen: p.x/y/z = Hüfte auf dem Sitz, Hände am Lenkrad \u2500\u2500
   var sz1 = new T.Vector3(), sq = new T.Quaternion();
   MN.sitzen = function (p, dt, lenk, flach) {
     var k = p.k || (p.k = neuK()), sk = p.sk, f; k.uhr += dt; k.welt = false; k.init = false; k.gl = null; k.auf = null; k.lenkA = (k.lenkA || 0) + ((lenk || 0) - (k.lenkA || 0)) * Math.min(1, dt * 9); var L = k.lenkA, zu = flach || 0;
@@ -7173,7 +7193,7 @@ S.baueMenschen = function (W, MAX, handy) {
     }
     schreiben(p, k, false);
   };
-  // ── Waffe in Hüfthöhe: beide Hände an der Waffe ──
+  // \u2500\u2500 Waffe in Hüfthöhe: beide Hände an der Waffe \u2500\u2500
   // Haltung je Waffe: g = Griff-Punkt (vor, hoch, rechts) ab Brustmitte, l = linke Hand entlang des Laufs, w = Kippwinkel
   var HALT = {
     pistole: { g: [0.36, -0.245, 0.10], l: [-0.005, -0.045, -0.045], lh: 1, ruhe: [0.02, -0.52, 0.27], rw: -1.15 },
@@ -7210,7 +7230,7 @@ S.baueMenschen = function (W, MAX, handy) {
     var k = p.k; if (!k || !k.wP || k.welt) return MN.welt(p, HA[1], aus); ry(wq, p.h); v2.copy(k.wP).applyQuaternion(wq).multiplyScalar(p.s); v2.x += p.x; v2.y += p.y; v2.z += p.z; q3.copy(wq).multiply(k.wQ); return aus.compose(v2, q3, v1.set(1, 1, 1));
   };
 
-  // ── Umfallen: Gliederkette mit Schwerkraft (Hüften, Schultern, Kopf, Ellbogen, Hände, Knie, Knöchel) ──
+  // \u2500\u2500 Umfallen: Gliederkette mit Schwerkraft (Hüften, Schultern, Kopf, Ellbogen, Hände, Knie, Knöchel) \u2500\u2500
   var GP = [OS[0], OS[1], OA[0], OA[1], -1, UA[0], UA[1], HA[0], HA[1], US[0], US[1], FU[0], FU[1]], RAD = [0.105, 0.105, 0.085, 0.085, 0.095, 0.045, 0.045, 0.04, 0.04, 0.06, 0.06, 0.055, 0.055], MASSE = [1.6, 1.6, 1.6, 1.6, 1, 0.6, 0.6, 0.4, 0.4, 0.9, 0.9, 0.6, 0.6];
   MN.stuerzen = function (p, vx, vy, vz, wucht) {   // wucht: 'auto' (Beine zuerst weg), 'schuss' (Oberkörper), 'knall' (alles hoch)
     if (!p.k || !p.k.init) MN.bewege(p, 0.016); var k = p.k, s = p.s, m = new T.Matrix4(), g = { x: [], a: [], uhr: 0, still: 0 }; k.gl = g; k.ruht = false; k.auf = null;
@@ -7235,7 +7255,7 @@ S.baueMenschen = function (W, MAX, handy) {
         re.subVectors(X[1], X[0]); mh.addVectors(X[0], X[1]).multiplyScalar(0.5); ms.addVectors(X[2], X[3]).multiplyScalar(0.5); hoch.subVectors(ms, mh); nv.crossVectors(hoch, re).normalize();
         for (i = 0; i < 2; i++) { knick(X[i], X[9 + i], X[11 + i], nv, 0.015); knick(X[2 + i], X[5 + i], X[7 + i], nv, -0.01); }
         for (i = 9; i < 13; i += 2) { v1.subVectors(X[i + 1], X[i]); var gr = v1.length(), mx = (i === 9 ? 0.46 : 0.72) * p.s; if (gr > mx) { v1.multiplyScalar((gr - mx) / gr * 0.35); X[i].add(v1); X[i + 1].sub(v1); } }   // kein Spagat
-        // Arme nie über die Schulter hinaus zum Kopf gestreckt – auch nicht im Flug
+        // Arme nie über die Schulter hinaus zum Kopf gestreckt \u2013 auch nicht im Flug
         hoch.normalize(); for (i = 0; i < 2; i++) for (n = 5; n < 8; n += 2) { var ho = v1.subVectors(X[n + i], X[2 + i]).dot(hoch) + g.fest[8][2] * (n === 5 ? 0.76 : 0.92); if (ho > 0) X[n + i].addScaledVector(hoch, -ho * 0.85); v1.subVectors(X[n + i], X[2 + i]); var quer = v1.y - v1.dot(hoch) * hoch.y - (n === 5 ? 0.05 : 0.08) * p.s; if (quer > 0) { X[n + i].y -= quer * 0.8; A[n + i].y += (X[n + i].y - A[n + i].y) * 0.12; } }
         for (i = 0; i < 13; i++) { var bo = (r === 0 ? (g['b' + i] = W.bodenHoehe(X[i].x, X[i].z)) : g['b' + i]) + RAD[i] * p.s; if (X[i].y < bo) { X[i].y = bo; if (r === 6) { A[i].x += (X[i].x - A[i].x) * 0.42; A[i].z += (X[i].z - A[i].z) * 0.42; if (A[i].y < bo) A[i].y += (X[i].y - A[i].y) * 0.7; } } }
       }
@@ -7256,7 +7276,7 @@ S.baueMenschen = function (W, MAX, handy) {
     }
     p.x = k.pos[BECKEN].x; p.z = k.pos[BECKEN].z; if (k.gl.stk) stuecke(p, k); schreiben(p, k, true);
   }
-  // ── Abgetrennte Körperteile: jedes ist ein Stab mit zwei Punkten, fällt für sich, blutet und bleibt liegen ──
+  // \u2500\u2500 Abgetrennte Körperteile: jedes ist ein Stab mit zwei Punkten, fällt für sich, blutet und bleibt liegen \u2500\u2500
   // Teile: 1 Kopf · 2/3 Arme · 4/5 Beine · 6/7 Unterarme · 8/9 Unterschenkel
   var TL = [null, [HALS, KOPF], [OA[0], UA[0], HA[0]], [OA[1], UA[1], HA[1]], [OS[0], US[0], FU[0], ZE[0]], [OS[1], US[1], FU[1], ZE[1]], [UA[0], HA[0]], [UA[1], HA[1]], [US[0], FU[0], ZE[0]], [US[1], FU[1], ZE[1]]], TE = [0, KOPF, HA[0], HA[1], FU[0], FU[1], HA[0], HA[1], FU[0], FU[1]], TR = [0, 0.09, 0.05, 0.05, 0.07, 0.07, 0.045, 0.045, 0.06, 0.06], TS = [0, 0.060, 0.064, 0.064, 0.092, 0.092, 0.046, 0.046, 0.064, 0.064];
   MN.beiAufprall = MN.beiFlug = MN.beiStrahl = null;
@@ -7310,7 +7330,7 @@ S.baueMenschen = function (W, MAX, handy) {
     if (t >= 1) { k.auf = null; p.duck = 0; return true; } return false;
   }
 
-  // ── Zeichnen: nur wer im Bild ist, kommt in die Listen ──
+  // \u2500\u2500 Zeichnen: nur wer im Bild ist, kommt in die Listen \u2500\u2500
   MN.beginn = function () { stN = 0; for (var t in TYP) TYP[t].n = 0; for (t in HAAR) HAAR[t].n = 0; };
   MN.zeigeSitzend = function (p, dt, lenk, flach) { MN.sitzen(p, dt, lenk, flach); var t = TYP[p.typ]; t.nr.array[t.n++] = p.i; if (p.haarNetz) { t = HAAR[p.haarNetz]; t.nr.array[t.n++] = p.i; } mitDingen(p, p.zubK); };
   // Auf der Bank: p.x/y/z = Hüfte, Hände auf den Oberschenkeln, eine Hand am Handy oder am Becher
@@ -7333,7 +7353,7 @@ S.baueMenschen = function (W, MAX, handy) {
     var t = TYP[p.typ]; t.nr.array[t.n++] = p.i; if (p.haarNetz) { t = HAAR[p.haarNetz]; t.nr.array[t.n++] = p.i; } mitDingen(p, p.zub);
     if (k && k.gl && k.gl.stumpf) for (var i = 0; i < k.gl.stumpf.length && stN < NST; i++) stM.setMatrixAt(stN++, k.gl.stumpf[i]);
   };
-  // ── Umriss: wer hinter einem Haus steht, scheint als helle Gestalt durch (sonst wüsste man nicht, wo man ist) ──
+  // \u2500\u2500 Umriss: wer hinter einem Haus steht, scheint als helle Gestalt durch (sonst wüsste man nicht, wo man ist) \u2500\u2500
   var UR = {}, URN = 24, urM = flicken(new T.MeshBasicMaterial({ color: 0xffffff, fog: false, toneMapped: false, depthWrite: false, depthFunc: T.GreaterDepth, transparent: true }), false, true); umrissMat(urM);
   function umrissMat(m) {   // rückt die Gestalt einen Meter zur Kamera: sie zeigt sich nur, wenn wirklich etwas davor steht, nicht hinter der eigenen Waffe
     var vor = m.onBeforeCompile, ck = m.customProgramCacheKey; m.onBeforeCompile = function (sh) {
@@ -7341,7 +7361,7 @@ S.baueMenschen = function (W, MAX, handy) {
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vUf; varying vec3 vUn; varying vec3 vUp;').replace('#include <map_fragment>', 'float uk = 1.0 - abs(dot(normalize(vUn), normalize(vUp))); diffuseColor = vec4(vUf.rgb * (1.0 - 0.93 * smoothstep(0.50, 0.86, uk)), vUf.a);'); }; m.customProgramCacheKey = function () { return 'umriss' + (ck ? ck.call(m) : ''); };
   }
   function umrissNetz(k) { var g = TYP[k].g, u = new T.InstancedBufferGeometry(), a; for (a in g.attributes) if (a !== 'aNr') u.setAttribute(a, g.attributes[a]); u.setIndex(g.index); u.setDrawRange(g.drawRange.start, g.drawRange.count); u.setAttribute('aNr', new T.InstancedBufferAttribute(new Float32Array(URN), 1)); u.setAttribute('aUf', new T.InstancedBufferAttribute(new Float32Array(URN * 4), 4)); u.instanceCount = 0; var m = new T.Mesh(u, urM); m.frustumCulled = false; m.matrixAutoUpdate = false; m.renderOrder = 4; m.visible = false; szene.add(m); return UR[k] = { m: m, g: u, n: 0 }; }
-  MN.umriss = function (l) {   // l = [[Person, r, g, b, Deckkraft], …]
+  MN.umriss = function (l) {   // l = [[Person, r, g, b, Deckkraft], \u2026]
     var k, i; for (k in UR) UR[k].n = 0; for (i = 0; i < l.length; i++) { var p = l[i][0]; if (!TYP[p.typ]) continue; var u = UR[p.typ] || umrissNetz(p.typ); if (u.n >= URN) continue; u.g.attributes.aNr.array[u.n] = p.i; u.g.attributes.aUf.setXYZW(u.n++, l[i][1], l[i][2], l[i][3], l[i][4]); }
     for (k in UR) { u = UR[k]; u.m.visible = u.n > 0; u.g.instanceCount = u.n; if (u.n) u.g.attributes.aNr.needsUpdate = u.g.attributes.aUf.needsUpdate = true; }
   };
@@ -7352,7 +7372,7 @@ S.baueMenschen = function (W, MAX, handy) {
   return MN;
 };
 })();
-;/* Neon-City – Teil 3: Leute. Fußgänger laufen um die Blöcke und gehen an den Zebrastreifen über die Straße (warten, wenn ein Auto
+;/* Neon-City \u2013 Teil 3: Leute. Fußgänger laufen um die Blöcke und gehen an den Zebrastreifen über die Straße (warten, wenn ein Auto
    kommt), Jogger drehen ihre Runden im Park und auf der Promenade. Bei Schüssen oder Unfällen rennen sie weg. Angefahren oder
    getroffen fallen sie um (Gliederkette) und stehen wieder auf. Körper, Kleidung und Bewegung: stadt-mensch.js. Arme nie erhoben. */
 (function () {
@@ -7403,7 +7423,7 @@ S.baueLeute = function (W, A, o) {
   blutI.frustumCulled = false; blutI.count = 0; szene.add(blutI);
   var blutListe = [], blutNext = 0;
 
-  // ── Wege ──
+  // \u2500\u2500 Wege \u2500\u2500
   var GEH = {}, JOGGRINGE = [];
   W.ringe.forEach(function (r) {
     if (r.art === 'geh') GEH[Math.round(r.cx / M.raster + (M.n - 1) / 2) + ',' + Math.round(r.cz / M.raster + (M.n - 1) / 2)] = r;
@@ -7426,7 +7446,7 @@ S.baueLeute = function (W, A, o) {
     return lz < 0 ? (Math.max(-h, Math.min(h, lx)) + h) : 2 * s2 + (h - Math.max(-h, Math.min(h, lx)));
   }
 
-  // ── Leute anlegen ──
+  // \u2500\u2500 Leute anlegen \u2500\u2500
   var P = { x: 0, z: 0, rh: 0, seite: 0 };
   var IRIS = ['#4a2f1c', '#3a2415', '#5f4a26', '#4f6a4a', '#5f7f96', '#7a94a2', '#6b5a34'], KRAW = ['#6a1622', '#1f3560', '#24513e', '#6b5320', '#3a2450', '#26282c', '#8a3a1c'], TASCHE = ['#2a2c30', '#6a4a2e', '#7a2c2c', '#2d4666', '#3f5a43', '#8a7a5c', '#b8862e', '#4a3a5a'];
   function dazu(p, a, jog, frau, alt, dunkel) {   // Muster, Aufdruck, Gesicht, Brille, Taschen: macht aus zwölf Schnitten hunderte verschiedene Leute
@@ -7451,7 +7471,7 @@ S.baueLeute = function (W, A, o) {
   }
   function heller(f, k) { var c = new T.Color(f); c.r = Math.min(1, c.r * k); c.g = Math.min(1, c.g * k); c.b = Math.min(1, c.b * k); return '#' + c.getHexString(); }
   function klemm1(v) { return v < -1 ? -1 : v > 1 ? 1 : v; }
-  function aussehen(p, art) {   // Kleidung, Frisur, Alter, Statur – jeder sieht anders aus
+  function aussehen(p, art) {   // Kleidung, Frisur, Alter, Statur \u2013 jeder sieht anders aus
     var jog = art === 'jogg', frau = rnd() < 0.5, r = rnd(), a = { haut: wahl(HAUT, rnd) }, alt = !jog && rnd() < 0.2 ? 0.55 + rnd() * 0.45 : 0, dunkel = HAUT.indexOf(a.haut) > 4;
     p.haltung = 0; p.handy = false; p.alt = alt; p.redet = 0; p.mit = null; bankFrei(p);
     if (frau) {
@@ -7490,7 +7510,7 @@ S.baueLeute = function (W, A, o) {
     return false;
   }
   function weitWeg(x, z, blick, r) { return !blick || Math.hypot(x - blick.x, z - blick.z) > r; }
-  var RING = [22, 64, 80], zuFuss = o.handy ? [11, 33, 42] : [18, 48, 60];   // [von, bis, umsetzen ab] – zu Fuß ist der Ausschnitt kleiner, da bleiben die Leute dichter bei der Spielfigur
+  var RING = [22, 64, 80], zuFuss = o.handy ? [11, 33, 42] : [18, 48, 60];   // [von, bis, umsetzen ab] \u2013 zu Fuß ist der Ausschnitt kleiner, da bleiben die Leute dichter bei der Spielfigur
   var sofort = false, ortX = null, ortZ = 0, VOLL = o.handy ? 34 : 64, ENG = o.handy ? 13 : 11, naheS = 0, naheE = 0, naheN = 0, naheU = 0, imAlt = 0;   // so viele Leute höchstens rund um die Spielfigur
   function gleichUmDieEcke(P, blick) { var d = Math.hypot(P.x - blick.x, P.z - blick.z); if (sofort) return d > 4 && d < (naheS < ENG * 1.5 ? 21 : RING[1]); if (d < RING[0] || d > (o.handy && naheE < ENG && imAlt < 8 && RING === zuFuss ? 21 : RING[1])) return false; kugel.center.set(P.x, 1, P.z); return !frust.intersectsSphere(kugel); }   // in der Nähe, aber nicht im Bild
   function zuDicht(x, z, ich) { for (var i = 0; i < L.liste.length; i++) { var q2 = L.liste[i]; if (q2 !== ich && q2.zustand !== 'x' && Math.abs(q2.x - x) < 2.4 && Math.abs(q2.z - z) < 2.4) return true; } return false; }
@@ -7522,7 +7542,7 @@ S.baueLeute = function (W, A, o) {
   }
   for (var a = 0; a < ANZ; a++) { neu('geh', null); if (rnd() < 0.14) setzeBank(L.liste[a], null); }
   for (var j = 0; j < JOGG; j++) neu('jogg', null);
-  // ── Hunde an der Leine: laufen neben ihren Leuten her. Einem Hund passiert in dieser Stadt nie etwas. ──
+  // \u2500\u2500 Hunde an der Leine: laufen neben ihren Leuten her. Einem Hund passiert in dieser Stadt nie etwas. \u2500\u2500
   var HUNDE = [], hundB, hundL, leine, hq = new T.Quaternion(), hm = new T.Matrix4(), hp = new T.Vector3(), hs2 = new T.Vector3(), HY = new T.Vector3(0, 1, 0), HZ = new T.Vector3(0, 0, 1), ha = new T.Vector3(), hb2 = new T.Vector3();
   (function () {
     function form(l) { var P2 = [], N2 = [], C2 = [], I2 = [], f = new T.Color(); l.forEach(function (t) { var g = t[0], p = g.attributes.position, n = g.attributes.normal, o = P2.length / 3, i; f.set(t[1]); for (i = 0; i < p.count; i++) { P2.push(p.getX(i), p.getY(i), p.getZ(i)); N2.push(n.getX(i), n.getY(i), n.getZ(i)); C2.push(f.r, f.g, f.b); } for (i = 0; i < g.index.count; i++) I2.push(o + g.index.getX(i)); }); var g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P2, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(N2, 3)); g.setAttribute('color', new T.Float32BufferAttribute(C2, 3)); g.setIndex(I2); return g; }
@@ -7548,7 +7568,7 @@ S.baueLeute = function (W, A, o) {
   var SP = L.spieler = { i: L.liste.length, art: 'spieler', zustand: 'steht', x: 0, z: 0, y: M.geh, h: 0, vx: 0, vz: 0, s: 1.07, dick: 1.0, zielH: 0 };
   MN.aussehen(SP, { typ: 'held', haut: '#dba883', oben: '#6b3a24', glanz: 0.46, unten: '#2b3950', schuh: '#2b211a', zweit: '#8f9094', haar: '#54392a', frisur: 'm_kurz', dick: 1, bart: 0.42, augen: '#5f7f96', form: { kiefer: 0.45, kinnB: 0.4, kinnV: 0.35, wange: -0.35, joch: 0.35, wulst: 0.3, nasV: 0.1, schlupf: 0.25 }, mal: { braue: 0.95, neig: 0.25, lid: 0.25, ring: 0.15, rot: 0.15 } }); L.liste.push(SP);
   var mx = new T.Matrix4(), ziel = new T.Matrix4(), q = new T.Quaternion(), pv = new T.Vector3(), sv = new T.Vector3();
-  // ── Fahrer sitzen sichtbar im Auto (nur nahe an der Kamera) ──
+  // \u2500\u2500 Fahrer sitzen sichtbar im Auto (nur nahe an der Kamera) \u2500\u2500
   var FAHRER = []; for (var fi = 0; fi < SITZ; fi++) { var fp = { i: MAX + fi, x: 0, y: 0, z: 0, h: 0, s: 1, art: 'sitz' }; aussehen(fp, 'geh'); if (/lang|afro|helm/.test(fp.haarNetz || '')) { fp.a.frisur = fp.w ? 'w_bob' : 'm_kurz'; fp.a.hut = null; MN.aussehen(fp, fp.a); } fp.s = Math.min(1, fp.s) * 0.97; fp.dick = Math.min(1.12, fp.dick); FAHRER.push(fp); }
   function sitzt(p, c, dt) {   // Person auf den Fahrersitz setzen
     var d = c.typ.d, s0 = d.sitz, ch = Math.cos(c.h), sh = Math.sin(c.h), sx = s0[0] - 0.04, sz = -s0[1], fl = Math.max(0, Math.min(1, (1.40 - d.H) / 0.2)), hy = Math.min(s0[2] - 0.13, d.H - 0.07 - (0.80 - fl * 0.06) * p.s);
@@ -7602,7 +7622,7 @@ S.baueLeute = function (W, A, o) {
   L.panik = function (x, z, r) {
     for (var i = 0; i < L.liste.length; i++) { var p = L.liste[i]; if (p.art === 'spieler' || p.zustand === 'x') continue; var d = Math.hypot(p.x - x, p.z - z); if (d < r) flieh(p, x, z, 4 + rnd() * 4 + (r - d) * 0.05); }
   };
-  function umfallen(p, vx, vz, tot, wucht, vy) {   // wucht: 'auto', 'schuss', 'knall' – bestimmt, welches Körperteil zuerst wegfliegt
+  function umfallen(p, vx, vz, tot, wucht, vy) {   // wucht: 'auto', 'schuss', 'knall' \u2013 bestimmt, welches Körperteil zuerst wegfliegt
     if (p.zustand === 'tot' || p.zustand === 'x' || p.heilig) return false;
     p.zustand = 'faellt'; p.vx = vx; p.vz = vz; p.tot = tot; p.uhr = 0; var l = Math.hypot(vx, vz); MN.stuerzen(p, vx, vy == null ? Math.min(4.5, l * 0.3) : vy, vz, wucht || (l > 5 ? 'auto' : 'schuss')); if (p.bank) { bankFrei(p); p.y = W.bodenHoehe(p.x, p.z); } return true;
   }
@@ -7614,7 +7634,7 @@ S.baueLeute = function (W, A, o) {
     if (!L.blut || !p.imBild || !p.k || !p.k.gl) return true; if (lag) MN.stoss(p, vx * 0.5, vy * 0.5, vz * 0.5); p.zerfetzt = MN.zerreissen(p, teile, vx, vy, vz, kraft) || p.zerfetzt; return true;
   };
   // Schuss: trifft die erste stehende Person auf dem Strahl (vor einer Wand)
-  L.schuss = function (x, z, dx, dz, max, schuetze, abKoerper) {   // abKoerper: von der Körpermitte aus gerechnet – wer direkt davor steht, wird auch getroffen
+  L.schuss = function (x, z, dx, dz, max, schuetze, abKoerper) {   // abKoerper: von der Körpermitte aus gerechnet \u2013 wer direkt davor steht, wird auch getroffen
     var best = null, bt = max;
     for (var i = 0; i < L.liste.length; i++) {
       var p = L.liste[i]; if (p === schuetze || p.zustand === 'x' || p.zustand === 'tot' || p.zustand === 'liegt' || p.zustand === 'faellt' || p.unsichtbar) continue;
@@ -7631,7 +7651,7 @@ S.baueLeute = function (W, A, o) {
   L.blutLache = blutLache; L.lachen = blutListe;
   L.blutWeg = function () { blutListe.length = 0; blutNext = 0; blutI.count = 0; };
 
-  // ── Bewegung ──
+  // \u2500\u2500 Bewegung \u2500\u2500
   var NAH = [];
   function amBoden(p) { var b = W.bodenHoehe(p.x, p.z); p.aufStrasse = b < 0.05 && Math.abs(p.x) < M.kante && Math.abs(p.z) < M.kante; return b; }
   function laufe(p, dx, dz, v, dt) {   // frei laufen mit Ausweichen an Hauswänden
@@ -7721,7 +7741,7 @@ S.baueLeute = function (W, A, o) {
     p.ring = r; p.hu = u; p.hx = P.x; p.hz = P.z; p.zustand = 'heim'; p.steck = 0;
   }
 
-  // ── Zusammenstöße mit Autos ──
+  // \u2500\u2500 Zusammenstöße mit Autos \u2500\u2500
   var KR = [[0, 0], [0, 0], [0, 0]];
   function autoTreffer(p, ereignisse) {
     if (p.zustand === 'x' || p.zustand === 'faellt' || p.unsichtbar) return; var tote = p.zustand === 'tot'; if (tote && (!p.imBild || (p.ueberT = (p.ueberT || 0) - 1 / 60) > 0)) return;
@@ -7763,7 +7783,7 @@ S.baueLeute = function (W, A, o) {
     p.ausw = null;
   }
 
-  // ── Zeichnen: nur wer im Bild ist (mit etwas Rand für den Schatten), wird bewegt ──
+  // \u2500\u2500 Zeichnen: nur wer im Bild ist (mit etwas Rand für den Schatten), wird bewegt \u2500\u2500
   var frust = new T.Frustum(), kugel = new T.Sphere(new T.Vector3(), 4), sicht = new T.Matrix4(), umN = 0; L.imBild = 0;
   L.tick = function (dt, blick, spielerImAuto) {
     var ereignisse = [], kam = W.kamera, ns = 0; imAlt = L.imBild; L.imBild = 0; kam.updateMatrixWorld(); sicht.multiplyMatrices(kam.projectionMatrix, kam.matrixWorldInverse); frust.setFromProjectionMatrix(sicht);
@@ -7804,16 +7824,16 @@ S.baueLeute = function (W, A, o) {
   return L;
 };
 })();
-;/* Neon-City – Klang: amerikanische Polizeisirene, tiefe Motoren und alles, was man draußen hört
+;/* Neon-City \u2013 Klang: amerikanische Polizeisirene, tiefe Motoren und alles, was man draußen hört
    (Verkehr, Meer, Wind, Vögel, Grillen, Stimmen, Musik aus Lautsprechern). Alles selbst ausgerechnet, keine Dateien.
-   S.baueKlang({ ctx, master, hall, rausch, braun, Tn }) → { sirene(laut, q), fahrt(auto), umgebung(dt, U), stand() } */
+   S.baueKlang({ ctx, master, hall, rausch, braun, Tn }) \u2192 { sirene(laut, q), fahrt(auto), umgebung(dt, U), stand() } */
 (function () {
 'use strict';
 var S = window.Stadt = window.Stadt || {}, rnd = Math.random;
 function klemm(v, a, b) { return v < a ? a : v > b ? b : v; }
 function hz(m) { return 440 * Math.pow(2, (m - 69) / 12); }
 
-// ═════════════ Motor: Zündschläge eines V8 als Schleife ═════════════
+// \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 Motor: Zündschläge eines V8 als Schleife \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
 function motorPuffer(ctx) {
   var sr = 22050, zahl = 80, f0 = 46, n = Math.round(sr * zahl / f0), b = ctx.createBuffer(1, n, sr), d = b.getChannelData(0), ST = [1, 0.56, 0.86, 0.5, 0.96, 0.64, 0.8, 0.45], i, j, mx = 0;
   for (i = 0; i < zahl; i++) {
@@ -7825,7 +7845,7 @@ function motorPuffer(ctx) {
 // Klangfarbe je Fahrzeug: [Drehzahl, Helligkeit, Lautstärke]
 var ART = { klein: [1.22, 1.15, 0.8], limo: [1, 1, 0.9], kombi: [1, 1, 0.9], gelaende: [0.88, 0.95, 1.05], pickup: [0.84, 0.95, 1.1], sport: [1.12, 1.2, 1.15], klassiker: [0.8, 1.05, 1.15], luxus: [0.86, 0.8, 0.8], eckig: [1.05, 1, 0.9], van: [0.92, 0.95, 0.95], 'super': [1.2, 1.3, 1.2], cabrio: [1.08, 1.1, 1.05], lkw: [0.6, 1.15, 1.3], muell: [0.58, 1.15, 1.3], abschlepp: [0.72, 1, 1.1], liefer: [0.8, 1.05, 1], polizei: [0.94, 1.1, 1.1], pol_sport: [1.1, 1.2, 1.15], pol_suv: [0.86, 1, 1.1], pol_bus: [0.74, 1, 1.1], pol_sek: [0.64, 1.1, 1.25], pol_zivil: [0.94, 1.05, 1], traktor: [0.5, 1.2, 1.3], quad: [1.65, 1.6, 0.9], scooter: [2.4, 1.2, 0.35], bagger: [0.55, 1.2, 1.3], panzer: [0.5, 1.2, 1.5], rettung: [0.8, 1, 1], bestatter: [0.86, 0.7, 0.7], bus: [0.58, 1.05, 1.25], feuer: [0.6, 1.1, 1.3] };
 
-// ═════════════ Musik: ein kleiner Notenautomat, jede Gegend hat ihr eigenes Stück ═════════════
+// \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 Musik: ein kleiner Notenautomat, jede Gegend hat ihr eigenes Stück \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
 function kapelle(oc, aus) {   // Instrumente. t = Zeit in Sekunden, m = Tonhöhe (MIDI), d = Dauer, l = Lautstärke
   var ra = oc.createBuffer(1, oc.sampleRate, oc.sampleRate), rd = ra.getChannelData(0); for (var i = 0; i < rd.length; i++) rd[i] = rnd() * 2 - 1;
   var vz = oc.createWaveShaper(), kv = new Float32Array(513); for (i = 0; i < 513; i++) kv[i] = Math.tanh((i / 256 - 1) * 9) * 0.8; vz.curve = kv; var vf = oc.createBiquadFilter(); vf.type = 'lowpass'; vf.frequency.value = 2600; vz.connect(vf); vf.connect(aus);
@@ -7853,7 +7873,7 @@ function kapelle(oc, aus) {   // Instrumente. t = Zeit in Sekunden, m = Tonhöhe
     rim: function (t, l) { osz('triangle', 1650, t, 0.05, faellt(t, l, 0.045)); geraeusch(t, l * 0.6, 0.02, 'bandpass', 2600, 3); }
   };
 }
-function reihe(k, art, t0, s, noten, l, kuerzer) {   // [Schlag, Ton, Dauer] …
+function reihe(k, art, t0, s, noten, l, kuerzer) {   // [Schlag, Ton, Dauer] \u2026
   noten.forEach(function (n) { k[art](t0 + n[0] * s, n[1], n[2] * s * (kuerzer || 0.95), l * (n[3] || 1)); });
 }
 var LIED = {
@@ -7919,7 +7939,7 @@ S.baueKlang = function (q) {
   var zerr = new Float32Array(513); for (var i0 = 0; i0 < 513; i0++) zerr[i0] = Math.tanh((i0 / 256 - 1) * 3.4) * 0.86;
   function former() { var w = ctx.createWaveShaper(); w.curve = zerr; return w; }
 
-  // ── Motoren ──
+  // \u2500\u2500 Motoren \u2500\u2500
   var mb = motorPuffer(ctx);
   function motor(ziel) { var m = {}; m.p = seite(ziel); m.g = gain(0, m.p); m.f = filter('lowpass', 420, 0.9, m.g); var tief = filter('peaking', 92, 0.9, m.f); tief.gain.value = 1.5; m.w = former(); m.w.connect(tief); m.s = schleife(mb, m.w, 0.6); m.rf = filter('lowpass', 500, 0.6, gain(1, m.p)); m.rg = gain(0, m.rf); m.r = schleife(braun, m.rg); return m; }
   var GANG = [0, 7, 14, 22, 31, 42, 70];
@@ -7934,7 +7954,7 @@ S.baueKlang = function (q) {
     eigen.g.gain.setTargetAtTime((0.15 + gas * 0.13 + Math.min(0.08, v * 0.0025)) * a[2], t, 0.09); eigen.rg.gain.setTargetAtTime(Math.min(0.42, v * 0.012) * (1 + 0.35 * Math.min(1, auto.rutsch || 0)), t, 0.2); eigen.rf.frequency.setTargetAtTime(190 + v * 17, t, 0.15);
   };
 
-  // ── Sirene wie in Amerika: langes, weiches Heulen; nur ganz nah schnelles Jaulen ──
+  // \u2500\u2500 Sirene wie in Amerika: langes, weiches Heulen; nur ganz nah schnelles Jaulen \u2500\u2500
   // Seit 24.12.2026 ohne Verzerrer und Horn: Am kleinen Handy-Lautsprecher war sie 20 dB lauter als der eigene Motor und klang wie ein Funkgerät.
   var sir = null, still = 0, sirZeit = 0, sirSuche = 0;
   function stimme(ver, ziel) {
@@ -7955,7 +7975,7 @@ S.baueKlang = function (q) {
     sir.forEach(function (s, i) { var c = 1731 * Math.log(1 + v * 1.4 / 343); s.o.forEach(function (o) { stell(o.detune, c, 0.15); }); stell(s.f.frequency, 750 + 1500 * klemm(1 - nah / 70, 0, 1), 0.3); if (s.p.pan) stell(s.p.pan, klemm((q2.dx || 0) / 30 * (i ? -0.5 : 1), -0.8, 0.8), 0.2); });
   };
 
-  // ── Vorbeifahrende Autos ──
+  // \u2500\u2500 Vorbeifahrende Autos \u2500\u2500
   var stimmen = [], wumm = null;
   function verkehr(U) {
     var SP = U.SP, G = U.G, l = [], innen = G.auto || G.heli ? 0.45 : 1; U.A.liste.forEach(function (c) { if (c.weg || c.wrack || c === G.auto) return; var v = Math.hypot(c.vx || 0, c.vz || 0) || Math.abs(c.v || 0); if (v < 1.2 && !c.fahrer) return; if (c.zustand === 'park') return; var dx = c.x - SP.x, dz = c.z - SP.z, d = Math.hypot(dx, dz); if (d < 46) l.push({ c: c, d: d, dx: dx, dz: dz, v: v }); });
@@ -7970,7 +7990,7 @@ S.baueKlang = function (q) {
     if (boom && !fertig.hiphop) lade('hiphop'); if (wumm) { var kb = boom ? Math.pow(1 - boom.d / 46, 1.6) : 0; stell(wumm.g.gain, kb * 0.75 * innen, 0.15); stell(wumm.f.frequency, 150 + 260 * kb, 0.2); if (boom && wumm.p.pan) stell(wumm.p.pan, klemm(boom.dx / 24, -0.8, 0.8), 0.1); }
   }
 
-  // ── Musik ausrechnen und abspielen ──
+  // \u2500\u2500 Musik ausrechnen und abspielen \u2500\u2500
   var fertig = {}, laedt = {}, folge = [], OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   function lade(n) {
     if (fertig[n] || laedt[n] || !OAC) return; laedt[n] = true; var d = LIED[n], s = 60 / d.bpm, lang = d.schlaege * s, sr = 22050, nach = 1.6, oc; try { oc = new OAC(1, Math.ceil((lang + nach) * sr), sr); } catch (e) { return; }
@@ -7987,7 +8007,7 @@ S.baueKlang = function (q) {
     if (box && box.o === b) { box.aus = 0; stell(box.g.gain, Math.pow(bw, 1.2) * 1.15 * innen, 0.2); stell(box.f.frequency, 900 + 4600 * bw, 0.2); if (box.p.pan) stell(box.p.pan, klemm((b[1] - SP.x) / 26, -0.7, 0.7), 0.15); }
   }
 
-  // ── Flächen: ferner Verkehr, Wind, Meer, Stimmen, Grillen ──
+  // \u2500\u2500 Flächen: ferner Verkehr, Wind, Meer, Stimmen, Grillen \u2500\u2500
   var fl = {}; function flaeche(n) { if (fl[n]) return fl[n]; var f = fl[n] = {}; f.g = gain(0, bus);
     if (n === 'stadt') { f.f = filter('highpass', 95, 0.5, filter('lowpass', 460, 0.5, f.g)); schleife(braun, f.f, 0.9); f.f2 = filter('bandpass', 640, 0.5, gain(0.17, f.g)); schleife(rausch, f.f2, 0.7); }
     else if (n === 'wind') { f.f = filter('bandpass', 420, 1.1, f.g); schleife(rausch, f.f, 0.6); schleife(braun, gain(0.5, f.g)); }
@@ -8000,9 +8020,9 @@ S.baueKlang = function (q) {
   }
   function grillenPuffer() { var sr = 22050, n = sr * 4, b = ctx.createBuffer(1, n, sr), d = b.getChannelData(0); [[4250, 0, 0.5], [3900, 0.35, 0.3], [4600, 0.6, 0.22]].forEach(function (g) { for (var k = 0; k < 4; k++) for (var p = 0; p < 5; p++) { var t0 = (k + g[1] + p * 0.055) * sr | 0; for (var j = 0; j < 0.036 * sr; j++) d[(t0 + j) % n] += Math.sin(6.2832 * g[0] * j / sr) * Math.sin(3.1416 * j / (0.036 * sr)) * g[2]; } }); return b; }
 
-  // ── einzelne Rufe ──
+  // \u2500\u2500 einzelne Rufe \u2500\u2500
   var rufe = gain(1.7, bus);
-  function ruf(o) {   // o: typ, ft [[Zeit, Hz] …], d, laut, pan, hall, spaeter, an
+  function ruf(o) {   // o: typ, ft [[Zeit, Hz] \u2026], d, laut, pan, hall, spaeter, an
     var t = ctx.currentTime + 0.02 + (o.spaeter || 0), p = seite(rufe), g = gain(0, p), x = ctx.createOscillator(), a = o.an || 0.012; if (p.pan) p.pan.value = o.pan || 0; x.type = o.typ || 'sine'; x.frequency.setValueAtTime(o.ft[0][1], t); for (var i = 1; i < o.ft.length; i++) x.frequency.linearRampToValueAtTime(o.ft[i][1], t + o.ft[i][0]);
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(o.laut, t + a); g.gain.setValueAtTime(o.laut, t + Math.max(a, o.d * 0.6)); g.gain.linearRampToValueAtTime(0, t + o.d); if (o.tief) { var f = filter('lowpass', o.tief, o.gu || 0.8, g); x.connect(f); } else x.connect(g); if (o.hall) g.connect(gain(o.hall, busH)); x.start(t); x.stop(t + o.d + 0.03); x.onended = function () { p.disconnect(); };
   }
@@ -8026,7 +8046,7 @@ S.baueKlang = function (q) {
     glocke: function () { for (var i = 0; i < 4; i++) [[196, 0.05], [392, 0.03], [470, 0.022], [588, 0.016]].forEach(function (f) { ruf({ ft: [[0, f[0]], [2.4, f[0] * 0.998]], d: 2.4, laut: f[1], hall: 0.8, spaeter: i * 1.7, an: 0.006 }); }); }
   };
 
-  // ── Was hört man hier? Lage alle halbe Sekunde neu bestimmen, dann weich überblenden ──
+  // \u2500\u2500 Was hört man hier? Lage alle halbe Sekunde neu bestimmen, dann weich überblenden \u2500\u2500
   var L = { geg: 'stadt', see: 0, sx: 0, park: 0, leute: 0, bau: 0, dorf: 0 }, lageU = 0, takt = 0, zeit = rnd() * 50, rufU = 2, rufU2 = 8, meerPh = 0, letzter = '';
   function lage(U) {
     var SP = U.SP, W = U.W, LD = W.land, x = SP.x, z = SP.z, i, r; L.geg = LD ? LD.gegend(x, z) : 'stadt'; L.see = 0; L.sx = 0;
@@ -8058,8 +8078,8 @@ S.baueKlang = function (q) {
   return K;
 };
 })();
-;/* Neon-City – Teil 4: Geräusche (alles selbst erzeugt, keine Dateien) und Live-Radio aus dem Netz.
-   Radio: die freie Senderliste von radio-browser.info (gemeinnützig, ohne Anmeldung). Es wird nur nach einer Musikrichtung gefragt –
+;/* Neon-City \u2013 Teil 4: Geräusche (alles selbst erzeugt, keine Dateien) und Live-Radio aus dem Netz.
+   Radio: die freie Senderliste von radio-browser.info (gemeinnützig, ohne Anmeldung). Es wird nur nach einer Musikrichtung gefragt \u2013
    keine persönlichen Daten. Gespielt werden nur verschlüsselte Streams (https). Das Radio läuft im Auto und, wenn man will, zu Fuß über Kopfhörer. */
 (function () {
 'use strict';
@@ -8139,7 +8159,7 @@ S.baueTon = function (o) {
   Tn.reiss = function (d) { if (!ctx) return; var a = abstand(d || 0); zisch(0.16 * a, 'bandpass', 1400, 3600, 5, 0.42); };   // Reißverschluss
   Tn.clubtakt = function (d, n) { if (!ctx) return; var a = Math.max(0, 1 - d / 26); a *= a; wumms(0.42 * a, 82, 44, 0.24); if (n % 2) zisch(0.05 * a, 'bandpass', 2600, 2000, 2, 0.05, 0.238); klang('sine', [55, 55, 65.4, 49][(n >> 2) % 4] * 2, [55, 55, 65.4, 49][(n >> 2) % 4] * 2, 0.10 * a, 0.2, 0.238); };   // dumpfer Bass durch die Clubwand
   Tn.treffer = function (d) { knall(0.25 * abstand(d), 200, 0.12, 0.1, 1500); };
-  // Anstoß: nur dumpf. Kein Hall, kein Zischen, keine reinen Töne – das pfiff am Handy richtig im Kopf (Wunsch vom 24.12.2026). Alles bleibt unter etwa 700 Hz.
+  // Anstoß: nur dumpf. Kein Hall, kein Zischen, keine reinen Töne \u2013 das pfiff am Handy richtig im Kopf (Wunsch vom 24.12.2026). Alles bleibt unter etwa 700 Hz.
   var krachZeit = 0, krachA = 0; Tn.krach = function (staerke, d) {
     var a = abstand(d || 0) * Math.min(1, staerke / 14), tj = performance.now(); if (!ctx || (tj - krachZeit < 260 && a < krachA * 1.4)) return; krachZeit = tj; krachA = a;   // schrammt man an etwas entlang, rumst es einmal und nicht zwanzigmal
     if (staerke < 7) { stoss(0.7 * a, braun, 'lowpass', 520, 110, 0.5, 0.16, master); wumms(0.75 * a, 92, 42, 0.18); return; }
@@ -8204,7 +8224,7 @@ S.baueTon = function (o) {
   Tn.fahrt = function (auto) { if (KL) KL.fahrt(auto); };
   Tn.kern = function () { return { ctx: ctx, master: master, klang: KL }; };
   Tn.tuer = function () { knall(0.35, 200, 0.12, 0.1, 1800); wumms(0.3, 140, 60, 0.1); };
-  // ── Radio ──
+  // \u2500\u2500 Radio \u2500\u2500
   var SORTEN = [
     { name: 'Hits', tag: 'top 40', land: 'DE' }, { name: '90er', tag: '90s' }, { name: '80er', tag: '80s' }, { name: 'Rock', tag: 'rock', land: 'DE' },
     { name: 'Hip-Hop', tag: 'hip hop' }, { name: 'Techno', tag: 'techno' }, { name: 'Dance', tag: 'dance', land: 'DE' }, { name: 'Oldies', tag: 'oldies' }
@@ -8239,8 +8259,8 @@ S.baueTon = function (o) {
     if (audio) return audio;
     audio = new Audio(); audio.preload = 'none';
     audio.addEventListener('playing', function () { R.status = ''; meldung(); });
-    audio.addEventListener('waiting', function () { R.status = 'lädt …'; meldung(); });
-    audio.addEventListener('error', function () { if (!R.laeuft) return; if (R.favNr >= 0) { var fa = R.fav[R.favNr]; R.fehler = (R.fehler || 0) + 1; if (fa && R.fehler < 5) { R.status = 'Sender stumm, ich versuche es noch mal'; meldung(); setTimeout(function () { if (R.laeuft && R.favNr >= 0 && R.fav[R.favNr] === fa) spielFav(fa, R.fehler % 2 === 1 && fa.url2); }, 900); } else { R.status = 'Sender gerade nicht erreichbar'; meldung(); } return; } R.status = 'Sender stumm – nächster'; meldung(); R.fehler = (R.fehler || 0) + 1; if (R.fehler < 6) setTimeout(function () { naechsterInSorte(); }, 600); else { R.status = 'Radio gerade nicht erreichbar'; meldung(); } });
+    audio.addEventListener('waiting', function () { R.status = 'lädt \u2026'; meldung(); });
+    audio.addEventListener('error', function () { if (!R.laeuft) return; if (R.favNr >= 0) { var fa = R.fav[R.favNr]; R.fehler = (R.fehler || 0) + 1; if (fa && R.fehler < 5) { R.status = 'Sender stumm, ich versuche es noch mal'; meldung(); setTimeout(function () { if (R.laeuft && R.favNr >= 0 && R.fav[R.favNr] === fa) spielFav(fa, R.fehler % 2 === 1 && fa.url2); }, 900); } else { R.status = 'Sender gerade nicht erreichbar'; meldung(); } return; } R.status = 'Sender stumm \u2013 nächster'; meldung(); R.fehler = (R.fehler || 0) + 1; if (R.fehler < 6) setTimeout(function () { naechsterInSorte(); }, 600); else { R.status = 'Radio gerade nicht erreichbar'; meldung(); } });
     audio.addEventListener('ended', function () { var f = R.favNr >= 0 && R.fav[R.favNr]; if (R.laeuft && f && f.mukke) spielFav(f); });
     return audio;
   }
@@ -8248,19 +8268,19 @@ S.baueTon = function (o) {
   R.lautSetzen = function () { if (audio) audio.volume = Math.max(0, Math.min(1, Tn.lautRadio * raum)); };
   var idxInSorte = {};
   function spielen(sorte) {
-    var a = audioEl(); R.status = 'sucht Sender …'; R.sender = null; meldung();
+    var a = audioEl(); R.status = 'sucht Sender \u2026'; R.sender = null; meldung();
     holen(sorte).then(function (l) {
       if (!R.laeuft || R.favNr >= 0 || SORTEN[R.nr] !== sorte) return;
-      if (!l.length) { R.status = 'nichts gefunden – nächste Sorte'; meldung(); R.weiter(1); return; }
+      if (!l.length) { R.status = 'nichts gefunden \u2013 nächste Sorte'; meldung(); R.weiter(1); return; }
       var k = (idxInSorte[sorte.name] || 0) % l.length, s = l[k];
       R.sender = { url: s.url_resolved, name: (s.name || 'Sender').trim().slice(0, 40), land: s.countrycode || '' };
-      a.src = s.url_resolved; R.lautSetzen(); R.status = 'lädt …'; meldung();
+      a.src = s.url_resolved; R.lautSetzen(); R.status = 'lädt \u2026'; meldung();
       var pr = a.play(); if (pr && pr.catch) pr.catch(function () { R.status = 'Tippen für Ton'; meldung(); });
-    }, function () { R.status = navigator.onLine === false ? 'kein Internet – Radio aus' : 'Senderliste gerade nicht erreichbar'; meldung(); });
+    }, function () { R.status = navigator.onLine === false ? 'kein Internet \u2013 Radio aus' : 'Senderliste gerade nicht erreichbar'; meldung(); });
   }
   function spielFav(f, url) {
-    if (f.mukke && !url) { R.status = 'sucht ein Lied …'; meldung(); if (!EIGEN || !EIGEN.lied) return; EIGEN.lied().then(function (l) { if (!R.laeuft || R.fav[R.favNr] !== f) return; spielFav(f, l.url); R.lied = l.n; }, function () { R.status = 'Kein Lied da'; meldung(); }); return; }
-    var a = audioEl(); R.lied = ''; R.sender = { name: f.n, url: f.url, frei: f.frei }; a.src = url || f.url; R.lautSetzen(); R.status = 'lädt …'; meldung(); var pr = a.play(); if (pr && pr.catch) pr.catch(function (e) { if (e && e.name === 'NotAllowedError') { R.status = 'Tippen für Ton'; meldung(); } });
+    if (f.mukke && !url) { R.status = 'sucht ein Lied \u2026'; meldung(); if (!EIGEN || !EIGEN.lied) return; EIGEN.lied().then(function (l) { if (!R.laeuft || R.fav[R.favNr] !== f) return; spielFav(f, l.url); R.lied = l.n; }, function () { R.status = 'Kein Lied da'; meldung(); }); return; }
+    var a = audioEl(); R.lied = ''; R.sender = { name: f.n, url: f.url, frei: f.frei }; a.src = url || f.url; R.lautSetzen(); R.status = 'lädt \u2026'; meldung(); var pr = a.play(); if (pr && pr.catch) pr.catch(function (e) { if (e && e.name === 'NotAllowedError') { R.status = 'Tippen für Ton'; meldung(); } });
   }
   function los() { var f = R.fav[R.favNr]; if (f) spielFav(f); else { R.favNr = -1; spielen(SORTEN[R.nr]); } }
   R.titel = function () { var f = R.favNr >= 0 && R.fav[R.favNr]; return f ? f.n : SORTEN[R.nr].name; };
@@ -8281,9 +8301,9 @@ S.baueTon = function (o) {
   return Tn;
 };
 })();
-;/* Neon-City – Waffen: 26 Stück mit eigenem Umriss, eigener Munition, eigenem Klang und eigener Wirkung. Alles erfunden, keine Marken.
+;/* Neon-City \u2013 Waffen: 26 Stück mit eigenem Umriss, eigener Munition, eigenem Klang und eigener Wirkung. Alles erfunden, keine Marken.
    Modelle entstehen aus Seitenprofilen (Griff = Ursprung, Lauf nach +x, oben +y, rechts +z). Dazu Mündungsfeuer, Leuchtspur, Hülsen,
-   Einschusslöcher, Granaten, Raketen, Flammen, Brandflächen und Fundstellen in der Stadt. S.baueWaffen(u) → { … } */
+   Einschusslöcher, Granaten, Raketen, Flammen, Brandflächen und Fundstellen in der Stadt. S.baueWaffen(u) \u2192 { \u2026 } */
 (function () {
 'use strict';
 var S = window.Stadt = window.Stadt || {};
@@ -8411,7 +8431,7 @@ S.baueWaffen = function (u) {
   V.gruppe = function (g) { var l = LISTE.filter(function (w) { return w.gr === g && V.hat[w.k].an; }); if (!l.length) return; var i = l.indexOf(V.jetzt); V.nimm(l[(i + 1) % l.length].k); };
   V.nachladen = function () { var w = V.jetzt, h = V.hat[w.k]; if (!w.mag || V.laden > 0 || h.mag >= w.mag || h.vorrat <= 0) return; V.laden = w.laden; Tn.klick && Tn.klick(0); };
 
-  // ── Leuchtspuren, Mündungsfeuer, Hülsen, Einschüsse (alles in festen Vorräten) ──
+  // \u2500\u2500 Leuchtspuren, Mündungsfeuer, Hülsen, Einschüsse (alles in festen Vorräten) \u2500\u2500
   var M4 = new T.Matrix4(), q = new T.Quaternion(), po = new T.Vector3(), sc = new T.Vector3(), v1 = new T.Vector3(), v2 = new T.Vector3(), ax = new T.Vector3(1, 0, 0), farb = new T.Color();
   var NS = 40, spurM = new T.InstancedMesh(new T.BoxGeometry(1, 0.022, 0.022), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false }), NS), spuren = [];
   spurM.frustumCulled = false; spurM.count = 0; szene.add(spurM);
@@ -8433,8 +8453,8 @@ S.baueWaffen = function (u) {
     q.setFromUnitVectors(v1.set(0, 0, 1), v2.set(nx, 0, nz)); var g = 0.12 + rnd() * 0.08; M4.compose(po.set(x + nx * 0.045, y, z + nz * 0.045), q, sc.set(g, g, 1)); loch.setMatrixAt(lNr, M4); lochH.setX(lNr, W.hausNr(x - nx * 0.1, y, z - nz * 0.1)); lochH.needsUpdate = true; lNr = (lNr + 1) % NL; loch.count = Math.max(loch.count, lNr || NL); loch.instanceMatrix.needsUpdate = true;
   }
 
-  // ── Treffer ──
-  // Wie leicht reißt die Waffe etwas ab? [Chance, wirkt bis … Meter, am liebsten den Kopf]
+  // \u2500\u2500 Treffer \u2500\u2500
+  // Wie leicht reißt die Waffe etwas ab? [Chance, wirkt bis \u2026 Meter, am liebsten den Kopf]
   var REISST = { pumpgun: [0.75, 8, 0.35], doppelflinte: [0.95, 8, 0.4], autoflinte: [0.6, 8, 0.3], magnum: [0.45, 40, 0.8], revolver: [0.18, 25, 0.8], jagd: [0.4, 90, 0.8], scharf: [0.95, 200, 0.85], mg: [0.40, 60, 0.3], minigun: [0.6, 60, 0.25], sturm: [0.10, 40, 0.5], altsturm: [0.18, 40, 0.5] }, jetztW = null;
   // Wer getroffen wird, taumelt kurz zurück und kann in dem Moment nicht zuschlagen (nicht am laufenden Band, Bosse kaum)
   function taumeln(p, sm, dx, dz) { if (!(p.gegner || p.zustand === 'amt') || p.heilig) return; var dick = (p.maxHp || p.hp) > 400; if ((p.stossP || 0) > 0) return; p.stossU = dick ? 0.14 : 0.24 + Math.min(0.16, sm * 0.004); p.stossP = dick ? 2.6 : 1.0; p.stossX = dx; p.stossZ = dz; p.stossV = dick ? 1.2 : 2.6 + Math.min(1.6, sm * 0.03); }
@@ -8445,7 +8465,7 @@ S.baueWaffen = function (u) {
     else if (wucht > 3.5) L.umfallen(p, dx * wucht, dz * wucht, false, 'schuss'); else L.panik(p.x, p.z, 0.5);
   }
   V.verletze = verletze;
-  function strahl(x, y, z, dx, dz, w, haupt, lauf) {   // eine Kugel: Wand, Mensch, Auto – was zuerst kommt
+  function strahl(x, y, z, dx, dz, w, haupt, lauf) {   // eine Kugel: Wand, Mensch, Auto \u2013 was zuerst kommt
     var max = w.weit, wand = W.strahl(x, z, dx, dz, max), t = wand, tr = null, p = lauf ? L.schuss(SP.x, SP.z, dx, dz, t + lauf, SP, true) : L.schuss(x, z, dx, dz, t, SP); if (p) { t = Math.max(0.05, p.t - (lauf || 0)); tr = { p: p.p }; }   // lauf = so weit ragt die Mündung vor den Körper
     for (var i = 0; i < A.liste.length; i++) {
       var c = A.liste[i]; if (c.weg || c === G.auto) continue; var ox = c.x - x, oz = c.z - z, tt = ox * dx + oz * dz; if (tt < 0 || tt > t + 6) continue;
@@ -8470,7 +8490,7 @@ S.baueWaffen = function (u) {
     if (getroffen) { Tn.dumpf(0); L.panik(SP.x, SP.z, 9); }
   }
 
-  // ── Geschosse: Granate, Molotow, Paket, Rakete, Bolzen ──
+  // \u2500\u2500 Geschosse: Granate, Molotow, Paket, Rakete, Bolzen \u2500\u2500
   var flug = [], pakete = [], braende = [], GN = 14; V.pakete = pakete; V.braende = braende;
   var vorrat = {}; ['handgranate', 'molotow', 'paket'].forEach(function (k) { var im = new T.InstancedMesh(geo(k), MAT, GN); im.frustumCulled = false; im.count = 0; im.castShadow = true; szene.add(im); vorrat[k] = im; });
   var raG = (function () { var b = new Bau(); b.r(-0.32, 0.22, 0, 0.042, OL, 0, null, 12); b.r(0.22, 0.40, 0, 0.042, RO, 0, 0.004, 12); [0, 1].forEach(function (i) { b.dazu(new T.BoxGeometry(0.12, 0.22, 0.006).rotateX(i * Math.PI / 2).translate(-0.26, 0, 0), ST); }); return b.fertig(); })();
@@ -8529,7 +8549,7 @@ S.baueWaffen = function (u) {
     for (i = 0; i < L.liste.length; i++) { p = L.liste[i]; if (!(p.brennt > 0)) continue; p.brennt -= dt; if (rnd() < dt * 34) FX.feuer(p.x, p.y + 0.3 + rnd() * 0.9, p.z, 1, 0.55); if (rnd() < dt * 3) FX.rauch(p.x, p.y + 1.8, p.z, 1, true, 0.5); if (p.brennt <= 0) { p.brennt = 0; if (p.zustand !== 'x' && L.menschen.russ) L.menschen.russ(p, 0.16); if (p.zustand !== 'tot' && p.zustand !== 'x') { p.hp = null; L.umfallen(p, (rnd() - 0.5) * 2, (rnd() - 0.5) * 2, true, 'schuss'); } } }
   }
 
-  // ── Schießen ──
+  // \u2500\u2500 Schießen \u2500\u2500
   V.uhr = 0; V.vorlauf = 0; var mPos = new T.Vector3(), mDir = new T.Vector3();
   V.schuss = function (dt, will, dx, dz, weit) {
     var w = V.jetzt, h = V.hat[w.k]; V.uhr -= dt; V.warm = (V.warm || 0) - dt;
@@ -8543,7 +8563,7 @@ S.baueWaffen = function (u) {
     V.gedrueckt = true; V.uhr = w.takt; if (V.beiSchuss) V.beiSchuss(w); if (w.mag && !endlos) h.mag--;
     var k = SP.k, imAuto = !!G.auto; if (k) k.rueck = Math.min(1.6, (k.rueck || 0) * 0.4 + (w.rk || 0));
     var mx = SP.x + dx * 0.7, my = SP.y + 1.1, mz = SP.z + dz * 0.7; if (imAuto) { my = SP.y + 1.0; mx = SP.x + dx * 1.1; mz = SP.z + dz * 1.1; } else if (w.m && NETZ[w.k]) { mPos.set(w.m[0], w.m[1], 0).applyMatrix4(NETZ[w.k].matrix); mx = mPos.x; my = mPos.y; mz = mPos.z; if (W.schieb(mx, mz, 0.02)) { mx = SP.x + dx * 0.3; mz = SP.z + dz * 0.3; } }
-    var lauf = Math.max(0.3, (mx - SP.x) * dx + (mz - SP.z) * dz);   // Abstand Körper – Mündung
+    var lauf = Math.max(0.3, (mx - SP.x) * dx + (mz - SP.z) * dz);   // Abstand Körper \u2013 Mündung
     if (w.art === 'strahl') {
       var n = w.n || 1; for (var i = 0; i < n; i++) { var a = Math.atan2(dz, dx) + (rnd() + rnd() - 1) * w.st * 1.6; strahl(mx, my, mz, Math.cos(a), Math.sin(a), w, n < 3 || i % 3 === 0, lauf); }
       if (!w.leise) { V.muendung(mx, my, mz, dx, 0, dz, w.sm > 80 || n > 1 ? 0.95 : 0.62); FX.blitz(mx + dx * 0.4, my + 0.25, mz + dz * 0.4, n > 1 || w.sm > 80 ? 22 : 13); } if (rnd() < 0.5) FX.pulver(mx + dx * 0.2, my, mz + dz * 0.2, dx, dz);
@@ -8562,7 +8582,7 @@ S.baueWaffen = function (u) {
     return true;
   };
 
-  // ── Fundstellen: Waffe liegt auf einem schwach leuchtenden Ring, kommt nach einer Weile wieder ──
+  // \u2500\u2500 Fundstellen: Waffe liegt auf einem schwach leuchtenden Ring, kommt nach einer Weile wieder \u2500\u2500
   var FUND = V.fund = [], zf = S.zufall(90210), M = S.M;
   (function () {
     var folge = ['verband', 'mp', 'pumpgun', 'schlaeger', 'handgranate', 'sturm', 'revolver', 'molotow', 'weste', 'kurzmp', 'granatwerfer', 'verband', 'altsturm', 'flammen', 'leise', 'mg', 'jagd', 'verband', 'paket', 'doppelflinte', 'raketen', 'brechstange', 'scharf', 'weste', 'verband', 'autoflinte', 'minigun', 'armbrust', 'schocker', 'magnum', 'messer'], n = 0;
@@ -8575,7 +8595,7 @@ S.baueWaffen = function (u) {
   var rg = new T.RingGeometry(0.42, 0.5, 28).rotateX(-Math.PI / 2), rm = new T.InstancedMesh(rg, new T.MeshBasicMaterial({ color: 0x59e0c8, transparent: true, opacity: 0.75, depthWrite: false, toneMapped: false }), FUND.length), rs = new T.InstancedMesh(new T.CircleGeometry(0.42, 24).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0x0d2a2a, transparent: true, opacity: 0.4, depthWrite: false }), FUND.length); rm.frustumCulled = rs.frustumCulled = false; szene.add(rs, rm);
   var fN = {}; FUND.forEach(function (f) { if (!fN[f.k]) { fN[f.k] = new T.InstancedMesh(geo(f.k), MAT, FUND.filter(function (g) { return g.k === f.k; }).length); fN[f.k].frustumCulled = false; fN[f.k].castShadow = !handy; szene.add(fN[f.k]); } });
   var fundOrt = [1e9, 0];
-  function fundMalen() {   // nur was in der Nähe liegt – der Rest kostet sonst in jedem Bild Rechenzeit
+  function fundMalen() {   // nur was in der Nähe liegt \u2013 der Rest kostet sonst in jedem Bild Rechenzeit
     var z = {}, n = 0, weit = G.heli ? 120 : handy && !G.auto ? 30 : handy ? 60 : 85; fundOrt[0] = SP.x; fundOrt[1] = SP.z; for (var k in fN) z[k] = 0;
     FUND.forEach(function (f, i) { if (f.t > 0 || Math.abs(f.x - SP.x) > weit || Math.abs(f.z - SP.z) > weit) return; M4.makeTranslation(f.x, f.y + 0.03, f.z); rm.setMatrixAt(n, M4); M4.makeTranslation(f.x, f.y + 0.026, f.z); rs.setMatrixAt(n, M4); n++; var g = geo(f.k).boundingSphere; q.setFromEuler(new T.Euler(-1.15, 0, 0)); po.set(-g.center.x, -g.center.y, 0).applyQuaternion(q); var gr = Math.min(1.7, 0.62 / g.radius); M4.compose(po.multiplyScalar(gr).add(v1.set(f.x, f.y + 0.24, f.z)), q, sc.setScalar(gr)); fN[f.k].setMatrixAt(z[f.k]++, M4); void i; });
     rm.count = rs.count = n; rm.instanceMatrix.needsUpdate = rs.instanceMatrix.needsUpdate = true; for (k in fN) { fN[k].count = z[k]; fN[k].visible = z[k] > 0; fN[k].instanceMatrix.needsUpdate = true; }
@@ -8586,7 +8606,7 @@ S.baueWaffen = function (u) {
     if (neu) fundMalen();
   }
 
-  // ── je Bild ──
+  // \u2500\u2500 je Bild \u2500\u2500
   V.tick = function (dt) {
     if (V.jetzt.k === 'faust') { SP.waffe = V.warm > 0 ? LISTE[0] : null; if (SP.k && V.warm > 0) SP.anlegen = SP.k.schlagT > 0.45 ? 1 : 0; }
     var w = V.jetzt, n = netz(w.k), i; if (n) { n.visible = !G.auto && !G.heli && !!SP.waffe && SP.zustand !== 'faellt' && SP.zustand !== 'liegt' && SP.zustand !== 'tot' && SP.zustand !== 'aufstehen' && !!SP.k && !SP.k.gl && !(w.art === 'wurf' && (V.laden > 0 || V.hat[w.k].mag <= 0)); if (n.visible) { L.menschen.waffeWelt(SP, n.matrix); n.matrixWorld.copy(n.matrix); } }
@@ -8597,7 +8617,7 @@ S.baueWaffen = function (u) {
     flugTick(dt); brandTick(dt); fundTick(dt);
   };
 
-  // ── Symbole für Anzeige und Waffenwahl: die echten Modelle, einmal fotografiert ──
+  // \u2500\u2500 Symbole für Anzeige und Waffenwahl: die echten Modelle, einmal fotografiert \u2500\u2500
   var symbol = {};
   V.symbol = function (k) {
     if (symbol[k]) return symbol[k]; var g = geo(k), c = document.createElement('canvas'); c.width = 256; c.height = 128; if (!g) { var x0 = c.getContext('2d'); return symbol[k] = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="256" height="128" viewBox="-14.500 -0.300 58 29"><path d="M7.500 13V8.800a1.900 1.900 0 0 1 3.800 0V12M11.300 11V7.600a1.900 1.900 0 0 1 3.800 0V11M15.100 11V7.800a1.900 1.900 0 0 1 3.800 0V11M18.900 11V9a1.900 1.900 0 0 1 3.800 0v5.500c0 4.500-3 7.500-7.200 7.500h-1.500c-3.600 0-6.500-2.600-6.500-6.200V13.500h6.800a2 2 0 0 1 0 4H11.500" fill="rgba(240,180,90,.14)" stroke="#f0b45a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'); }
@@ -8609,9 +8629,9 @@ S.baueWaffen = function (u) {
   return V;
 };
 })();
-;/* Neon-City – Hubschrauber: eigenes Modell (Rumpf aus Querschnitten, echte Scheiben, Kufen, Rotor, Bordkanonen, Raketenrohre),
+;/* Neon-City \u2013 Hubschrauber: eigenes Modell (Rumpf aus Querschnitten, echte Scheiben, Kufen, Rotor, Bordkanonen, Raketenrohre),
    einfaches Fliegen (hebt von selbst ab, steigt von selbst über Häuser, landet von selbst auf dem nächsten freien Platz),
-   Bordkanone + Raketen, Landeplätze mit Nachschub, Suchscheinwerfer bei Nacht. S.baueHeli(u) → { … } */
+   Bordkanone + Raketen, Landeplätze mit Nachschub, Suchscheinwerfer bei Nacht. S.baueHeli(u) \u2192 { \u2026 } */
 (function () {
 'use strict';
 var S = window.Stadt = window.Stadt || {};
@@ -8628,7 +8648,7 @@ function schnittBei(L, x) {   // weich zwischen den Querschnitten
   return r;
 }
 function punkt(s, grad, mehr) { var a = grad * Math.PI / 180, c = Math.cos(a), n = Math.sin(a), e = 2 / s[4]; mehr = mehr || 0; return [s[0], s[1] + Math.sign(n) * Math.pow(Math.abs(n), e) * (s[2] + mehr), Math.sign(c) * Math.pow(Math.abs(c), e) * (s[3] + mehr)]; }
-// Netz aus x-Stationen und Winkeln; art(x, grad) → null (weglassen) oder [r, g, b, metall, rauheit]
+// Netz aus x-Stationen und Winkeln; art(x, grad) \u2192 null (weglassen) oder [r, g, b, metall, rauheit]
 function huelle(L, xs, ws, art, mehr) {
   var P = [], N = [], C = [], M = [], i, j, R = xs.map(function (x) { var s = schnittBei(L, x); return ws.map(function (w) { return punkt(s, w, mehr); }); });
   function normal(i, j) { var a = R[Math.max(0, i - 1)][j], b = R[Math.min(xs.length - 1, i + 1)][j], jl = ws.length - 1, c = R[i][j === 0 ? jl - 1 : j - 1], d = R[i][j === jl ? 1 : j + 1], u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [d[0] - c[0], d[1] - c[1], d[2] - c[2]], n = [v[1] * u[2] - v[2] * u[1], v[2] * u[0] - v[0] * u[2], v[0] * u[1] - v[1] * u[0]], l = Math.hypot(n[0], n[1], n[2]) || 1; return [n[0] / l, n[1] / l, n[2] / l]; }
@@ -8716,7 +8736,7 @@ S.baueHeli = function (u) {
     var h = { i: i, x: x, z: z, y: y, h: -2.3 + i * 0.7, vx: 0, vz: 0, vy: 0, g: g, k: k, ro: ro, he: he, sch: sch, lw: lw, dreh: 0, w: rnd() * 6, nick: 0, roll: 0, zustand: 'steht', heim: [x, z, y], hp: 100, mg: 1500, rak: 24, soll: 20, uhr: 0, pf: null }; pfosten(h, true); szene.add(g); H.liste.push(h); stelle(h); if (W.land) { h.mein = false; (W.land.flieger = W.land.flieger || []).push(h); g.traverse(function (o) { if (!o.isMesh) return; o.material.defines = Object.assign({}, o.material.defines, { LAND_FLUG: 1 }); o.material.needsUpdate = true; if (!H.tiefe) { H.tiefe = new T.MeshDepthMaterial(); H.tiefe.defines = { LAND_FLUG: 1 }; } o.customDepthMaterial = H.tiefe; }); } return h;
   }
   function stelle(h) { h.g.position.set(h.x, h.y, h.z); h.g.rotation.set(h.roll, h.h, h.nick); h.ro.rotation.y = h.w; h.he.rotation.z = h.w * 3.1; var s = klemm((h.dreh - 0.35) / 0.5, 0, 1); h.sch.visible = s > 0.02; h.sch.material.opacity = s; h.sch.rotation.y = h.w * 0.33; h.ro.visible = s < 0.98 || (h.uhr * 60 | 0) % 3 > 0; h.g.updateMatrixWorld(true); }
-  // Rumpf, Nase und Heckausleger sind fest – sonst fährt man durch das Heck
+  // Rumpf, Nase und Heckausleger sind fest \u2013 sonst fährt man durch das Heck
   function pfosten(h, an) { (h.pf || []).forEach(function (p) { p.r = -50; }); h.pf = an ? [[0, 1.35], [1.9, 0.8], [-1.9, 0.75], [-3.3, 0.5], [-4.7, 0.5], [-6.0, 0.5]].map(function (q) { return W.pfostenDazu(h.x + Math.cos(h.h) * q[0], h.z - Math.sin(h.h) * q[0], q[1], 'heli'); }) : null; W.heliPf = (W.heliPf || []).filter(function (p) { return p.r > 0; }).concat((h.pf || []).filter(function (p) { return !W.bodenHoehe(p.x, p.z); })); }
 
   function heliFrei(x, z) { return !A.liste.some(function (c) { return !c.weg && Math.hypot(c.x - x, c.z - z) < 5.6 + c.typ.L / 2; }) && !H.liste.some(function (h) { return !h.gerufen && Math.hypot(h.x - x, h.z - z) < 12; }); }
@@ -8801,8 +8821,8 @@ S.baueHeli = function (u) {
   H.modell = modell; return H;
 };
 })();
-;/* Neon-City – Kampfpanzer: Turm dreht zum Ziel, Ketten laufen mit, Kanone + Maschinengewehr, Autos werden plattgewalzt.
-   Aussehen: blender/panzer.py. S.bauePanzer(u) → { spieler(c, dt, kanone, mg, dx, dz, weit), zielen(c, dt, tx, tz), feuer(c, weit), tick(dt) } */
+;/* Neon-City \u2013 Kampfpanzer: Turm dreht zum Ziel, Ketten laufen mit, Kanone + Maschinengewehr, Autos werden plattgewalzt.
+   Aussehen: blender/panzer.py. S.bauePanzer(u) \u2192 { spieler(c, dt, kanone, mg, dx, dz, weit), zielen(c, dt, tx, tz), feuer(c, weit), tick(dt) } */
 (function () {
 'use strict';
 var S = window.Stadt = window.Stadt || {};
@@ -8812,7 +8832,7 @@ function wrap(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a 
 S.bauePanzer = function (u) {
   var T = window.THREE, W = u.W, A = u.A, L = u.L, V = u.V, FX = u.fx, Tn = u.Tn, SP = u.SP, G = u.G, szene = W.szene, rnd = Math.random, P = {};
   var ROHR = 6.15, HOCH = 1.93;
-  // ── Kettenglieder: jedes Glied ein Klotz mit Steg und Führungszahn, sie wandern um das Laufwerk ──
+  // \u2500\u2500 Kettenglieder: jedes Glied ein Klotz mit Steg und Führungszahn, sie wandern um das Laufwerk \u2500\u2500
   function kiste(x0, x1, y0, y1, z0, z1) { return new T.BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2).toNonIndexed(); }
   function zusammen(l) { var n = 0; l.forEach(function (g) { n += g.attributes.position.count; }); var g2 = new T.BufferGeometry(); ['position', 'normal'].forEach(function (k) { var a = new Float32Array(n * 3), i = 0; l.forEach(function (g) { a.set(g.attributes[k].array, i); i += g.attributes[k].array.length; }); g2.setAttribute(k, new T.BufferAttribute(a, 3)); }); return g2; }
   var WEG = [[2.98, 1.095], [3.20, 1.02], [3.335, .75], [3.26, .53], [2.42, .055], [-2.56, .055], [-3.30, .45], [-3.455, .75], [-3.30, 1.03], [-3.10, 1.105]], TEIL = .158, lauf = [], ges = 0;   // Höhe = Mitte des Glieds
@@ -8835,7 +8855,7 @@ S.bauePanzer = function (u) {
   };
   A.extraEnde = function () { ketten.count = kn; ketten.visible = kn > 0; if (kn) ketten.instanceMatrix.needsUpdate = true; kn = 0; };
 
-  // ── Turm drehen, schießen ──
+  // \u2500\u2500 Turm drehen, schießen \u2500\u2500
   P.zielen = function (c, dt, dx, dz) { if (c.turm == null) c.turm = c.h; if (!dx && !dz) return 9; var d = wrap(Math.atan2(-dz, dx) - c.turm), m = 2.1 * dt; c.turm = wrap(c.turm + klemm(d * .35, -m, m)); return Math.abs(d); };
   function trifft(c, x, z, dx, dz, max) {   // bis wohin fliegt das Geschoss?
     var t = W.strahl(x, z, dx, dz, max), p = L.schuss(x, z, dx, dz, t, null), was = t < max - .01 ? 'wand' : null, wen = null; if (p && !p.p.unsichtbar) { t = p.t; was = 'mensch'; }
@@ -8869,10 +8889,10 @@ S.bauePanzer = function (u) {
   P.mg = function (c, dt, dx, dz) { c.mgUhr = (c.mgUhr || 0) - dt; if (c.mgUhr > 0) return; c.mgUhr = .075; var s = (rnd() - .5) * .05, ax = dx + dz * s, az = dz - dx * s, w = c.turm, x = c.x + Math.cos(w) * 2.1 + Math.sin(w) * .24, z = c.z - Math.sin(w) * 2.1 + Math.cos(w) * .24; V.strahl(x, HOCH, z, ax, az, MG, true); V.muendung(x, HOCH + .02, z, ax, 0, az, .7); Tn.waffe && Tn.waffe([.55, 190, .09, .3, 3000, .5, 170, 70, .07], 0); };
   P.spieler = function (c, dt, kanone, mg, dx, dz, weit) { var ab = P.zielen(c, dt, dx, dz); if (kanone && ab < .16) { if (P.feuer(c, weit) && u.tat) u.tat('schuss', null, 3); } if (mg && ab < .5) { P.mg(c, dt, Math.cos(c.turm), -Math.sin(c.turm)); if (u.tat) u.tat('schuss', null, .4); } };
 
-  // ── Autos überrollen ──
+  // \u2500\u2500 Autos überrollen \u2500\u2500
   A.beiPlatt = function (pz, b) { b.schaden = Math.max(b.schaden || 0, 6); if (Tn.krach) Tn.krach(16, Math.hypot(b.x - SP.x, b.z - SP.z)); FX.funken(b.x, .8, b.z, 14, 5); if (Tn.glas) Tn.glas(0); b.fahrer = false; b.alarm = 0; if (pz === G.auto) { G.wackel = Math.max(G.wackel, .35); if (u.tat) u.tat('auto', null, 1); } spaeter(.25 + rnd() * .35, function () { if (!b.wrack && !b.weg) u.platzen(b, .05); }); };
 
-  // ── Laternen, Poller, Bänke, Bäume knicken um; Müll und Absperrungen werden plattgedrückt. Weit weg vom Spieler steht später alles wieder ──
+  // \u2500\u2500 Laternen, Poller, Bänke, Bäume knicken um; Müll und Absperrungen werden plattgedrückt. Weit weg vom Spieler steht später alles wieder \u2500\u2500
   var ART = {   // ziel: Endwinkel, w: Anstoß, g: Fallkraft, hub: halbe Dicke, flach: Höhe am Ende, zaeh: so viel Tempo bleibt
     lampe: { ziel: 1.55, w: .9, g: 3.4, hub: .1, flach: 1, zaeh: .93, lang: 7, ton: 11 }, baum: { ziel: 1.42, w: .6, g: 2.7, hub: .2, flach: .5, zaeh: .80, lang: 6 }, saeule: { ziel: 1.53, w: 1.2, g: 5, hub: .6, flach: .34, zaeh: .86, lang: 3, ton: 9 },
     poller: { ziel: 1.5, w: 6, g: 12, hub: .09, flach: 1, zaeh: .985, lang: .8, ton: 4 }, hydrant: { ziel: 1.5, w: 6, g: 12, hub: .1, flach: 1, zaeh: .97, lang: .7, ton: 6 }, eimer: { ziel: 1.5, w: 5, g: 12, hub: .22, flach: .4, zaeh: .985, lang: .9, ton: 4 },
@@ -8916,7 +8936,7 @@ S.bauePanzer = function (u) {
       if (k.art === 'halte') W.nahe(k.x, k.z, 4, []).forEach(function (k2) { if (k2 !== k && k2.art === 'halte' && k2.r > 0 && Math.hypot(k2.x - o.x, k2.z - o.z) < 1.8) o.ks.push(k2); });
       if (k.art === 'lampe') { licht(o, false); FX.blitz(k.x, 1.4, k.z, 34, 0xcfe2ff, .09); } if (k.art === 'bank' && L.bankKaputt) L.bankKaputt(o.x, o.z, true);
     }
-    // Parklaternen stehen auf der Teicheinfassung und haben keinen eigenen Pfosten – sie bleiben stehen
+    // Parklaternen stehen auf der Teicheinfassung und haben keinen eigenen Pfosten \u2013 sie bleiben stehen
     o.ks.forEach(function (k2) { k2.r0 = k2.r; k2.r = -50; }); c.vx *= zh; c.vz *= zh; c.vFeder = (c.vFeder || 0) + (1 - zh) * 1.6; var d = weit(k.x, k.z);
     if (k.art === 'baum') { if (Tn.dumpf) Tn.dumpf(d); FX.laub(k.x, o.y + 3, k.z, 14); for (var i = 0; i < 4; i++) FX.staub(k.x, o.y, k.z); } else if (A2.ton) { if (Tn.krach) Tn.krach(A2.ton, d); FX.funken(k.x, o.y + .35, k.z, k.art === 'lampe' || k.art === 'container' ? 22 : 9, 5); } else { if (Tn.dumpf) Tn.dumpf(d + 6); FX.staub(k.x, o.y, k.z); }
     if (A2.glas && Tn.glas) Tn.glas(d); if (k.art === 'hydrant') o.wasser = 16; if (eigen) G.wackel = Math.max(G.wackel, (1 - zh) * 1.6); UM.push(o);
@@ -8964,9 +8984,9 @@ S.bauePanzer = function (u) {
   return P;
 };
 })();
-;/* Neon-City – Polizei: sechs Fahndungssterne. Streifenwagen, Zivilstreife, Verfolger, Geländewagen, Mannschaftswagen, SEK und am Ende ein Panzer.
+;/* Neon-City \u2013 Polizei: sechs Fahndungssterne. Streifenwagen, Zivilstreife, Verfolger, Geländewagen, Mannschaftswagen, SEK und am Ende ein Panzer.
    Polizisten steigen aus, laufen hinterher, nehmen fest oder schießen. Wer sich versteckt, wird die Sterne wieder los.
-   S.bauePolizei(u) → { tat(art, p, menge), tick(dt), stern, sucht, weg(), plus() } */
+   S.bauePolizei(u) \u2192 { tat(art, p, menge), tick(dt), stern, sucht, weg(), plus() } */
 (function () {
 'use strict';
 var S = window.Stadt = window.Stadt || {};
@@ -8982,10 +9002,10 @@ S.bauePolizei = function (u) {
   var W = u.W, A = u.A, L = u.L, V = u.V, Tn = u.Tn, SP = u.SP, G = u.G, CH = u.cheat, M = S.M, PZ = u.PZ, rnd = Math.random, P = { stern: 0, hitze: 0, sucht: 0, fort: 0, letzt: null, autos: [], leute: [], bewaffnet: false }, uhr = 2, ungesehen = 0, suchZ = 0, frist = 0, MAXM = u.handy ? 7 : 12;
   P.istPol = function (c) { return !!c && (c.typ.polizei || c.jagt); };
   function sterne() { var n = 0; for (var i = 1; i < 7; i++) if (P.hitze >= STUFE[i]) n = i; return n; }
-  function setze(n) { var alt = P.stern; P.stern = n; if (n > alt) { ungesehen = 0; frist = alt ? 4 : 9; merkOrt(); if (u.meldung && alt === 0) u.meldung(S.baueLackierer ? '👮 Die Polizei sucht dich! Häng sie ab oder fahr zum Lackierer (lila Punkt).' : '👮 Die Polizei sucht dich!', 4); else if (u.meldung && n === 5) u.meldung('👮 Jetzt kommt das SEK!', 2.4); else if (u.meldung && n === 6) u.meldung('🚨 Sie schicken einen Panzer!', 3); uhr = Math.min(uhr, 1.2); } if (n === 0) { P.kennt = false; aufloesen(); } }
+  function setze(n) { var alt = P.stern; P.stern = n; if (n > alt) { ungesehen = 0; frist = alt ? 4 : 9; merkOrt(); if (u.meldung && alt === 0) u.meldung(S.baueLackierer ? '\ud83d\udc6e Die Polizei sucht dich! Häng sie ab oder fahr zum Lackierer (lila Punkt).' : '\ud83d\udc6e Die Polizei sucht dich!', 4); else if (u.meldung && n === 5) u.meldung('\ud83d\udc6e Jetzt kommt das SEK!', 2.4); else if (u.meldung && n === 6) u.meldung('\ud83d\udea8 Sie schicken einen Panzer!', 3); uhr = Math.min(uhr, 1.2); } if (n === 0) { P.kennt = false; aufloesen(); } }
   function ruhig() { return P.stern < 3 ? 2 : 3; }   // so lange muss man aus den Augen sein, bis sie suchen
   // Unbeobachtet in ein anderes Auto gestiegen: sie suchen weiter nach dem alten
-  P.wechsel = function (c) { if (!P.stern || !P.sucht || c.typ.polizei || c.warMeins) return; c.warMeins = true; ungesehen += 4.5; if (u.meldung) u.meldung('👍 Anderes Auto! Sie suchen noch das alte.', 2.6); };
+  P.wechsel = function (c) { if (!P.stern || !P.sucht || c.typ.polizei || c.warMeins) return; c.warMeins = true; ungesehen += 4.5; if (u.meldung) u.meldung('\ud83d\udc4d Anderes Auto! Sie suchen noch das alte.', 2.6); };
   function merkOrt() { P.letzt = P.letzt || { x: 0, z: 0 }; P.letzt.x = SP.x; P.letzt.z = SP.z; }
   // Was man anstellt, macht die Polizei aufmerksam
   P.tat = function (art, p, menge) {
@@ -9000,7 +9020,7 @@ S.bauePolizei = function (u) {
   P.plus = function () { if (CH.keinePolizei) return; var n = Math.min(6, P.stern + 1); P.hitze = STUFE[n] + 0.01; if (n > 2) P.bewaffnet = true; setze(n); };
   function aufloesen() { P.bewaffnet = false; P.sucht = 0; P.fort = 0; P.autos.forEach(function (c) { if (c.zustand === 'jagd') { c.zustand = 'frei'; c.sirene = false; c.fahrer = true; c.jagt = false; c.gehtHeim = true; } c.sirene = false; }); P.autos.length = 0; P.leute.forEach(function (p) { if (p.zustand === 'amt') { p.zustand = 'heimweg'; p.feierabend = 14; } }); }
 
-  // ── Funkwagen anfordern: hinter der nächsten Ecke, nie im Bild ──
+  // \u2500\u2500 Funkwagen anfordern: hinter der nächsten Ecke, nie im Bild \u2500\u2500
   var LD = W.land || null; function landBei(x, z) { return !!LD && LD.draussen(x, z); }
   function platzSuchen() {
     if (landBei(SP.x, SP.z)) { var ql = LD.platzImVerkehr(rnd, SP.x, SP.z, 78, 200, function (x, z) { return !A.liste.some(function (c) { return !c.weg && Math.abs(c.x - x) < 9 && Math.abs(c.z - z) < 9; }); }); if (!ql) return null; ql = LD.aufSpur(ql[0], ql[1]); return [ql[0], ql[1]]; }
@@ -9012,7 +9032,7 @@ S.bauePolizei = function (u) {
   }
   function dazu(c) { c.zustand = 'jagd'; c.jagt = true; c.sirene = c.typ.key !== 'panzer'; c.fahrer = true; c.mann = MANN[c.typ.key] || 0; c.steck = 0; c.zurueck = 0; P.autos.push(c); }
 
-  // ── Fahren: über die Straßen zum Gesuchten, auf Sicht direkt drauf ──
+  // \u2500\u2500 Fahren: über die Straßen zum Gesuchten, auf Sicht direkt drauf \u2500\u2500
   function linieBei(v) { var b = 0, bd = 1e9; for (var i = 0; i <= M.n; i++) { var d = Math.abs(M.linien[i] - v); if (d < bd) { bd = d; b = i; } } return { i: b, d: bd }; }
   function sicht(x, z, tx, tz) { var dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz); if (d < 0.5) return true; return W.strahl(x, z, dx / d, dz / d, d) > d - 1.2; }
   // im Umland über die Landstraßen; ein Stück vorausschauen, damit die Kurven rund werden
@@ -9053,7 +9073,7 @@ S.bauePolizei = function (u) {
     var steht = G.auto ? pv < 2.5 : !G.heli; if (c.mann > 0 && nahP && steht && !blind && d < 26 && sp < 6) { c.ausU = (c.ausU || 0) + dt; if (c.ausU > 0.35) { c.ausU = 0; var seit = c.mann % 2 ? 1 : -1, hin = c.typ.L > 5 && c.mann > 2 ? -1.6 : 0.3, px = c.x + Math.sin(c.h) * seit * (c.typ.B / 2 + 0.55) + fx * hin, pz2 = c.z + Math.cos(c.h) * seit * (c.typ.B / 2 + 0.55) + fz * hin; if (polizist(px, pz2, c.h, c.typ.key === 'pol_sek')) { c.mann--; Tn.tuer && d < 25 && Tn.tuer(); } else c.mann = 0; if (c.mann === 0) { c.fahrer = false; c.zustand = 'frei'; c.leer = true; } } }
   }
 
-  // ── Polizisten zu Fuß ──
+  // \u2500\u2500 Polizisten zu Fuß \u2500\u2500
   function polizist(x, z, h, sek) { var n = 0; P.leute.forEach(function (p) { if (p.zustand !== 'tot' && p.zustand !== 'x') n++; }); if (n >= MAXM) return null; var p = L.polizist(x, z, h, sek); if (!p) return null; p.sek = sek; p.waffe = V.finde(sek ? 'mp' : 'pistole'); p.hp = sek ? 130 : 70; p.uhrS = 0.7 + rnd() * 0.8; p.salve = 0; p.seit = rnd() < 0.5 ? 1 : -1; if (P.leute.indexOf(p) < 0) P.leute.push(p); return p; }
   P.polizist = polizist;
   function amt(p, dt) {
@@ -9080,7 +9100,7 @@ S.bauePolizei = function (u) {
     else { V.leuchtspur(sx, y, sz, sx + ax * weit, y - 0.2, sz + az * weit); if (weit < 33) u.fx.funken(sx + ax * weit, y, sz + az * weit, 3, 3); }
   }
 
-  // ── Dienstwaffe in der Hand, Schriftzug auf Rücken und Brust, beim SEK Taschen und Schulterschutz ──
+  // \u2500\u2500 Dienstwaffe in der Hand, Schriftzug auf Rücken und Brust, beim SEK Taschen und Schulterschutz \u2500\u2500
   var T = window.THREE, NM = MAXM + 6, waffM = {}, mW = new T.Matrix4(), BRUST = 2; ['pistole', 'mp'].forEach(function (k) { var im = new T.InstancedMesh(V.geo(k), V.material, NM); im.frustumCulled = false; im.castShadow = true; im.count = 0; W.szene.add(im); waffM[k] = im; });
   var bC = document.createElement('canvas'); bC.width = 256; bC.height = 128; (function () { var x = bC.getContext('2d'); x.fillStyle = '#0e1626'; x.fillRect(0, 0, 256, 64); x.fillStyle = '#101214'; x.fillRect(0, 64, 256, 64); x.fillStyle = '#eef2f6'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = '900 46px "Arial Black", Arial, sans-serif'; x.fillText('POLIZEI', 128, 34, 236); x.fillText('SEK', 128, 98, 150); x.fillStyle = '#101214'; x.fillRect(0, 118, 40, 10); })();
   var bT = new T.CanvasTexture(bC); bT.colorSpace = T.SRGBColorSpace; bT.anisotropy = 4; var schM = new T.MeshStandardMaterial({ map: bT, emissiveMap: bT, emissive: 0xffffff, emissiveIntensity: 0.12, roughness: 0.55, side: T.DoubleSide });
@@ -9120,17 +9140,17 @@ S.bauePolizei = function (u) {
     // Nachschub
     uhr -= dt; var fahrend = 0; P.autos.forEach(function (c2) { if (c2.zustand === 'jagd') fahrend++; }); var soll = WELLE[n], ma = soll.length - (u.handy && n > 3 ? 1 : 0);
     if (uhr <= 0 && !(P.sucht && P.autos.length > 1) && P.autos.length < ma + (n > 2 ? 2 : 0) && fahrend < ma) { uhr = 3.4; var da = {}; P.autos.forEach(function (c3) { if (c3.zustand === 'jagd') da[c3.typ.key] = (da[c3.typ.key] || 0) + 1; }); var w = null; for (i = 0; i < soll.length; i++) { var k = soll[i]; if (da[k]) { da[k]--; continue; } w = k; break; } if (w) { var str = A.liste.filter(function (x) { return x.typ.key === w && x.zustand === 'verkehr' && Math.hypot(x.x - SP.x, x.z - SP.z) < 90; })[0]; if (str) { A.freigeben(str); str.vx = Math.cos(str.h) * str.v; str.vz = -Math.sin(str.h) * str.v; dazu(str); } else schicken(w); } }
-    // Verstecken: niemand sieht dich → nach und nach fallen die Sterne
-    var brauch = 8.5 + n * 1.3; if (gesehen) { if (P.sucht && P.kennt && u.meldung) u.meldung('👮 Sie haben dich entdeckt!', 1.8); ungesehen = 0; P.sucht = 0; P.kennt = true; merkOrt(); }
-    else { var weit = P.letzt && Math.hypot(P.letzt.x - SP.x, P.letzt.z - SP.z) > (P.kreis || 15) + 6; frist -= dt; if (P.kennt || frist < 0) ungesehen += dt * (P.sucht && weit ? 1.5 : 1); if (ungesehen > ruhig()) { if (!P.sucht && P.kennt && u.meldung) u.meldung('👀 Abgehängt! Bleib aus dem blauen Kreis, bis der Balken voll ist.', 3.4); P.sucht = 1; } if (ungesehen > brauch) { ungesehen = ruhig() + 0.01; var ne = n - 1; P.hitze = ne ? STUFE[ne] + 0.2 : 0; setze(ne); if (u.meldung) u.meldung(ne ? '👍 Ein Stern weniger. Bleib weg!' : '😎 Entwischt! Die Polizei hat aufgegeben.', ne ? 1.8 : 2.6); } }
+    // Verstecken: niemand sieht dich \u2192 nach und nach fallen die Sterne
+    var brauch = 8.5 + n * 1.3; if (gesehen) { if (P.sucht && P.kennt && u.meldung) u.meldung('\ud83d\udc6e Sie haben dich entdeckt!', 1.8); ungesehen = 0; P.sucht = 0; P.kennt = true; merkOrt(); }
+    else { var weit = P.letzt && Math.hypot(P.letzt.x - SP.x, P.letzt.z - SP.z) > (P.kreis || 15) + 6; frist -= dt; if (P.kennt || frist < 0) ungesehen += dt * (P.sucht && weit ? 1.5 : 1); if (ungesehen > ruhig()) { if (!P.sucht && P.kennt && u.meldung) u.meldung('\ud83d\udc40 Abgehängt! Bleib aus dem blauen Kreis, bis der Balken voll ist.', 3.4); P.sucht = 1; } if (ungesehen > brauch) { ungesehen = ruhig() + 0.01; var ne = n - 1; P.hitze = ne ? STUFE[ne] + 0.2 : 0; setze(ne); if (u.meldung) u.meldung(ne ? '\ud83d\udc4d Ein Stern weniger. Bleib weg!' : '\ud83d\ude0e Entwischt! Die Polizei hat aufgegeben.', ne ? 1.8 : 2.6); } }
     suchZ = P.sucht ? suchZ + dt : 0; P.kreis = 14 + Math.min(40, suchZ * 4.5); P.fort = P.sucht && P.stern ? klemm((ungesehen - ruhig()) / (brauch - ruhig()), 0, 1) : 0;
   }
   return P;
 };
 })();
-;/* Neon-City – der Leichenwagen: Bleiben Tote liegen, kommt nach einer Weile der Bestatter. Zwei Mann steigen aus, holen die Trage,
+;/* Neon-City \u2013 der Leichenwagen: Bleiben Tote liegen, kommt nach einer Weile der Bestatter. Zwei Mann steigen aus, holen die Trage,
    packen den Toten (und alles, was von ihm herumliegt) in den Sack, laden ein und fahren wieder ab.
-   S.baueBestatter(U) → { tick(dt), auftrag, geholt }. Läuft unabhängig von Missionen; p.heilig wird nie angefasst. */
+   S.baueBestatter(U) \u2192 { tick(dt), auftrag, geholt }. Läuft unabhängig von Missionen; p.heilig wird nie angefasst. */
 (function () {
 'use strict';
 var S = window.Stadt = window.Stadt || {};
@@ -9139,7 +9159,7 @@ S.baueBestatter = function (U) {
   function wrap(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
   function frisch(p) { return p.zustand === 'x' || p.zustand === 'tot' || p.zustand === 'faellt' || p.zustand === 'liegt'; }
 
-  // ── Trage und Leichensack ──
+  // \u2500\u2500 Trage und Leichensack \u2500\u2500
   function netz(teile, rau, metall) {   // [Form, x, y, z, Farbe]
     var n = 0, i = 0; teile = teile.map(function (t) { var g = t[0].index ? t[0].toNonIndexed() : t[0]; g.translate(t[1], t[2], t[3]); n += g.attributes.position.count; return [g, new T.Color(t[4])]; }); var P0 = new Float32Array(n * 3), N0 = new Float32Array(n * 3), C0 = new Float32Array(n * 3);
     teile.forEach(function (t) { var c = t[0].attributes.position.count; P0.set(t[0].attributes.position.array, i * 3); N0.set(t[0].attributes.normal.array, i * 3); for (var j = i; j < i + c; j++) { C0[j * 3] = t[1].r; C0[j * 3 + 1] = t[1].g; C0[j * 3 + 2] = t[1].b; } i += c; });
@@ -9149,7 +9169,7 @@ S.baueBestatter = function (U) {
   var trage = netz(tt, 0.5, 0.35), sg = new T.SphereGeometry(1, 22, 12), pa = sg.attributes.position; for (var i0 = 0; i0 < pa.count; i0++) { var x0 = pa.getX(i0), y0 = pa.getY(i0), z0 = pa.getZ(i0), v0 = 1 + 0.06 * Math.sin(x0 * 9 + z0 * 4) + (x0 > 0.62 ? 0.02 : 0); pa.setXYZ(i0, Math.sign(x0) * Math.pow(Math.abs(x0), 0.8) * 0.96, Math.max(-0.45, y0) * 0.19 * v0, z0 * 0.28 * v0 * (1 - 0.22 * Math.abs(x0))); } sg.computeVertexNormals();
   var sack = netz([[sg, 0, 0, 0, '#101113'], [new T.BoxGeometry(1.5, 0.012, 0.022), 0, 0.185, 0, '#8d9196'], [new T.BoxGeometry(0.05, 0.02, 0.44), 0.36, 0.172, 0, '#2c2f34'], [new T.BoxGeometry(0.05, 0.02, 0.44), -0.36, 0.172, 0, '#2c2f34']], 0.42, 0.05);
 
-  // ── Wer muss abgeholt werden? ──
+  // \u2500\u2500 Wer muss abgeholt werden? \u2500\u2500
   function tote(x, z, r) {
     var best = null, bd = r; for (var i = 0; i < L.liste.length; i++) { var p = L.liste[i]; if (p.zustand !== 'tot' || p.heilig || p === SP || p.liegenLassen || p.brennt > 0 || p.uhr < (p.fest ? 45 : 7)) continue; var d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; best = p; } } return best;
   }
@@ -9162,7 +9182,7 @@ S.baueBestatter = function (U) {
     return bv < bh ? { x: lv + (p.x >= lv ? 4.7 : -4.7), z: weg(p.z, lh), h: p.x >= lv ? Math.PI / 2 : -Math.PI / 2 } : { x: weg(p.x, lv), z: lh + (p.z >= lh ? 4.7 : -4.7), h: p.z >= lh ? 0 : Math.PI };
   }
 
-  // ── Fahren wie ein ruhiger Verkehrsteilnehmer ──
+  // \u2500\u2500 Fahren wie ein ruhiger Verkehrsteilnehmer \u2500\u2500
   var ein = { x: 0, z: 0, m: 0, bremse: false };
   function fahre(c, tx, tz, dt) {
     var d = Math.hypot(tx - c.x, tz - c.z), sp = Math.hypot(c.vx, c.vz); c.rU = (c.rU || 0) - dt; if (c.rU <= 0 || !c.ziel) { c.rU = 0.3; c.ziel = P.route(c, tx, tz); } var zx = c.ziel[0] - c.x, zz = c.ziel[1] - c.z, l = Math.hypot(zx, zz) || 1; ein.x = zx / l; ein.z = zz / l; ein.m = 1;
@@ -9172,7 +9192,7 @@ S.baueBestatter = function (U) {
     if (c.zurueck > 0) { c.zurueck -= dt; ein.x = -fx; ein.z = -fz; ein.m = 0.7; } else if (c.steck > 5) { c.steck = 1.6; c.zurueck = 1.2; } A.fahren(c, ein, dt); return d;
   }
 
-  // ── Zu Fuß ──
+  // \u2500\u2500 Zu Fuß \u2500\u2500
   function gehe(p, x, z, dt, v, blickH) { var dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz), w = Math.min(v, d * 4); if (d > 0.06) { p.x += dx / d * w * dt; p.z += dz / d * w * dt; var s = W.schieb(p.x, p.z, 0.26); if (s) { p.x = s.x; p.z = s.z; } } p.tempo = d > 0.12 ? w : 0; var zh = d > 0.45 ? Math.atan2(-dz, dx) : blickH; if (zh != null) p.h += wrap(zh - p.h) * Math.min(1, dt * 8); return d; }
   function mann(x, z, h) { var a = { typ: 'm_anzug', oben: '#131417', zweit: '#d9d8d3', unten: '#131417', schuh: '#0c0c0d', haut: ['#c99a78', '#e0b494', '#8d5f42'][rnd() * 3 | 0], frisur: ['m_scheitel', 'm_kurz', 'm_halbglatze'][rnd() * 3 | 0], haar: ['#2a211b', '#6d6862', '#191513'][rnd() * 3 | 0], krawatte: '#0a0a0b', muster: 0, gesicht: [rnd() * 0.8, rnd() - 0.5, rnd() - 0.5, rnd() - 0.6], augen: '#4a3a2a' }; var p = L.figur(x, z, h, a, { art: 'bestatter', hp: 60, alt: rnd() < 0.4 ? 1 : 0 }); return p; }
   function hinten(c, w) { return { x: c.x - Math.cos(c.h) * (c.typ.L / 2 + w), z: c.z + Math.sin(c.h) * (c.typ.L / 2 + w) }; }
@@ -9223,10 +9243,10 @@ S.baueBestatter = function (U) {
   return B;
 };
 })();
-;/* Neon-City – die Unterwelt: Club Samt mit Damen am Straßenrand, drei Dealer mit schwankenden Preisen, Waffenhändler am Hafen, Botenfahrten,
+;/* Neon-City \u2013 die Unterwelt: Club Samt mit Damen am Straßenrand, drei Dealer mit schwankenden Preisen, Waffenhändler am Hafen, Botenfahrten,
    ein eigener Club zum Ausbauen und Geld, das bei Toten liegen bleibt. Alle Waren sind erfunden. Was hinter der Clubtür passiert, sieht man nie (Bild wird schwarz).
-   S.baueUnterwelt(root, U) → { tick(dt), nah, ansprechen(), offen(), geschaefte(), karte(), geld() }
-   Gemeinsame Kasse mit der Geschichte: S.kasse = { holen: function () {…}, setzen: function (n) {…} } setzen, dann gilt dieses Konto. */
+   S.baueUnterwelt(root, U) \u2192 { tick(dt), nah, ansprechen(), offen(), geschaefte(), karte(), geld() }
+   Gemeinsame Kasse mit der Geschichte: S.kasse = { holen: function () {\u2026}, setzen: function (n) {\u2026} } setzen, dann gilt dieses Konto. */
 (function () {
 'use strict';
 var S = window.Stadt = window.Stadt || {};
@@ -9249,13 +9269,13 @@ var CSS = [
 function el(t, c, h) { var e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = S.huebsch(h); return e; }
 function wrap(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
 function rausch(a, b, c) { var s = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453; return s - Math.floor(s); }
-function euro(n) { n = Math.round(n); if (n < 1e6) return String(n).replace(/\B(?=(\d{3})+$)/g, '.') + ' €'; var e = ['Mio.', 'Mrd.', 'Bio.', 'Brd.', 'aa', 'ab', 'ac', 'ad', 'ae', 'af'], i = Math.min(e.length - 1, Math.floor(Math.log(n) / Math.log(1000) + 1e-9) - 2), v = n / Math.pow(1000, i + 2); return (v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : Math.round(v) + '').replace('.', ',') + ' ' + e[i] + ' €'; }
+function euro(n) { n = Math.round(n); if (n < 1e6) return String(n).replace(/\B(?=(\d{3})+$)/g, '.') + ' \u20ac'; var e = ['Mio.', 'Mrd.', 'Bio.', 'Brd.', 'aa', 'ab', 'ac', 'ad', 'ae', 'af'], i = Math.min(e.length - 1, Math.floor(Math.log(n) / Math.log(1000) + 1e-9) - 2), v = n / Math.pow(1000, i + 2); return (v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : Math.round(v) + '').replace('.', ',') + ' ' + e[i] + ' \u20ac'; }
 
 S.baueUnterwelt = function (root, U) {
   var T = window.THREE, W = U.W, A = U.A, L = U.L, G = U.G, SP = U.SP, Tn = U.Tn, V = U.V, P = U.P, M = S.M, rnd = Math.random, handy = U.handy, B = { nah: null };
   if (!document.getElementById('uw-css')) { var st = el('style'); st.id = 'uw-css'; st.textContent = CSS; document.head.appendChild(st); }
 
-  // ── Spielstand ──
+  // \u2500\u2500 Spielstand \u2500\u2500
   var KEY = 'ab18-neon-unterwelt', NEU = { geld: 150, ware: {}, tasche: 20, touren: 0, kisten: 0, club: 0, kasse: 0, zuletzt: 0, t: 0 }, ST;
   function laden() { ST = JSON.parse(JSON.stringify(NEU)); try { var g = JSON.parse(localStorage.getItem(KEY) || '{}'); for (var k in g) if (k in ST) ST[k] = g[k]; } catch (e) { /* neu */ } if (ST.club && ST.zuletzt) ST.kasse += proMin() * Math.min(480, Math.max(0, (Date.now() - ST.zuletzt) / 60000)); }
   function merken() { ST.zuletzt = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(ST)); } catch (e) { /* voll */ } }
@@ -9272,7 +9292,7 @@ S.baueUnterwelt = function (root, U) {
   function geldMalen() { gB.textContent = euro(geld()); } geldMalen();
   var lauf = el('div', 'uw-lauf st-glas'), sch = el('div', 'uw-rausch'); var stp = root.querySelector('.st-stapel'); if (stp) stp.insertBefore(lauf, stp.querySelector('.st-meldung')); else root.appendChild(lauf); root.appendChild(sch);
 
-  // ── Orte ──
+  // \u2500\u2500 Orte \u2500\u2500
   var SEITE = { N: [0, -1], S: [0, 1], O: [1, 0], W: [-1, 0] };
   function ort(bx, bz, s, quer, tiefe) { var n = SEITE[s], d = tiefe == null ? M.gehRing + 0.3 : tiefe; return { x: M.mitte(bx) + n[0] * d + (n[1] ? quer || 0 : 0), z: M.mitte(bz) + n[1] * d + (n[0] ? quer || 0 : 0) }; }
   function frei(p, r) { r = r || 0.45; for (var d = 0; d < 14; d += 0.8) for (var i = 0; i < (d ? 12 : 1); i++) { var w = i / 12 * 6.283, x = p.x + Math.cos(w) * d, z = p.z + Math.sin(w) * d; if (!W.schieb(x, z, r)) return { x: x, z: z }; } return p; }
@@ -9297,7 +9317,7 @@ S.baueUnterwelt = function (root, U) {
     PL.forEach(function (d) { var p = d.p; if (!p || d.k === 'tuer' || p.zustand !== 'amt' || Math.hypot(p.x - x, p.z - z) > r) return; d.p = null; d.leer = ST.t + 45; p.uw = null; p.fest = false; p.art = 'geh'; p.haltung = 0; }); return panikAlt(x, z, r);
   };
 
-  // ── Clubfront: Lederwand, Doppeltür, Baldachin, roter Teppich, Neonschrift ──
+  // \u2500\u2500 Clubfront: Lederwand, Doppeltür, Baldachin, roter Teppich, Neonschrift \u2500\u2500
   (function () {
     var tl = [], CX = CL.x, CZ = CL.z, ka = function (b, h, t, x, y, z, f) { tl.push([new T.BoxGeometry(b, h, t), x, y, z, f]); }, zy = function (r, h, x, y, z, f, n) { tl.push([new T.CylinderGeometry(r, r, h, n || 12), x, y, z, f]); }, GO = '#b98a3c', DU = '#141216', g0 = M.geh, i;
     ka(7.5, 4.3, 0.34, 0, 2.15, 0.17, DU); for (i = 0; i < 25; i++) if (Math.abs(i * 0.3 - 3.6 - TX) > 1.2) ka(0.12, 3.5, 0.06, -3.6 + i * 0.3, 1.95, 0.36, i % 2 ? '#1d1a20' : '#19161b'); ka(7.7, 0.12, 0.5, 0, 4.34, 0.22, GO); ka(7.6, 0.07, 0.42, 0, 3.72, 0.2, GO); ka(7.6, 0.22, 0.42, 0, g0 + 0.11, 0.2, '#0c0b0d');
@@ -9318,12 +9338,12 @@ S.baueUnterwelt = function (root, U) {
     if (W.neon) W.neon.push({ x: CX, y: 4.2, z: CZ, nx: 0, nz: 1, f: [0.62, 0.12, 0.3] }); if (W.hindernis) W.hindernis(CX - 3.75, CZ - 0.2, CX + 3.75, CZ + 0.42, 4.3, 'club');
   })();
 
-  // ── Geldbündel bei Toten ──
+  // \u2500\u2500 Geldbündel bei Toten \u2500\u2500
   var MAXG = 36, bu = [], gg = new T.BoxGeometry(0.30, 0.09, 0.16), gm = new T.InstancedMesh(gg, new T.MeshStandardMaterial({ color: 0x6fae5e, roughness: 0.7, emissive: 0x1c3a16 }), MAXG), bm = new T.InstancedMesh(new T.BoxGeometry(0.08, 0.1, 0.17), new T.MeshStandardMaterial({ color: 0xe8dcb4, roughness: 0.8 }), MAXG), mm = new T.Matrix4(); gm.count = bm.count = 0; gm.frustumCulled = bm.frustumCulled = false; gm.castShadow = true; W.szene.add(gm, bm);
   function legen(x, z, n) { if (bu.length >= MAXG) bu.shift(); var p = frei({ x: x + (rnd() - 0.5) * 1.6, z: z + (rnd() - 0.5) * 1.6 }, 0.2); bu.push({ x: p.x, z: p.z, n: n, h: rnd() * 6.28, t: 100 }); stapel(); }
   function stapel() { gm.count = bm.count = bu.length; bu.forEach(function (b, i) { mm.makeRotationY(b.h).setPosition(b.x, W.bodenHoehe(b.x, b.z) + 0.06, b.z); gm.setMatrixAt(i, mm); bm.setMatrixAt(i, mm); }); gm.instanceMatrix.needsUpdate = bm.instanceMatrix.needsUpdate = true; }
 
-  // ── Preise: wechseln alle zweieinhalb Minuten, jeder Dealer hat eigene ──
+  // \u2500\u2500 Preise: wechseln alle zweieinhalb Minuten, jeder Dealer hat eigene \u2500\u2500
   function runde() { return Math.floor(ST.t / 150); }
   function knapp() { var r = runde(); return rausch(r, 3, 9) < 0.45 ? (rausch(r, 5, 2) * WARE.length) | 0 : -1; }
   function preis(d, i) { var r = runde(), f = 0.62 + 0.78 * rausch(d + 1, i + 1, r + 1); if (knapp() === i) f *= 1.75; return Math.max(5, Math.round(WARE[i].p * f)); }
@@ -9331,50 +9351,50 @@ S.baueUnterwelt = function (root, U) {
   function tipp() { var b = null; WARE.forEach(function (w, i) { DEAL.forEach(function (x) { DEAL.forEach(function (y) { var g = ankauf(y.nr, i) - preis(x.nr, i); if (g > 0 && (!b || g / w.p > b.q)) b = { q: g / w.p, g: g, w: w, x: x, y: y }; }); }); }); return b ? 'Kauf <b>' + b.w.n + '</b> bei ' + b.x.name + ' ' + b.x.wo + ' und verkauf es bei ' + b.y.name + ' ' + b.y.wo + '. Macht ' + euro(b.g) + ' je Tüte.' : 'Heute ist überall tote Hose. Warte ein paar Minuten.'; }
   function tuete(f) { return '<svg viewBox="0 0 34 34"><path d="M8 11h18l2 18a2.500 2.500 0 0 1-2.500 2.500h-17A2.500 2.500 0 0 1 6 29z" fill="' + f + '" fill-opacity=".85" stroke="#fff" stroke-opacity=".5"/><path d="M8 11l2-7h14l2 7z" fill="' + f + '" fill-opacity=".45" stroke="#fff" stroke-opacity=".5"/><path d="M11 16v11" stroke="#fff" stroke-opacity=".55" stroke-width="2.200" stroke-linecap="round"/></svg>'; }
 
-  // ── Fenster ──
+  // \u2500\u2500 Fenster \u2500\u2500
   var fe = null, akt = [], bau0 = null;
   function kn(fn, t, u2, r, zu) { akt.push(fn); return '<button type="button" class="uw-kn" data-n="' + (akt.length - 1) + '"' + (zu ? ' disabled' : '') + '><div><b>' + t + '</b>' + (u2 ? '<span>' + u2 + '</span>' : '') + '</div>' + (r ? '<i>' + r + '</i>' : '') + '</button>'; }
   function kk(fn, t, zu, an) { akt.push(fn); return '<button type="button" class="st-wahl' + (an ? ' st-an' : '') + '" data-n="' + (akt.length - 1) + '"' + (zu ? ' disabled' : '') + '>' + t + '</button>'; }
-  function kopf(t, u2, f) { return '<button type="button" class="st-zu" data-zu aria-label="Schließen">✕</button><div class="uw-kopf" style="--uf:' + f + '"><div><h2>' + t + '</h2><em>' + u2 + '</em></div><div class="uw-konto">' + euro(geld()) + '</div></div>'; }
+  function kopf(t, u2, f) { return '<button type="button" class="st-zu" data-zu aria-label="Schließen">\u2715</button><div class="uw-kopf" style="--uf:' + f + '"><div><h2>' + t + '</h2><em>' + u2 + '</em></div><div class="uw-konto">' + euro(geld()) + '</div></div>'; }
   function auf(bau) { bau0 = bau; if (!fe) { U.pause(true); fe = el('div', 'st-schleier'); fe.appendChild(el('div', 'st-karte st-glas uw-karte')); root.appendChild(fe); fe.addEventListener('pointerdown', function (e) { e.stopPropagation(); }); fe.addEventListener('click', function (e) { if (e.target === fe || e.target.closest('[data-zu]')) { zu(); return; } var b = e.target.closest('[data-n]'); if (!b || b.disabled) return; var f = akt[+b.getAttribute('data-n')]; if (f) f(); if (fe && bau0) malen(); }); } malen(true); }
   function malen(neu) { var k = fe.firstChild, o = k.scrollTop; akt = []; k.innerHTML = S.huebsch(bau0()); k.scrollTop = neu ? 0 : o; }
   function zu() { if (!fe) return; fe.remove(); fe = null; bau0 = null; U.pause(false); }
   B.offen = function () { return !!fe; }; B.zu = zu;
   window.addEventListener('keydown', function (e) { if (!fe) return; if (e.key === 'Escape') zu(); e.stopPropagation(); }, S.bisEnde(true));
-  function blende(text, danach) {   // Bild wird schwarz – mehr sieht man nicht
+  function blende(text, danach) {   // Bild wird schwarz \u2013 mehr sieht man nicht
     zu(); U.pause(true); var s = el('div', 'uw-schwarz', text); root.appendChild(s); setTimeout(function () { s.classList.add('uw-zeig'); }, 30); setTimeout(function () { if (danach) danach(); }, 1500); setTimeout(function () { s.classList.remove('uw-zeig'); U.pause(false); setTimeout(function () { s.remove(); }, 950); }, 3300);
   }
 
-  // ── Gespräche ──
-  var SPRUCH = ['Na, Fremder? Kalte Nacht heute.', 'Du siehst aus, als könntest du Gesellschaft gebrauchen.', 'Schickes Auto. Ist das deins? … Dachte ich mir.', 'Ich kenn hier jeden. Dich noch nicht.'], tippDa = -1;
-  function dame(d) { return function () { var g = geld(); return kopf(d.name, 'Vor dem Club Samt', 'rgba(228,90,154,.42)') + '<p class="uw-sagt">„' + SPRUCH[(d.name.length + runde()) % 4] + '“</p>' + (tippDa === runde() ? '<p class="uw-sagt">„Hör zu: ' + tipp() + '“</p>' : '') + kn(function () { if (!zahlen(150)) return; blende('Eine Stunde später …', function () { G.leben = 100; U.meldung('❤️ Ausgeruht und wieder topfit', 2.4); }); }, 'Mitgehen', 'Danach bist du wieder topfit', '150 €', g < 150) + kn(function () { if (zahlen(20)) tippDa = runde(); }, 'Auf einen Kaffee einladen', 'Sie hört viel und verrät dir das beste Geschäft', '20 €', g < 20 || tippDa === runde()) + kn(zu, 'Schönen Abend noch'); }; }
+  // \u2500\u2500 Gespräche \u2500\u2500
+  var SPRUCH = ['Na, Fremder? Kalte Nacht heute.', 'Du siehst aus, als könntest du Gesellschaft gebrauchen.', 'Schickes Auto. Ist das deins? \u2026 Dachte ich mir.', 'Ich kenn hier jeden. Dich noch nicht.'], tippDa = -1;
+  function dame(d) { return function () { var g = geld(); return kopf(d.name, 'Vor dem Club Samt', 'rgba(228,90,154,.42)') + '<p class="uw-sagt">\u201e' + SPRUCH[(d.name.length + runde()) % 4] + '\u201c</p>' + (tippDa === runde() ? '<p class="uw-sagt">\u201eHör zu: ' + tipp() + '\u201c</p>' : '') + kn(function () { if (!zahlen(150)) return; blende('Eine Stunde später \u2026', function () { G.leben = 100; U.meldung('\u2764\ufe0f Ausgeruht und wieder topfit', 2.4); }); }, 'Mitgehen', 'Danach bist du wieder topfit', '150 \u20ac', g < 150) + kn(function () { if (zahlen(20)) tippDa = runde(); }, 'Auf einen Kaffee einladen', 'Sie hört viel und verrät dir das beste Geschäft', '20 \u20ac', g < 20 || tippDa === runde()) + kn(zu, 'Schönen Abend noch'); }; }
   function club() { var g = geld(), s = ST.club, pr = ausbau(); return kopf('Club Samt', s ? 'Dein Laden · Stufe ' + s : 'Samt, Bass und schlechte Entscheidungen', 'rgba(228,60,120,.45)') +
     (s ? kn(function () { var k = Math.floor(ST.kasse); if (k < 1) return; ST.kasse = 0; dazu(k); if (Tn.nimm) Tn.nimm(); }, 'Kasse abholen', 'Der Laden bringt ' + euro(proMin()) + ' in der Minute', euro(ST.kasse), ST.kasse < 1) : '') +
     kn(function () { if (!zahlen(pr)) return; ST.club++; merken(); if (Tn.nimm) Tn.nimm(); }, s ? 'Laden ausbauen' : 'Den Laden kaufen', s ? 'Stufe ' + (s + 1) + ': ' + euro(proMin(s + 1)) + ' in der Minute' : 'Verdient von selbst, auch wenn du nicht spielst (bis zu 8 Stunden)', euro(pr), g < pr) +
-    kn(function () { if (ST.club || zahlen(30)) { G.leben = Math.min(100, G.leben + 30); if (Tn.nimm) Tn.nimm(); } }, 'Drink an der Bar', 'Gibt etwas Leben zurück', s ? 'aufs Haus' : '30 €', (!s && g < 30) || G.leben >= 100) +
-    kn(function () { if (!zahlen(500)) return; blende('Der Morgen danach …', function () { G.leben = 100; B.glueck = 300; U.meldung('✨ Glückssträhne: 5 Minuten doppelter Lohn für Fahrten', 3); }); }, 'VIP-Abend', 'Topfit und fünf Minuten doppelter Lohn für Fahrten', '500 €', g < 500) + kn(zu, 'Wieder raus'); }
+    kn(function () { if (ST.club || zahlen(30)) { G.leben = Math.min(100, G.leben + 30); if (Tn.nimm) Tn.nimm(); } }, 'Drink an der Bar', 'Gibt etwas Leben zurück', s ? 'aufs Haus' : '30 \u20ac', (!s && g < 30) || G.leben >= 100) +
+    kn(function () { if (!zahlen(500)) return; blende('Der Morgen danach \u2026', function () { G.leben = 100; B.glueck = 300; U.meldung('\u2728 Glückssträhne: 5 Minuten doppelter Lohn für Fahrten', 3); }); }, 'VIP-Abend', 'Topfit und fünf Minuten doppelter Lohn für Fahrten', '500 \u20ac', g < 500) + kn(zu, 'Wieder raus'); }
   function dealer(d) { return function () { var r = rang(), kn0 = knapp(), v = voll(), bi = r + 1 < RANG.length ? zumRang(r + 1) : 0, h = kopf(d.name, RANG[r] + ' · Tasche ' + v + ' von ' + ST.tasche, 'rgba(110,190,120,.36)');
-    h += '<p class="uw-sagt">„' + (kn0 >= 0 ? WARE[kn0].n + ' ist gerade knapp. Alle zahlen drauf.' : ['Leise reden. Schnell kaufen.', 'Beste Ware der Stadt. Sagt meine Mutter.', 'Der Doktor ist da. Was fehlt uns denn?'][d.nr]) + '“</p>' + (J ? '' : kn(function () { tour(d); zu(); }, 'Botenfahrt übernehmen', 'Bring ein Päckchen quer durch die Stadt, bevor die Zeit um ist', 'ab ' + euro(lohn(180)))) + (bi ? '<div style="font-size:13px;opacity:.8">Noch ' + (bi - ST.touren) + ' Fahrten bis „' + RANG[r + 1] + '“: mehr Lohn</div><div class="uw-balken"><i style="width:' + Math.round((ST.touren - zumRang(r)) / (bi - zumRang(r)) * 100) + '%"></i></div>' : '');
+    h += '<p class="uw-sagt">\u201e' + (kn0 >= 0 ? WARE[kn0].n + ' ist gerade knapp. Alle zahlen drauf.' : ['Leise reden. Schnell kaufen.', 'Beste Ware der Stadt. Sagt meine Mutter.', 'Der Doktor ist da. Was fehlt uns denn?'][d.nr]) + '\u201c</p>' + (J ? '' : kn(function () { tour(d); zu(); }, 'Botenfahrt übernehmen', 'Bring ein Päckchen quer durch die Stadt, bevor die Zeit um ist', 'ab ' + euro(lohn(180)))) + (bi ? '<div style="font-size:13px;opacity:.8">Noch ' + (bi - ST.touren) + ' Fahrten bis \u201e' + RANG[r + 1] + '\u201c: mehr Lohn</div><div class="uw-balken"><i style="width:' + Math.round((ST.touren - zumRang(r)) / (bi - zumRang(r)) * 100) + '%"></i></div>' : '');
     WARE.forEach(function (w, i) { var p = preis(d.nr, i), a = ankauf(d.nr, i), n = ST.ware[w.k] || 0, q = p / w.p, m = Math.min(ST.tasche - v, Math.floor(geld() / p)); h += '<div class="uw-ware">' + tuete(w.f) + '<div><b>' + w.n + '</b><small>' + (n ? 'Du hast ' + n : w.w) + '</small></div><div class="uw-preis">' + euro(p) + '<small class="' + (q < 0.9 ? 'uw-gut' : q > 1.2 ? 'uw-teuer' : '') + '">' + (q < 0.9 ? 'günstig' : q > 1.2 ? 'teuer' : 'normal') + '</small></div><div class="uw-reihe">' + kk(kauf(w, p, 1), '1 kaufen', m < 1) + kk(kauf(w, p, 9999), m > 1 ? m + ' kaufen' : 'Mehr kaufen', m < 2) + kk(verkauf(w, a), n ? 'Verkaufen: ' + euro(n * a) : 'Verkaufen', !n, n && q > 1.05) + '</div></div>'; });
     var tp = 500 * Math.pow(4, Math.round(Math.log(ST.tasche / 20) / Math.log(2))); return h + kn(function () { if (zahlen(tp)) { ST.tasche *= 2; merken(); } }, 'Größere Tasche', 'Platz für ' + ST.tasche * 2 + ' statt ' + ST.tasche + ' Tüten', euro(tp), geld() < tp) + kn(zu, 'Tschüss'); }; }
   function kauf(w, p, n) { return function () { n = Math.min(n, ST.tasche - voll(), Math.floor(geld() / p)); if (n < 1 || !zahlen(n * p)) return; ST.ware[w.k] = (ST.ware[w.k] || 0) + n; merken(); if (Tn.nimm) Tn.nimm(); }; }
-  function verkauf(w, a) { return function () { var n = ST.ware[w.k] || 0; if (!n) return; ST.ware[w.k] = 0; dazu(n * a); if (Tn.nimm) Tn.nimm(); if (n >= 10 && rnd() < 0.10) { zu(); U.meldung('👮 Das war ein Zivilfahnder. Weg hier!', 3); P.plus(); } }; }
-  function haendlerin() { var g = geld(); return kopf('Tante Trude', 'Kofferraum voller guter Ideen', 'rgba(200,150,70,.42)') + '<p class="uw-sagt">„Alles legal, Kindchen. Nur eben nicht hier.“</p>' + kn(function () { auf(waffen); }, 'Waffen kaufen', 'Gibt sofort, was du brauchst') + '<div class="st-gruppe">Kisten ausliefern: du kaufst, du fährst, du kassierst</div>' + KISTEN.map(function (k, i) { return kn(function () { kiste(i); }, k.n, 'Einkauf ' + euro(k.ein) + (k.st ? ' · die Polizei kommt dir auf die Spur' : ' · ruhige Fahrt'), 'bringt ' + euro(k.aus * bonus()), !!J || g < k.ein); }).join('') + kn(zu, 'Bis dann'); }
+  function verkauf(w, a) { return function () { var n = ST.ware[w.k] || 0; if (!n) return; ST.ware[w.k] = 0; dazu(n * a); if (Tn.nimm) Tn.nimm(); if (n >= 10 && rnd() < 0.10) { zu(); U.meldung('\ud83d\udc6e Das war ein Zivilfahnder. Weg hier!', 3); P.plus(); } }; }
+  function haendlerin() { var g = geld(); return kopf('Tante Trude', 'Kofferraum voller guter Ideen', 'rgba(200,150,70,.42)') + '<p class="uw-sagt">\u201eAlles legal, Kindchen. Nur eben nicht hier.\u201c</p>' + kn(function () { auf(waffen); }, 'Waffen kaufen', 'Gibt sofort, was du brauchst') + '<div class="st-gruppe">Kisten ausliefern: du kaufst, du fährst, du kassierst</div>' + KISTEN.map(function (k, i) { return kn(function () { kiste(i); }, k.n, 'Einkauf ' + euro(k.ein) + (k.st ? ' · die Polizei kommt dir auf die Spur' : ' · ruhige Fahrt'), 'bringt ' + euro(k.aus * bonus()), !!J || g < k.ein); }).join('') + kn(zu, 'Bis dann'); }
   function waffen() { var g = geld(); return kopf('Waffen', 'Einmal kaufen, danach gibt es günstig Munition', 'rgba(200,150,70,.42)') + '<div class="uw-gitter">' + (S.PREISE || PREISE).map(function (x) { var w = V.finde ? V.finde(x[0]) : V.liste.filter(function (q) { return q.k === x[0]; })[0], hat = V.hat[x[0]].an, pr = hat ? Math.round(x[1] * 0.2) : x[1]; akt.push(function () { if (!zahlen(pr)) return; V.geben(x[0], w.mag ? w.mag * 5 : 0); V.nimm(x[0]); if (Tn.nimm) Tn.nimm(); }); return '<button type="button" class="uw-kn" data-n="' + (akt.length - 1) + '"' + (g < pr ? ' disabled' : '') + '><img alt="" src="' + V.symbol(x[0]) + '"><b>' + w.name + '</b><span>' + (hat ? (w.mag ? 'Munition' : 'hast du schon') : 'neu') + '</span><i>' + euro(pr) + '</i></button>'; }).join('') + '</div>' + kn(function () { auf(haendlerin); }, 'Zurück'); }
 
-  // ── Selbst nehmen ──
-  function nehmen(w) { if (!ST.ware[w.k]) return; ST.ware[w.k]--; merken(); var R = B.rausch, viel = R ? R.n + 1 : 1; if (viel > 3) { B.rausch = null; G.leben = Math.max(8, G.leben - 55); blende('Das war eine zu viel …', function () { U.meldung('Kopf brummt. Etwas weniger wäre mehr.', 3); }); return; }
-    B.rausch = { t: w.k === 'stern' ? 40 : 30, n: viel, v: { kicher: 1, flimmer: 1.4, blau: 1.2, stern: 1.6 }[w.k] }; if (w.k === 'kicher') G.leben = Math.min(100, G.leben + 20); else if (w.k !== 'flimmer') G.leben = 100; if (w.k === 'stern') G.weste = 100; sch.style.background = 'radial-gradient(ellipse at 30% 30%,' + w.f + ',transparent 60%),radial-gradient(ellipse at 75% 70%,#ff4aa0,#3a4aff)'; zu(); U.meldung('✨ ' + w.n + ': ' + w.w, 2.6); }
+  // \u2500\u2500 Selbst nehmen \u2500\u2500
+  function nehmen(w) { if (!ST.ware[w.k]) return; ST.ware[w.k]--; merken(); var R = B.rausch, viel = R ? R.n + 1 : 1; if (viel > 3) { B.rausch = null; G.leben = Math.max(8, G.leben - 55); blende('Das war eine zu viel \u2026', function () { U.meldung('Kopf brummt. Etwas weniger wäre mehr.', 3); }); return; }
+    B.rausch = { t: w.k === 'stern' ? 40 : 30, n: viel, v: { kicher: 1, flimmer: 1.4, blau: 1.2, stern: 1.6 }[w.k] }; if (w.k === 'kicher') G.leben = Math.min(100, G.leben + 20); else if (w.k !== 'flimmer') G.leben = 100; if (w.k === 'stern') G.weste = 100; sch.style.background = 'radial-gradient(ellipse at 30% 30%,' + w.f + ',transparent 60%),radial-gradient(ellipse at 75% 70%,#ff4aa0,#3a4aff)'; zu(); U.meldung('\u2728 ' + w.n + ': ' + w.w, 2.6); }
 
-  // ── Botenfahrt und Kistenfahrt ──
+  // \u2500\u2500 Botenfahrt und Kistenfahrt \u2500\u2500
   var J = null, ring = new T.Mesh(new T.RingGeometry(2.1, 2.5, 48), new T.MeshBasicMaterial({ color: 0xff5aa8, transparent: true, opacity: 0.85, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.visible = false; W.szene.add(ring);
   function bonus() { return B.glueck > 0 ? 2 : 1; }
   function lohn(d) { return Math.round((160 + d * 1.3) * (1 + rang() * 0.22) / 10) * 10 * bonus(); }
   function zielOrt(vonA, bisA, strasse) { var p, d, i, best = null; for (i = 0; i < 60; i++) { p = ort((rnd() * M.n) | 0, (rnd() * M.n) | 0, 'NOSW'[(rnd() * 4) | 0], (rnd() - 0.5) * 36, strasse ? M.block / 2 + M.str / 2 - M.spur - 0.6 : null); if (!strasse) p = frei(p); d = Math.hypot(p.x - SP.x, p.z - SP.z); if (!best || Math.abs(d - (vonA + bisA) / 2) < Math.abs(best.d - (vonA + bisA) / 2)) best = { x: p.x, z: p.z, d: d }; if (d > vonA && d < bisA) return { x: p.x, z: p.z, d: d }; } return best; }
-  function tour(d) { var z = zielOrt(140, 330); J = { art: 'ware', x: z.x, z: z.z, zeit: Math.round(24 + z.d / 6.2), lohn: lohn(z.d), von: d.name, kunde: null, falle: ST.touren > 2 && rnd() < 0.16 }; U.meldung('📦 Päckchen dabei. Der Kunde wartet am rosa Ring.', 3); }
+  function tour(d) { var z = zielOrt(140, 330); J = { art: 'ware', x: z.x, z: z.z, zeit: Math.round(24 + z.d / 6.2), lohn: lohn(z.d), von: d.name, kunde: null, falle: ST.touren > 2 && rnd() < 0.16 }; U.meldung('\ud83d\udce6 Päckchen dabei. Der Kunde wartet am rosa Ring.', 3); }
   function kiste(i) {
     var k = KISTEN[i], q = null, a, d; for (d = 4; d < 26 && !q; d += 1.5) for (a = 0; a < 16 && !q; a++) { var x = WH.x + Math.cos(a / 16 * 6.283) * d, z = WH.z + Math.sin(a / 16 * 6.283) * d; if (!W.schieb(x - 1.8, z, 1.25) && !W.schieb(x + 1.8, z, 1.25) && !W.schieb(x, z, 1.25) && !A.liste.some(function (c) { return !c.weg && Math.hypot(c.x - x, c.z - z) < 5.4; })) q = [x, z]; }
-    if (!q) { U.meldung('Hier ist gerade kein Platz für den Lieferwagen.', 2.6); zu(); return; } if (!zahlen(k.ein)) return; var c = A.dazu('liefer', q[0], q[1], 0); c.gerufen = true; c.schaden = 0; c.dreck = 0.3; z = zielOrt(200, 420, true); J = { art: 'kiste', nr: i, x: z.x, z: z.z, auto: c, lohn: Math.round(k.aus * bonus()), sterne: k.st, uhr: 0 }; zu(); U.meldung('📦 Die Kiste liegt im Lieferwagen neben dir. Bring ihn heil ans Ziel.', 3.4);
+    if (!q) { U.meldung('Hier ist gerade kein Platz für den Lieferwagen.', 2.6); zu(); return; } if (!zahlen(k.ein)) return; var c = A.dazu('liefer', q[0], q[1], 0); c.gerufen = true; c.schaden = 0; c.dreck = 0.3; z = zielOrt(200, 420, true); J = { art: 'kiste', nr: i, x: z.x, z: z.z, auto: c, lohn: Math.round(k.aus * bonus()), sterne: k.st, uhr: 0 }; zu(); U.meldung('\ud83d\udce6 Die Kiste liegt im Lieferwagen neben dir. Bring ihn heil ans Ziel.', 3.4);
   }
   function fertig(gut, text) { if (J.kunde && J.kunde.zustand === 'amt') { L.zivil(J.kunde, SP); } J = null; ring.visible = false; lauf.classList.remove('uw-zeig'); U.meldung(text, 3.2); if (gut && Tn.nimm) Tn.nimm(); merken(); }
   function auftrag(dt) {
@@ -9383,16 +9403,16 @@ S.baueUnterwelt = function (root, U) {
     if (J.art === 'ware') {
       J.zeit -= dt; t = Math.max(0, Math.ceil(J.zeit)); if (J.zeit <= 0) return fertig(false, 'Zu spät. Der Kunde ist weg.');
       if (!J.kunde && d < 60) { var p = L.figur(J.x, J.z, rnd() * 6, { typ: 'm_jacke', oben: '#3a3d44', zweit: '#8a2f2a', unten: '#2b3446', schuh: '#c9c6be', haut: '#e0b08c', frisur: 'm_kurz', haar: '#3a2a1e' }, { art: 'unterwelt', haltung: 1 }); if (p) J.kunde = p; } if (J.kunde && J.kunde.zustand !== 'amt') { J.kunde = null; return fertig(false, 'Der Kunde ist abgehauen.'); }
-      if (d < 2.7 && v < 3 && !G.heli) { if (J.falle) { fertig(false, '👮 Der Kunde war ein Spitzel. Weg hier!'); P.plus(); return; } var l = J.lohn, r0 = rang(); ST.touren++; dazu(l); return fertig(true, rang() > r0 ? '✨ ' + euro(l) + '. Du bist jetzt ' + RANG[rang()] + '!' : '✨ ' + euro(l) + ' verdient'); }
+      if (d < 2.7 && v < 3 && !G.heli) { if (J.falle) { fertig(false, '\ud83d\udc6e Der Kunde war ein Spitzel. Weg hier!'); P.plus(); return; } var l = J.lohn, r0 = rang(); ST.touren++; dazu(l); return fertig(true, rang() > r0 ? '\u2728 ' + euro(l) + '. Du bist jetzt ' + RANG[rang()] + '!' : '\u2728 ' + euro(l) + ' verdient'); }
       text('<b>Botenfahrt</b><br>' + Math.round(d) + ' m · noch ' + (t / 60 | 0) + ':' + ('0' + t % 60).slice(-2) + ' · ' + euro(J.lohn));
     } else {
-      var c = J.auto; if (c.wrack || c.weg) return fertig(false, 'Die Kiste ist hin, das Geld auch.'); if (G.auto === c) { J.uhr += dt; if (J.sterne && J.uhr > 9) { for (; J.sterne > 0; J.sterne--) P.plus(); U.meldung('👮 Jemand hat gesungen. Die Polizei weiß Bescheid!', 3); } if (d < 5.5 && v < 2.2) { var l2 = J.lohn; ST.kisten++; dazu(l2); return fertig(true, '✨ ' + euro(l2) + ' für die Kiste'); } }
+      var c = J.auto; if (c.wrack || c.weg) return fertig(false, 'Die Kiste ist hin, das Geld auch.'); if (G.auto === c) { J.uhr += dt; if (J.sterne && J.uhr > 9) { for (; J.sterne > 0; J.sterne--) P.plus(); U.meldung('\ud83d\udc6e Jemand hat gesungen. Die Polizei weiß Bescheid!', 3); } if (d < 5.5 && v < 2.2) { var l2 = J.lohn; ST.kisten++; dazu(l2); return fertig(true, '\u2728 ' + euro(l2) + ' für die Kiste'); } }
       text('<b>' + KISTEN[J.nr].n + '</b><br>' + (G.auto === c ? Math.round(d) + ' m · ' + euro(J.lohn) : 'Steig in den Lieferwagen'));
     }
   }
   var textAlt = ''; function text(h) { lauf.classList.add('uw-zeig'); if (h !== textAlt) { textAlt = h; lauf.innerHTML = h; } }
 
-  // ── Übersicht: alles auf einen Blick, mit Zurücksetzen und Rückgängig ──
+  // \u2500\u2500 Übersicht: alles auf einen Blick, mit Zurücksetzen und Rückgängig \u2500\u2500
   var frage = false, alt = null;
   B.geschaefte = function () { frage = false; auf(uebersicht); };
   function uebersicht() {
@@ -9401,11 +9421,11 @@ S.baueUnterwelt = function (root, U) {
     if (v) { h += '<div class="st-gruppe">In deiner Tasche (' + v + ' von ' + ST.tasche + ')</div>'; WARE.forEach(function (w) { var n = ST.ware[w.k]; if (n) h += kn(function () { nehmen(w); }, w.n + ' · ' + n + ' Tüten', w.w, 'Selbst nehmen'); }); }
     h += '<div class="st-gruppe">Treffpunkte (farbige Punkte auf der Karte)</div><div class="st-hilfe"><b style="color:#ff6fb0">C</b> Club Samt, davor die Damen<br><b style="color:#7fd08a">D</b> Mücke am Park, Schotter am Hafen, Doktor Lila am Südkai<br><b style="color:#f0b45a">W</b> Tante Trude am Hafen: Waffen und Kisten</div>';
     if (J) h += kn(function () { fertig(false, 'Fahrt abgebrochen.'); zu(); }, 'Laufende Fahrt abbrechen', 'Kostet dich nur den Lohn');
-    h += alt ? kn(function () { ST = alt; alt = null; merken(); geldMalen(); }, '↩ Rückgängig', 'Holt deine Geschäfte zurück') : frage ? '<p class="uw-sagt">' + (S.kasse ? 'Ware, Rang und Club sind dann weg. Geld, Waffen und Geschichte bleiben.' : 'Ware, Rang, Club und dieses Konto sind dann weg. Waffen und Geschichte bleiben.') + '</p>' + kn(function () { alt = ST; ST = JSON.parse(JSON.stringify(NEU)); ST.t = alt.t; frage = false; J = null; ring.visible = false; lauf.classList.remove('uw-zeig'); merken(); geldMalen(); }, 'Ja, zurücksetzen') + kn(function () { frage = false; }, 'Nein, alles behalten') : kn(function () { frage = true; }, '↺ Geschäfte zurücksetzen', 'Fragt vorher noch einmal nach');
-    return h + '<button type="button" class="st-gross" data-zu>▶ Weiterspielen</button>';
+    h += alt ? kn(function () { ST = alt; alt = null; merken(); geldMalen(); }, '\u21a9 Rückgängig', 'Holt deine Geschäfte zurück') : frage ? '<p class="uw-sagt">' + (S.kasse ? 'Ware, Rang und Club sind dann weg. Geld, Waffen und Geschichte bleiben.' : 'Ware, Rang, Club und dieses Konto sind dann weg. Waffen und Geschichte bleiben.') + '</p>' + kn(function () { alt = ST; ST = JSON.parse(JSON.stringify(NEU)); ST.t = alt.t; frage = false; J = null; ring.visible = false; lauf.classList.remove('uw-zeig'); merken(); geldMalen(); }, 'Ja, zurücksetzen') + kn(function () { frage = false; }, 'Nein, alles behalten') : kn(function () { frage = true; }, '\u21ba Geschäfte zurücksetzen', 'Fragt vorher noch einmal nach');
+    return h + '<button type="button" class="st-gross" data-zu>\u25b6 Weiterspielen</button>';
   }
 
-  // ── Ansprechen, Karte, Takt ──
+  // \u2500\u2500 Ansprechen, Karte, Takt \u2500\u2500
   B.ansprechen = function () { var d = B.nah; if (!d || J && d === J) return false; if (d.k === 'tuer') { auf(club); return true; } if (d.p) { d.p.h = Math.atan2(-(SP.z - d.p.z), SP.x - d.p.x); } auf(d.k === 'club' ? club : d.k === 'dame' ? dame(d) : d.k === 'dealer' ? dealer(d) : haendlerin); return true; };
   B.karte = function () { var l = [{ x: CLUBTUER.x, z: CL.z + 2, b: 'C', f: '#ff6fb0' }, { x: WH.x, z: WH.z, b: 'W', f: '#f0b45a' }]; DEAL.forEach(function (d) { l.push({ x: d.x, z: d.z, b: 'D', f: '#7fd08a' }); }); if (J) { var z = J.art === 'kiste' && G.auto !== J.auto ? J.auto : J; l.push({ x: z.x, z: z.z, b: '', f: '#ff5aa8', ziel: true }); } return l; };
   B.geld = geld; B.dazu = dazu; B.stand = function () { return ST; }; B.orte = PL; B.auftrag = function () { return J; };
@@ -9416,28 +9436,28 @@ S.baueUnterwelt = function (root, U) {
       u1 = 0.35; uSp += 0.35; if (uSp > 12) { uSp = 0; merken(); } geldMalen(); PL.forEach(leben); var nz = W.z ? W.z.nacht || 0 : 1; B.hof[0].material.opacity = 0.15 + 0.35 * nz; B.hof[1].material.opacity = 0.05 + 0.45 * nz;
       L.liste.forEach(function (p) { if (p.zustand !== 'tot') { p.geldWeg = false; return; } if (p.geldWeg || p === SP) return; p.geldWeg = true; if (p.heilig || Math.hypot(p.x - SP.x, p.z - SP.z) > 60) return; if (rnd() < 0.75) legen(p.x, p.z, p.art === 'polizist' ? 60 + rnd() * 140 | 0 : p.a && p.a.typ === 'm_anzug' ? 50 + rnd() * 160 | 0 : 8 + rnd() * 70 | 0); });
     }
-    var i, weg = false; for (i = bu.length - 1; i >= 0; i--) { var b = bu[i]; b.t -= dt; if (b.t < 0) { bu.splice(i, 1); weg = true; } else if (!G.auto && !G.heli && G.tot <= 0 && Math.hypot(b.x - SP.x, b.z - SP.z) < 1.15) { bu.splice(i, 1); weg = true; dazu(b.n); if (Tn.nimm) Tn.nimm(); U.meldung('＋ ' + euro(b.n), 1.3); } } if (weg) stapel();
+    var i, weg = false; for (i = bu.length - 1; i >= 0; i--) { var b = bu[i]; b.t -= dt; if (b.t < 0) { bu.splice(i, 1); weg = true; } else if (!G.auto && !G.heli && G.tot <= 0 && Math.hypot(b.x - SP.x, b.z - SP.z) < 1.15) { bu.splice(i, 1); weg = true; dazu(b.n); if (Tn.nimm) Tn.nimm(); U.meldung('\uff0b ' + euro(b.n), 1.3); } } if (weg) stapel();
     B.nah = null; if (!G.auto && !G.heli && G.tot <= 0) { var bd = 2.3; PL.forEach(function (d) { if (!d.p || d.p.zustand !== 'amt') return; var e = Math.hypot(d.p.x - SP.x, d.p.z - SP.z), z = Math.atan2(-(SP.z - d.p.z), SP.x - d.p.x); if (d.k !== 'tuer') d.p.h += wrap((e < 5 ? z : d.h) - d.p.h) * Math.min(1, dt * 4); if (e < bd) { bd = e; B.nah = d; } }); if (Math.hypot(CLUBTUER.x - SP.x, CLUBTUER.z - SP.z) < Math.min(1.9, bd + 0.4)) B.nah = CLUBTUER; }
     var dc = Math.hypot(CLUBTUER.x - SP.x, CLUBTUER.z - SP.z); if (dc < 26 && Tn.clubtakt) { takt -= dt; if (takt <= 0) { takt += 0.476; if (takt < 0) takt = 0.476; Tn.clubtakt(dc, tn++); } }
   };
   return B;
 };
 })();
-;/* Neon-City – dezente Untertitel: eine Zeile ganz unten, ohne Kasten. Wer in deiner Nähe ist, sagt ab und zu etwas; die Geschichte kann mitreden.
-   S.baueUntertitel(root, U) → { sag(name, text, wichtig), tick(dt), an }   ·   überall erreichbar als S.sag(name, text, wichtig) */
+;/* Neon-City \u2013 dezente Untertitel: eine Zeile ganz unten, ohne Kasten. Wer in deiner Nähe ist, sagt ab und zu etwas; die Geschichte kann mitreden.
+   S.baueUntertitel(root, U) \u2192 { sag(name, text, wichtig), tick(dt), an }   ·   überall erreichbar als S.sag(name, text, wichtig) */
 (function () {
 'use strict';
 var S = window.Stadt = window.Stadt || {};
 var CSS = '.st-ut{position:absolute;z-index:4;left:50%;bottom:calc(8px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:min(620px,46vw);text-align:center;font-size:16px;line-height:1.35;color:#fff;text-shadow:0 0 3px #000,0 1px 4px #000,0 0 12px rgba(0,0,0,.9);opacity:0;transition:opacity .25s;pointer-events:none}.st-ut.st-zeig{opacity:1}.st-ut b{color:#ffcf86;font-weight:600}.st-hoeher .st-ut{bottom:calc(46px + env(safe-area-inset-bottom))}.st-klein .st-ut{font-size:13px;line-height:1.25;max-width:calc(100vw - 24px);bottom:calc(5px + env(safe-area-inset-bottom))}@media (max-width:900px){:not(.st-klein)>.st-ut{max-width:calc(100vw - 24px);width:max-content;bottom:232px}}@media (orientation:landscape){.st-klein .st-ut{left:calc(164px + env(safe-area-inset-left));transform:none;max-width:calc(100vw - 164px - 316px)}}';
 var T = {
   dame: ['Na, Fremder? Kalte Nacht.', 'Bleib doch kurz stehen.', 'Schicke Jacke. Echt Leder?', 'Du läufst jetzt schon zum dritten Mal vorbei.', 'Ich beiß nicht. Meistens.', 'Hast du mal Feuer?'],
-  tuer: ['Heute nur mit guter Laune.', 'Waffe stecken lassen, dann darfst du rein.', 'Drinnen wird nicht geschossen.', 'Gästeliste? Kein Problem, Schein tut’s auch.'],
+  tuer: ['Heute nur mit guter Laune.', 'Waffe stecken lassen, dann darfst du rein.', 'Drinnen wird nicht geschossen.', 'Gästeliste? Kein Problem, Schein tut\u2019s auch.'],
   dealer: ['Psst. Brauchst du was?', 'Nicht so laut. Komm näher.', 'Frische Ware. Frag nicht, woher.', 'Bist du von der Polizei? Du musst das sagen.'],
   waffe: ['Na, Kindchen? Brauchst du was Großes?', 'Alles poliert, alles geladen.', 'Umtausch nur mit Fingern dran.'],
   polizei: ['Stehen bleiben! Polizei!', 'Hände, wo ich sie sehen kann!', 'Verdächtiger flüchtet, wir bleiben dran.', 'Zentrale, wir brauchen Verstärkung!', 'Runter von der Straße!'],
   bestatter: ['Der Nächste, bitte.', 'Wieder einer. Viel los heute.', 'Vorsichtig, der Rücken.', 'Mein Beileid. Gehören Sie dazu?', 'Bei dem fehlt was. Schau mal da drüben.'],
   angst: ['Hilfe! Der hat eine Waffe!', 'Oh nein, oh nein, oh nein!', 'Lauft!', 'Ruf doch einer die Polizei!', 'Ich hab Kinder! Und eine Katze!', 'Nicht schon wieder!'],
-  passant: ['Pass doch auf, wo du hinläufst.', 'Die Miete ist schon wieder teurer.', 'Hast du das Hupen heute Nacht gehört?', 'Ich brauch erst mal einen Kaffee.', 'Früher war hier nur ein Bäcker.', 'Irgendwo brennt’s. Riechst du das?', 'Der Bus kommt nie pünktlich.', 'Nein, Schatz, ich bin gleich zu Hause.']
+  passant: ['Pass doch auf, wo du hinläufst.', 'Die Miete ist schon wieder teurer.', 'Hast du das Hupen heute Nacht gehört?', 'Ich brauch erst mal einen Kaffee.', 'Früher war hier nur ein Bäcker.', 'Irgendwo brennt\u2019s. Riechst du das?', 'Der Bus kommt nie pünktlich.', 'Nein, Schatz, ich bin gleich zu Hause.']
 };
 S.baueUntertitel = function (root, U) {
   if (!document.getElementById('ut-css')) { var st = document.createElement('style'); st.id = 'ut-css'; st.textContent = CSS; document.head.appendChild(st); }
@@ -9462,9 +9482,9 @@ S.baueUntertitel = function (root, U) {
   return B;
 };
 })();
-;/* Neon-City – seltene Gäste: nachts ein Ufo über der Straße mit Besatzung, am Hafen Krebsmenschen aus dem Wasser (sonst aus dem Gully).
-   Kommt von selbst nur selten und nur nachts; unter „Freidrehen“ jederzeit rufbar.
-   S.baueBesuch(U) → { tick(dt), ufo(), krebse(), weg(), schuss(x,z,dx,dz,sm,weit), knall(x,z,r), karte(), J, K, stand, an }
+;/* Neon-City \u2013 seltene Gäste: nachts ein Ufo über der Straße mit Besatzung, am Hafen Krebsmenschen aus dem Wasser (sonst aus dem Gully).
+   Kommt von selbst nur selten und nur nachts; unter \u201eFreidrehen\u201c jederzeit rufbar.
+   S.baueBesuch(U) \u2192 { tick(dt), ufo(), krebse(), weg(), schuss(x,z,dx,dz,sm,weit), knall(x,z,r), karte(), J, K, stand, an }
    Die Gäste sind ganz normale Figuren (Treffer, Umfallen, Zerfetzen wie bei allen), Köpfe, Panzer und Scheren hängen an den Knochen. */
 (function () {
 'use strict';
@@ -9477,7 +9497,7 @@ S.baueBesuch = function (U) {
   function weich(v, a, b) { v = klemm((v - a) / (b - a), 0, 1); return v * v * (3 - 2 * v); }
   function welle(x, y, z) { return 0.5 + 0.2 * Math.sin(x * 41 + 3 * Math.sin(z * 23)) + 0.18 * Math.sin(y * 53 + 2 * Math.sin(x * 31)) + 0.12 * Math.sin(z * 97 + y * 71); }
 
-  // ───────── Formen aus Kurven: glatte Flächen mit echten Normalen ─────────
+  // \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Formen aus Kurven: glatte Flächen mit echten Normalen \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   function flaeche(nu, nv, f, farbe) {
     var p = [], n = [], c = [], ix = [], i, j, h = 1e-3, mx = 0, my = 0, mz = 0, su = 0;
     for (j = 0; j <= nv; j++) for (i = 0; i <= nu; i++) {
@@ -9507,7 +9527,7 @@ S.baueBesuch = function (U) {
   function teil(teile, mat, max) { var m = new T.InstancedMesh(geo(teile), mat, max); m.count = 0; m.visible = false; m.frustumCulled = false; m.castShadow = m.receiveShadow = true; W.szene.add(m); return { m: m, n: 0 }; }
   function setz(t, mm) { t.m.setMatrixAt(t.n++, mm); }
 
-  // ───────── Die Besucher von oben ─────────
+  // \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Die Besucher von oben \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   var HAUT = fb('#8b978f'), HAUTD = fb('#5b6660'), HAUTH = fb('#b3bdb2');
   var schaedel = ei(0.012, 0.135, 0, 0.150, 0.178, 0.132, function (q, t) { var s = weich(t, -1.05, 0.45), au = 0; q[2] *= 0.30 + 0.70 * s; q[0] = q[0] * (0.44 + 0.56 * s) - 0.055 * Math.max(0, t) + 0.018 * (1 - s); if (q[0] > 0) { au = Math.exp(-Math.pow((t + 0.02) / 0.30, 2)) * Math.exp(-Math.pow((Math.abs(q[2]) - 0.062) / 0.040, 2)); q[0] -= 0.020 * au; q[0] += 0.008 * Math.exp(-Math.pow((t - 0.42) / 0.16, 2)); } return q; });
   function hautF(u, v, x, y, z) { var w = welle(x, y, z), c = mix(HAUT, HAUTD, weich(w, 0.55, 0.95) * 0.55); c = mix(c, HAUTH, weich(y, 0.22, 0.33) * 0.5); var au = Math.exp(-Math.pow((y - 0.132) / 0.045, 2) - Math.pow((Math.abs(z) - 0.060) / 0.042, 2)) * (x > 0.02 ? 1 : 0); return mix(c, fb('#2c3331'), au * 0.62); }
@@ -9520,7 +9540,7 @@ S.baueBesuch = function (U) {
       aGeraet = teil([flaeche(nn(14), 6, rohr([[0, -0.04, 0], [0.002, -0.10, 0], [0.006, -0.20, 0]], [0.050, 0.058, 0.046], 1, [0, 0, 1]), ein('#2b3136')), flaeche(10, 6, rohr([[0.050, -0.05, 0], [0.058, -0.16, 0], [0.050, -0.31, 0]], [0.016, 0.026, 0.012], 1, [0, 0, 1]), ein('#8d979c'))], new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.75, envMapIntensity: 1.3 }), MAXB),
       aKern = teil([flaeche(8, 6, ei(0.052, -0.315, 0, 0.018, 0.020, 0.018), ein('#7dffe4'))], leuchtM, MAXB);
 
-  // ───────── Die Krebsmenschen ─────────
+  // \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Die Krebsmenschen \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   var KR = fb('#8e2c17'), KD = fb('#46130c'), KH = fb('#c9642f'), KB = fb('#cdb48c'), KS = fb('#150b08');
   function schale(u, v, x, y, z) { var w = welle(x * 0.8, y * 0.8, z * 0.8), c = mix(KR, KD, weich(w, 0.42, 0.85)); c = mix(c, KH, weich(welle(x * 2.3 + 1, y * 2.1, z * 2.2), 0.70, 0.95) * 0.7); return c; }
   function scherF(sp0, sp1) { return function (u, v, x, y, z) { return mix(mix(schale(u, v, x, y, z), KB, x < 0 && y > -0.3 ? 0.10 : 0), KS, weich(v, sp0, sp1)); }; }
@@ -9572,11 +9592,11 @@ S.baueBesuch = function (U) {
   }
   function hin(p) { return p.zustand === 'tot' || p.zustand === 'x' || p.zustand === 'faellt' || p.zustand === 'liegt'; }
   function beute(g) {   // einmal, sobald ein Gast erledigt ist
-    g.tot = true; g.p.schwebt = null; var geld = g.art === 'alien' ? 250 + (rnd() * 5 | 0) * 50 : 150 + (rnd() * 4 | 0) * 50; B.stand[g.art]++; if (U.UW && U.UW.dazu) { U.UW.dazu(geld); U.meldung('✨ ' + (g.art === 'alien' ? 'Fremde Technik' : 'Perlen') + ' verkauft: ' + geld + ' €', 1.8); } if (Tn.nimm) Tn.nimm();
+    g.tot = true; g.p.schwebt = null; var geld = g.art === 'alien' ? 250 + (rnd() * 5 | 0) * 50 : 150 + (rnd() * 4 | 0) * 50; B.stand[g.art]++; if (U.UW && U.UW.dazu) { U.UW.dazu(geld); U.meldung('\u2728 ' + (g.art === 'alien' ? 'Fremde Technik' : 'Perlen') + ' verkauft: ' + geld + ' \u20ac', 1.8); } if (Tn.nimm) Tn.nimm();
   }
   function entlassen(g) { var p = g.p; g.tot = true; p.schwebt = null; if (p.a === g.a) { p.fest = p.gegner = false; p.zustand = 'x'; p.art = 'fahrer'; p.a = null; } }
 
-  // ───────── Das Ufo ─────────
+  // \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Das Ufo \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   var HOCH = 8.8, ufo = new T.Group(); var GR = handy ? 0.50 : 0.64; ufo.scale.setScalar(GR); ufo.visible = false; ufo.rotation.order = 'YXZ'; W.szene.add(ufo);
   function blech() {
     var c = document.createElement('canvas'); c.width = 1024; c.height = 512; var x = c.getContext('2d'), i, y; x.fillStyle = '#9aa2a6'; x.fillRect(0, 0, 1024, 512);
@@ -9658,18 +9678,18 @@ S.baueBesuch = function (U) {
       if (!J.opfer && !J.geholt && J.t > 1.2 && J.t < 3) { var o = opferSuchen(J); if (o) { J.opfer = o; o.fest = true; o.zustand = 'amt'; o.k = o.k && o.k.gl ? null : o.k; o.gehZu = null; J.oy = o.y || 0; J.ot = 0; } }
       if (J.opfer) { var p = J.opfer; J.ot += dt; if (hin(p) || p.zustand !== 'amt') { p.schwebt = null; p.fest = false; J.opfer = null; J.geholt = 1; } else { p.tempo = 0; var zx = J.x - p.x, zz = J.z - p.z, zl = Math.hypot(zx, zz); if (zl > 0.15) { var zv = Math.min(zl, dt * 7); p.x += zx / zl * zv; p.z += zz / zl * zv; } J.oy += dt * (zl > 1 ? 0.8 : 4.2); p.schwebt = J.oy; if (J.oy > J.y - 2) { p.schwebt = null; L.zivil(p, U.blick || SP); J.opfer = null; J.geholt = 2; if (S.sag) S.sag('Passantin', 'Habt ihr das gesehen? Der ist einfach weg!', true); } } }
       if (J.noch > 0 && J.t > 3.2 && !J.opfer && (J.rein = (J.rein || 0) - dt) <= 0) { J.rein = 1.25; J.noch--; var w = J.noch * 2.1, g = gast('alien', J.x + Math.cos(w) * 1.1, J.z + Math.sin(w) * 1.1, -PI / 2 + (rnd() - 0.5)); if (g) { g.ph = 'runter'; g.y = J.y - 2.4; g.p.schwebt = g.y; J.mann.push(g); } }
-      var leben = J.mann.filter(function (g2) { return !g2.tot; }).length; if (J.noch <= 0 && !leben) { J.ph = 'weg'; J.t = 0; if (J.mann.length && J.mann.every(function (g3) { return hin(g3.p) || g3.tot; })) { if (U.UW && U.UW.dazu) U.UW.dazu(1500); U.meldung('👽 Besatzung erledigt: 1.500 € extra', 2.6); } } else if (J.t > 95 || dS > 95) { J.ph = 'holt'; J.t = 0; }
+      var leben = J.mann.filter(function (g2) { return !g2.tot; }).length; if (J.noch <= 0 && !leben) { J.ph = 'weg'; J.t = 0; if (J.mann.length && J.mann.every(function (g3) { return hin(g3.p) || g3.tot; })) { if (U.UW && U.UW.dazu) U.UW.dazu(1500); U.meldung('\ud83d\udc7d Besatzung erledigt: 1.500 \u20ac extra', 2.6); } } else if (J.t > 95 || dS > 95) { J.ph = 'holt'; J.t = 0; }
     }
     else if (J.ph === 'holt') { auf = 1; if (!J.mann.some(function (g4) { return !g4.tot; }) || J.t > 26) { J.ph = 'weg'; J.t = 0; } }
     else if (J.ph === 'weg') { auf = 1 - weich(J.t, 0, 0.7); if (J.t > 1) { J.vy += dt * 26; J.y += J.vy * dt; J.x += J.sx * 0.02 * J.vy * dt; neigZ = -0.25 * weich(J.vy, 0, 20) * (J.sx > 0 ? 1 : -1); } if (J.y > 130) { schliessen(J); return; } }
-    else if (J.ph === 'sturz') { J.vy -= 13 * dt; J.y += J.vy * dt; neigX = Math.min(0.32, J.t * 0.25); neigZ = 0.2 * Math.sin(J.t * 3); if (rnd() < dt * 40) FX.rauch(J.x + (rnd() - 0.5) * 5, J.y, J.z + (rnd() - 0.5) * 5, 2, true, 1); if (rnd() < dt * 26) FX.feuer(J.x + (rnd() - 0.5) * 5, J.y, J.z + (rnd() - 0.5) * 5, 3, 1.6); if (J.y < J.boden + 0.8) { J.y = J.boden + 0.72; J.ph = 'wrack'; J.t = 0; J.nx = neigX * 0.5; J.nz = neigZ * 0.6; U.knall(J.x, J.boden + 1, J.z, 12, 1, null); [[1.7, 1.2], [-2.1, 0.4], [0.4, -1.9]].forEach(function (q) { FX.brenne(J.x + q[0], J.boden + 1.1, J.z + q[1], 1.5, 26); }); if (U.UW && U.UW.dazu) U.UW.dazu(5000); U.meldung('👽 Ufo abgeschossen: 5.000 €', 3); } }
+    else if (J.ph === 'sturz') { J.vy -= 13 * dt; J.y += J.vy * dt; neigX = Math.min(0.32, J.t * 0.25); neigZ = 0.2 * Math.sin(J.t * 3); if (rnd() < dt * 40) FX.rauch(J.x + (rnd() - 0.5) * 5, J.y, J.z + (rnd() - 0.5) * 5, 2, true, 1); if (rnd() < dt * 26) FX.feuer(J.x + (rnd() - 0.5) * 5, J.y, J.z + (rnd() - 0.5) * 5, 3, 1.6); if (J.y < J.boden + 0.8) { J.y = J.boden + 0.72; J.ph = 'wrack'; J.t = 0; J.nx = neigX * 0.5; J.nz = neigZ * 0.6; U.knall(J.x, J.boden + 1, J.z, 12, 1, null); [[1.7, 1.2], [-2.1, 0.4], [0.4, -1.9]].forEach(function (q) { FX.brenne(J.x + q[0], J.boden + 1.1, J.z + q[1], 1.5, 26); }); if (U.UW && U.UW.dazu) U.UW.dazu(5000); U.meldung('\ud83d\udc7d Ufo abgeschossen: 5.000 \u20ac', 3); } }
     else if (J.ph === 'wrack') { neigX = J.nx; neigZ = J.nz; [SP].concat(A.liste).forEach(function (o2) { if (o2.weg || (o2 === SP && (G.auto || G.heli))) return; var dx = o2.x - J.x, dz = o2.z - J.z, d = Math.hypot(dx, dz), r2 = o2 === SP ? 4.2 : 5.3; if (d < r2 && d > 0.01) { o2.x = J.x + dx / d * r2; o2.z = J.z + dz / d * r2; if (o2.vx != null && o2 !== SP) { o2.vx *= 0.8; o2.vz *= 0.8; } } }); if (J.t > 60 && dS > 70) { schliessen(J); return; } }
     var tot = J.ph === 'wrack' || J.ph === 'sturz'; J.dreh = (J.dreh || 0) + (tot ? 0 : dt * 0.12); ufo.position.set(sx, J.y, sz); ufo.rotation.set(neigX, J.dreh, neigZ); var pu = tot ? (J.ph === 'wrack' ? 0.04 : rnd() * 0.6) : 0.72 + 0.28 * Math.sin(t * 2.2); ringM.color.setRGB(0.40 * pu, 1.05 * pu, 0.88 * pu); linse.material.color.setRGB(0.20 + 0.75 * auf, 0.35 + 1.1 * auf, 0.32 + 0.95 * auf); innen.material.color.setRGB(0.5 * pu, pu, 0.92 * pu); kuppel.material.emissiveIntensity = tot ? 0.03 : 0.5;
     kegel.visible = schein.visible = auf > 0.01; if (kegel.visible) { var h = J.y - 0.9 * GR - J.boden; kegel.position.set(sx, J.y - 0.9 * GR, sz); kegel.scale.set(1, h, 1); kegelM.uniforms.uT.value = t; kegelM.uniforms.uK.value = auf * (W.zeitName === 'tag' ? 0.55 : 1); schein.position.set(sx, J.boden + 0.04, sz); schein.material.opacity = auf * (W.zeitName === 'tag' ? 0.32 : 0.46); if (!tot && dS < 60) FX.blitz(sx, J.boden + 3.5, sz, 8 * auf, 0x8affe6, 0.05); }
     if (!tot && (J.ton -= dt) < 0) { J.ton = 0.55; if (Tn.ufo) Tn.ufo(Math.hypot(dS, J.y - 14) * 0.9); } J.mann.forEach(function (g5) { alienTick(g5, J, dt); }); abstossen(J.mann); if (!tot && J.ph === 'steht' && (J.pan = (J.pan || 0) - dt) < 0) { J.pan = 2; L.panik(J.x, J.z, 13); } J.ziehX = sx; J.ziehZ = sz;
   }
 
-  // ───────── Krebsmenschen ─────────
+  // \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Krebsmenschen \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   B.krebse = function () {
     if (B.K) return false; if (handy && B.J) B.weg(); var n = handy ? 4 : 6, l = [], wasser = (SP.z < -M.rand + 75 && !(W.land && W.land.draussen(SP.x, SP.z))), i, v; for (i = 0; i < n; i++) for (v = 0; v < 60; v++) {
       var x, z; if (wasser) { x = klemm(SP.x + (i - (n - 1) / 2) * 3.4 + (rnd() - 0.5) * 3 * (1 + v * 0.3), -M.kante + 4, M.kante - 4); z = -M.rand + 1.9; } else { var w = rnd() * 2 * PI, d = 8 + rnd() * 12; x = SP.x + Math.cos(w) * d; z = SP.z + Math.sin(w) * d; if (W.bodenHoehe(x, z) > 0.06) continue; }
@@ -9692,7 +9712,7 @@ S.baueBesuch = function (U) {
   function krebsAlle(K, dt) {
     K.t += dt; if (K.plan.length && (K.rein -= dt) <= 0) { K.rein = 0.45; var o = K.plan.shift(), g = gast('krebs', o.x, o.z, K.wasser ? -PI / 2 : rnd() * 6); if (g) { g.ph = 'raus'; g.y = K.wasser ? -1.9 : -2.0; g.heim = o; g.p.schwebt = g.y; K.leute.push(g); } if (K.wasser) spritzen(o.x, -M.rand - 0.4, 14); else FX.staub(o.x, 0.2, o.z); }
     K.leute.forEach(function (g2) { krebsTick(g2, K, dt); }); abstossen(K.leute); var l = K.leute.filter(function (g3) { return !g3.tot; }).length; if ((K.pan = (K.pan || 0) - dt) < 0 && K.ph === 'los') { K.pan = 1.6; K.leute.forEach(function (g4) { if (!g4.tot) L.panik(g4.p.x, g4.p.z, 7); }); }
-    if (K.ph === 'los' && !K.plan.length && l && (K.t > 100 || Math.hypot(SP.x - K.leute[0].heim.x, SP.z - K.leute[0].heim.z) > 110)) K.ph = 'heim'; if (!K.plan.length && !l) { if (K.ph === 'los') { if (U.UW && U.UW.dazu) U.UW.dazu(1000); U.meldung('🦀 Alle Krebsmenschen erledigt: 1.000 € extra', 2.6); } K.ph = 'heim'; K.zu = (K.zu || 0) + dt; if (K.zu > 1.2) { B.K = null; uhr = 560 + rnd() * 360; lochMalen(null); return; } } lochMalen(K);
+    if (K.ph === 'los' && !K.plan.length && l && (K.t > 100 || Math.hypot(SP.x - K.leute[0].heim.x, SP.z - K.leute[0].heim.z) > 110)) K.ph = 'heim'; if (!K.plan.length && !l) { if (K.ph === 'los') { if (U.UW && U.UW.dazu) U.UW.dazu(1000); U.meldung('\ud83e\udd80 Alle Krebsmenschen erledigt: 1.000 \u20ac extra', 2.6); } K.ph = 'heim'; K.zu = (K.zu || 0) + dt; if (K.zu > 1.2) { B.K = null; uhr = 560 + rnd() * 360; lochMalen(null); return; } } lochMalen(K);
   }
 
   B.weg = function () { if (B.J && (B.J.ph === 'steht' || B.J.ph === 'an')) { B.J.noch = 0; B.J.ph = 'holt'; B.J.t = 0; } if (B.K) { B.K.plan = []; B.K.ph = 'heim'; } };
@@ -9706,8 +9726,8 @@ S.baueBesuch = function (U) {
   return B;
 };
 })();
-;/* Neon-City – Gegner und Mitspieler der Geschichte: Krolls Leute zu Fuß (Schläger bis Leibwache), Banden-Autos, Rennfahrer, Konvois,
-   Begleiter. Fahren sauber über das Straßennetz. S.baueGegner(u) → Q { mann(typ, x, z, o), wagen(key, x, z, h, o), figur(wer, x, z, h),
+;/* Neon-City \u2013 Gegner und Mitspieler der Geschichte: Krolls Leute zu Fuß (Schläger bis Leibwache), Banden-Autos, Rennfahrer, Konvois,
+   Begleiter. Fahren sauber über das Straßennetz. S.baueGegner(u) \u2192 Q { mann(typ, x, z, o), wagen(key, x, z, h, o), figur(wer, x, z, h),
    pfad(x0, z0, x1, z1), pfadKnoten(liste), laerm(x, z, r), weg(d), tick(dt) } */
 (function () {
 'use strict';
@@ -9717,7 +9737,7 @@ function wrap(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a 
 function wahl(l) { return l[(Math.random() * l.length) | 0]; }
 var HAUT = ['#e8bd9b', '#dba883', '#c98f68', '#a56f4a', '#7c4f33'], HAAR = ['#17120f', '#2a1c14', '#54392a', '#6e4a2c'];
 
-// Alle Krolls Leute tragen Weinrot – von oben sofort zu erkennen
+// Alle Krolls Leute tragen Weinrot \u2013 von oben sofort zu erkennen
 var ROT = '#7d1d25', ROT2 = '#94262f';
 var TYP = {
   schlaeger: { name: 'Schläger', w: 'schlaeger', hp: 75, nah: true, v: 4.9, sm: 13, a: function () { return { typ: 'm_hoodie', oben: ROT, unten: '#23262c', schuh: '#1a1a1c', frisur: wahl(['m_glatze', 'm_muetze', 'm_stoppel']), hut: '#1b1c20', bart: 0.7 }; } },
@@ -9741,7 +9761,7 @@ var WER = {
 S.baueGegner = function (u) {
   var T = window.THREE, W = u.W, A = u.A, L = u.L, V = u.V, H = u.H, Tn = u.Tn, SP = u.SP, G = u.G, P = u.P, FX = u.fx, M = S.M, rnd = Math.random, Q = { leute: [], autos: [], typen: TYP, wer: WER, haerte: 1 };
 
-  // ── Straßennetz: Wege von A nach B auf der rechten Spur ──
+  // \u2500\u2500 Straßennetz: Wege von A nach B auf der rechten Spur \u2500\u2500
   var LI = M.linien, AB = M.str / 2 + 4.6;
   function spur(a, b, raus) { var dx = Math.sign(b[0] - a[0]), dz = Math.sign(b[1] - a[1]), k = raus ? a : b, s = raus ? AB : -AB; return { x: LI[k[0]] + dx * s - dz * M.spur, z: LI[k[1]] + dz * s + dx * M.spur, r: 5 }; }
   Q.pfadKnoten = function (k) { var l = []; for (var i = 0; i < k.length - 1; i++) { if (k[i][0] === k[i + 1][0] && k[i][1] === k[i + 1][1]) continue; l.push(spur(k[i], k[i + 1], true), spur(k[i], k[i + 1], false)); } return l; };
@@ -9761,10 +9781,10 @@ S.baueGegner = function (u) {
   };
   Q.sicht = function (x, z, tx, tz) { var dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz); return d < 0.5 || W.strahl(x, z, dx / d, dz / d, d) > d - 1.2; };
 
-  // ── Freie Stelle in der Nähe finden ──
+  // \u2500\u2500 Freie Stelle in der Nähe finden \u2500\u2500
   Q.frei = function (x, z, r, min) { r = r || 0.5; for (var d = min || 0; d < 40; d += 1.1) for (var i = 0, n = d < 0.1 ? 1 : 14; i < n; i++) { var w = i / n * 6.283 + d, px = x + Math.cos(w) * d, pz = z + Math.sin(w) * d; if (Math.abs(px) > (W.land ? W.land.gr - 30 : M.rand - 3) || Math.abs(pz) > (W.land ? W.land.gr - 30 : M.rand - 3) || W.schieb(px, pz, r)) continue; if (A.liste.some(function (c) { return !c.weg && Math.hypot(c.x - px, c.z - pz) < c.typ.L / 2 + r; })) continue; return [px, pz]; } return [x, z]; };
 
-  // ── Personen ──
+  // \u2500\u2500 Personen \u2500\u2500
   Q.figur = function (wer, x, z, h, o) { var f = WER[wer], p = L.figur(x, z, h || 0, Object.assign({}, f.a), Object.assign({ art: 'figur', dick: f.dick, s: f.s, alt: f.alt, heilig: true }, o)); if (!p) return null; p.wer = wer; p.ruhe = true; Q.leute.push(p); return p; };
   Q.mann = function (typ, x, z, o) {
     o = o || {}; var t = TYP[typ], a = t.a(); a.haut = a.haut || wahl(HAUT); a.haar = a.haar || wahl(HAAR);
@@ -9832,7 +9852,7 @@ S.baueGegner = function (u) {
     p.tempo = v; p.anlegen = 0;
   }
 
-  // ── Autos ──
+  // \u2500\u2500 Autos \u2500\u2500
   Q.wagen = function (key, x, z, h, o) {
     o = o || {}; var c = A.neuesAuto(key, { x: x, z: z, h: h || 0, zustand: o.steht ? 'park' : 'jagd', vx: 0, vz: 0, lack: o.lack }); c.y = W.bodenHoehe(x, z); c.schaden = 0; c.dreck = 0.05; c.fahrer = !o.steht; c.bande = o.art || 'bande'; c.mann = o.mann || 0; c.leute = o.leute || ['pistole']; c.steck = c.zurueck = 0; c.tempo0 = o.v || 13; c.schutz = o.schutz || 1; c.zielP = o.ziel || null; c.modus = o.modus || (o.pfad ? 'pfad' : 'jagd'); c.pfad = o.pfad || null; c.pi = 0; c.schub = o.schub || 3; c.kurve = o.kurve || 7.5; c.uhrS = 1.5; A.liste.push(c); Q.autos.push(c); return c;
   };
@@ -9866,10 +9886,10 @@ S.baueGegner = function (u) {
   Q.aussteigen = aussteigen;
   Q.lenke = lenke;
 
-  // ── Aufräumen ──
+  // \u2500\u2500 Aufräumen \u2500\u2500
   Q.weg = function (d) { if (!d) return; if (d.typ && d.typ.L) { d.bande = null; d.schutz = 1; var i = Q.autos.indexOf(d); if (i >= 0) Q.autos.splice(i, 1); if (d.zustand === 'jagd') { d.zustand = 'frei'; d.fahrer = false; } d.gehoertKeinem = true; return; } d.gehenLassen = true; };
 
-  // ── Waffen in der Hand, roter Ring unter den Gegnern ──
+  // \u2500\u2500 Waffen in der Hand, roter Ring unter den Gegnern \u2500\u2500
   var NM = 26, waff = {}, mW = new T.Matrix4(), rG = new T.RingGeometry(0.44, 0.53, 26).rotateX(-Math.PI / 2), ringe = new T.InstancedMesh(rG, new T.MeshBasicMaterial({ color: 0xff3b46, transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), 40); ringe.frustumCulled = false; ringe.count = 0; W.szene.add(ringe);
   function netz(k) { if (waff[k]) return waff[k]; var im = new T.InstancedMesh(V.geo(k), V.material, NM); im.frustumCulled = false; im.castShadow = true; im.count = 0; W.szene.add(im); return waff[k] = im; }
   function zeichnen() {
@@ -9898,8 +9918,8 @@ S.baueGegner = function (u) {
   void P; return Q;
 };
 })();
-;/* Neon-City – Anzeigen aus einem Guss: runde Karte mit Lebens- und Westenring, Waffenkarte mit Bild und Munition, Tacho,
-   Waffen-Übersicht (alle 26, auch die noch nicht gefundenen), Handy-Knöpfe und Daumen-Felder. S.baueAnzeige(root, u) → { … } */
+;/* Neon-City \u2013 Anzeigen aus einem Guss: runde Karte mit Lebens- und Westenring, Waffenkarte mit Bild und Munition, Tacho,
+   Waffen-Übersicht (alle 26, auch die noch nicht gefundenen), Handy-Knöpfe und Daumen-Felder. S.baueAnzeige(root, u) \u2192 { \u2026 } */
 (function () {
 'use strict';
 var S = window.Stadt = window.Stadt || {};
@@ -9941,7 +9961,7 @@ S.baueAnzeige = function (root, u) {
   if (!document.getElementById('st-css2')) { var st = el('style'); st.id = 'st-css2'; st.textContent = CSS; document.head.appendChild(st); }
   var W = u.W, V = u.V, H = u.H, G = u.G, SP = u.SP, A = u.A, M = S.M, handy = u.handy, Z = {};
   root.classList.toggle('st-klein', !!handy);
-  // ── Karte: einmal gemalt, danach nur noch Ausschnitt zeigen ──
+  // \u2500\u2500 Karte: einmal gemalt, danach nur noch Ausschnitt zeigen \u2500\u2500
   var KR = M.rand + 60, KS = 1024, f = KS / (2 * KR), plan = document.createElement('canvas'); plan.width = plan.height = KS;
   (function () {
     var x = plan.getContext('2d', { willReadFrequently: true }); function p(v) { return (v + KR) * f; } function r(x0, z0, x1, z1, c) { x.fillStyle = c; x.fillRect(p(x0), p(z0), (x1 - x0) * f, (z1 - z0) * f); }
@@ -9955,7 +9975,7 @@ S.baueAnzeige = function (root, u) {
   // Umland: eigener, gröberer Plan; die Straßen kommen beim Zeigen als scharfe Linien dazu
   var LD = W.land || null, plan2 = null, f2 = 0; if (LD) { plan2 = document.createElement('canvas'); plan2.width = plan2.height = 1024; f2 = 1024 / (2 * LD.gr); LD.karteMalen(plan2.getContext('2d'), function (v) { return (v + LD.gr) * f2; }, f2); }
   Z.plan = { stadt: plan, kr: KR, f: f, land: plan2 };
-  var box = el('div', 'st-kasten', '<div class="st-karteR"><canvas width="320" height="320"></canvas></div><div class="st-werte"><span title="Leben"><i>❤️</i><b></b></span><span title="Schutzweste"><i>🛡️</i><b></b></span></div>'); root.appendChild(box);
+  var box = el('div', 'st-kasten', '<div class="st-karteR"><canvas width="320" height="320"></canvas></div><div class="st-werte"><span title="Leben"><i>\u2764\ufe0f</i><b></b></span><span title="Schutzweste"><i>\ud83d\udee1\ufe0f</i><b></b></span></div>'); root.appendChild(box);
   var kc = box.querySelector('canvas'), kx = kc.getContext('2d'), wL = box.querySelectorAll('b')[0], wW = box.querySelectorAll('b')[1], zoom = 1;
   function karte() {
     var x = kx, R = 160, r = 138, w = G.heli ? 150 : G.auto ? 120 : 78; zoom += (w - zoom) * (zoom === 1 ? 1 : 0.06); var s = r / zoom; x.clearRect(0, 0, 320, 320);
@@ -9980,23 +10000,23 @@ S.baueAnzeige = function (root, u) {
   }
   var stE = el('div', 'st-sterne', new Array(7).join('<svg viewBox="0 0 24 24"><path d="M12 1.8l3.1 6.6 7.1.9-5.2 5 1.3 7.1L12 17.9l-6.3 3.5L7 14.3 1.8 9.3l7.1-.9z"/></svg>')); stE.title = 'So dringend sucht dich die Polizei'; var foE = el('div', 'st-fort', '<b></b>'), foB = foE.firstChild, foA = -1; stE.appendChild(foE); root.appendChild(stE); var stA = -1, stS = -1;
   function sterne() { var P = u.P, fo = P ? Math.round((P.fort || 0) * 100) : 0; if (fo !== foA) { foA = fo; foB.style.width = fo + '%'; } if (!P || (stA === P.stern && stS === P.sucht)) return; stA = P.stern; stS = P.sucht; root.classList.toggle('st-gesucht', !!(u.P && u.P.stern)); stE.classList.toggle('st-zeig', stA > 0); stE.classList.toggle('st-sucht', !!stS); for (var i = 0; i < 6; i++) stE.children[i].classList.toggle('st-an', i < stA); }
-  // ── Waffenkarte ──
+  // \u2500\u2500 Waffenkarte \u2500\u2500
   var wk = el('button', 'st-waffe st-glas', '<img alt=""><div><div class="st-wn"></div><div class="st-mu"></div></div><div class="st-lade"></div>'); wk.type = 'button'; wk.title = 'Alle Waffen zeigen'; root.appendChild(wk);
   var wi = wk.querySelector('img'), wn = wk.querySelector('.st-wn'), wm = wk.querySelector('.st-mu'), wl = wk.querySelector('.st-lade'), altB = '', altT = '';
   wk.addEventListener('pointerdown', function (e) { e.stopPropagation(); e.preventDefault(); }); wk.addEventListener('click', function () { if (G.heli) { H.waffeWechseln(); return; } if (G.auto && G.auto.typ.kette) return; Z.waffenwahl(); });
   function waffe() {
     var w = V.jetzt, h = V.hat[w.k], b, n, m, leer = false, la = 0;
     if (G.heli) { b = H.waffe ? 'raketen' : 'minigun'; n = H.waffe ? 'Raketen' : 'Bordkanone'; m = H.waffe ? Math.floor(G.heli.rak) + '<small>von 24</small>' : Math.floor(G.heli.mg) + '<small>Schuss</small>'; leer = (H.waffe ? G.heli.rak : G.heli.mg) < 1; }
-    else if (G.auto && G.auto.typ.kette) { b = 'panzer'; n = 'Bordkanone'; la = G.auto.lade > 0 ? 1 - G.auto.lade / 1.5 : 0; m = G.auto.lade > 0 ? '<small style="margin:0">lädt …</small>' : '<small style="margin:0">bereit</small>'; }
-    else { b = w.k; n = w.name; if (w.mag) { m = w.gr === 7 || w.mag === 1 ? String(h.mag + h.vorrat) + '<small>Stück</small>' : h.mag + '<small>/ ' + h.vorrat + '</small>'; leer = h.mag + h.vorrat <= 0; if (V.laden > 0 && w.laden > .5) la = 1 - V.laden / w.laden; } else m = '∞'; if (w.k === 'paket' && V.pakete.length) m = '💥<small>' + V.pakete.length + ' liegen</small>'; }
+    else if (G.auto && G.auto.typ.kette) { b = 'panzer'; n = 'Bordkanone'; la = G.auto.lade > 0 ? 1 - G.auto.lade / 1.5 : 0; m = G.auto.lade > 0 ? '<small style="margin:0">lädt \u2026</small>' : '<small style="margin:0">bereit</small>'; }
+    else { b = w.k; n = w.name; if (w.mag) { m = w.gr === 7 || w.mag === 1 ? String(h.mag + h.vorrat) + '<small>Stück</small>' : h.mag + '<small>/ ' + h.vorrat + '</small>'; leer = h.mag + h.vorrat <= 0; if (V.laden > 0 && w.laden > .5) la = 1 - V.laden / w.laden; } else m = '\u221e'; if (w.k === 'paket' && V.pakete.length) m = '\ud83d\udca5<small>' + V.pakete.length + ' liegen</small>'; }
     if (altB !== b) { altB = b; wi.src = b === 'panzer' && S.bilder && S.bilder.panzer ? S.bilder.panzer : V.symbol(b === 'panzer' ? 'granatwerfer' : b); } var t = n + m; if (altT !== t) { altT = t; wn.textContent = n; wm.innerHTML = S.huebsch(m); } wk.classList.toggle('st-leer', leer); wl.style.width = Math.round(la * 100) + '%';
   }
-  // ── Tacho / Flughöhe ──
+  // \u2500\u2500 Tacho / Flughöhe \u2500\u2500
   var ta = el('div', 'st-tacho', '<svg viewBox="0 0 132 112"><path d="M24 96 A54 54 0 1 1 108 96" fill="none" stroke="rgba(10,12,16,.72)" stroke-width="13" stroke-linecap="round"/><path class="st-b" d="M24 96 A54 54 0 1 1 108 96" fill="none" stroke="#f0b45a" stroke-width="7" stroke-linecap="round"/><text x="66" y="72" text-anchor="middle" font-family="Bahnschrift,Segoe UI,Roboto,sans-serif" font-weight="700" font-size="36" fill="#fff" style="paint-order:stroke;stroke:rgba(10,12,16,.75);stroke-width:4px"></text><text x="66" y="92" text-anchor="middle" font-family="Segoe UI,Roboto,sans-serif" font-weight="600" font-size="14" fill="#fff" style="paint-order:stroke;stroke:rgba(10,12,16,.75);stroke-width:3px"></text></svg>'); root.appendChild(ta);
   var tb = ta.querySelector('.st-b'), tt = ta.querySelectorAll('text'), tl = 0; try { tl = tb.getTotalLength(); } catch (e) { tl = 254; } tb.style.strokeDasharray = tl;
-  function tacho() { var an = G.auto || G.heli; ta.style.display = an ? '' : 'none'; if (!an) return; var v = G.heli ? Math.hypot(G.heli.vx, G.heli.vz) * 3.6 : Math.abs(G.auto.tempo || 0) * 3.6, mx = G.heli ? 100 : 150; tb.style.strokeDashoffset = tl * (1 - Math.min(1, v / mx)); tt[0].textContent = Math.round(v); tt[1].textContent = G.heli ? '↕ ' + Math.round(G.heli.y) + ' m' : 'km/h'; }
-  // ── Daumen-Felder (Handy) ──
-  var gl = null, gr = null; if (handy) { gl = el('div', 'st-geist', '<b>🕹️</b><span>Laufen</span>'); gr = el('div', 'st-geist', '<b>🎯</b><span>Zielen +<br>schießen</span>'); root.appendChild(gl); root.appendChild(gr); }
+  function tacho() { var an = G.auto || G.heli; ta.style.display = an ? '' : 'none'; if (!an) return; var v = G.heli ? Math.hypot(G.heli.vx, G.heli.vz) * 3.6 : Math.abs(G.auto.tempo || 0) * 3.6, mx = G.heli ? 100 : 150; tb.style.strokeDashoffset = tl * (1 - Math.min(1, v / mx)); tt[0].textContent = Math.round(v); tt[1].textContent = G.heli ? '\u2195 ' + Math.round(G.heli.y) + ' m' : 'km/h'; }
+  // \u2500\u2500 Daumen-Felder (Handy) \u2500\u2500
+  var gl = null, gr = null; if (handy) { gl = el('div', 'st-geist', '<b>\ud83d\udd79\ufe0f</b><span>Laufen</span>'); gr = el('div', 'st-geist', '<b>\ud83c\udfaf</b><span>Zielen +<br>schießen</span>'); root.appendChild(gl); root.appendChild(gr); }
   Z.legen = function () {
     var b = root.clientWidth, h = root.clientHeight, quer = b > h, kg = handy ? (quer ? 96 : 104) : (h < 760 ? 144 : 172); box.style.setProperty('--kg', kg + 'px');
     function setz(e, o) { ['left', 'right', 'top', 'bottom'].forEach(function (s) { e.style[s] = o[s] == null ? '' : 'calc(' + o[s] + 'px + env(safe-area-inset-' + s + '))'; }); }
@@ -10004,13 +10024,13 @@ S.baueAnzeige = function (root, u) {
     else { setz(stE, { right: 6, top: 5 }); setz(box, { left: 5, bottom: 5 }); setz(wk, { right: 5, bottom: 5 }); setz(ta, { right: 8, bottom: 74 }); }
   };
   Z.geister = function (l, r) { if (!gl) return; gl.style.display = l || Z.versteckt ? 'none' : ''; gr.style.display = r || (G.auto && !G.auto.typ.kette) || Z.versteckt ? 'none' : ''; var t2 = G.auto && G.auto.typ.kette ? 'Kanone' : 'schießen', s2 = gr.lastChild.lastChild; if (s2.nodeValue !== t2) s2.nodeValue = t2; var t = G.heli ? 'Fliegen' : G.auto ? 'Fahren' : 'Laufen'; if (gl.lastChild.textContent !== t) gl.lastChild.textContent = t; };
-  // ── Waffen-Übersicht ──
+  // \u2500\u2500 Waffen-Übersicht \u2500\u2500
   var sch = null;
   Z.waffenZu = function () { if (!sch) return; sch.remove(); sch = null; if (u.pause) u.pause(false); };
   Z.waffenwahl = function () {
     if (sch) { Z.waffenZu(); return; } if (G.pause || G.start || G.heli) return; if (u.pause) u.pause(true);
     sch = el('div', 'st-schleier'); var k = el('div', 'st-waffenwahl st-glas'); sch.appendChild(k); root.appendChild(sch); var da = V.liste.filter(function (w) { return V.hat[w.k].an; }).length;
-    var t = '<div class="st-kopf"><h2>Waffen</h2><em>' + (da - 1) + ' von ' + (V.liste.length - 1) + ' gefunden</em><button type="button" class="st-wahl" data-zu>✕ Schließen</button></div><div class="st-waffenliste">';
+    var t = '<div class="st-kopf"><h2>Waffen</h2><em>' + (da - 1) + ' von ' + (V.liste.length - 1) + ' gefunden</em><button type="button" class="st-wahl" data-zu>\u2715 Schließen</button></div><div class="st-waffenliste">';
     V.gruppen.forEach(function (g, i) { t += '<div class="st-gruppe">' + (handy ? '' : (i + 1) + ' · ') + g + '</div><div class="st-gitter">'; V.liste.forEach(function (w) { if (w.gr !== i) return; var h = V.hat[w.k]; t += '<button type="button" class="st-ding' + (h.an ? '' : ' st-fehlt') + (V.jetzt === w ? ' st-an' : '') + '" data-w="' + w.k + '"><img alt="" src="' + V.symbol(w.k) + '"><b>' + w.name.replace('Scharfschützen', 'Scharfschützen&shy;') + '</b><span>' + (!h.an ? 'noch nicht gefunden' : !w.mag ? 'immer bereit' : (h.mag + h.vorrat) + (w.gr === 7 ? ' Stück' : ' Schuss')) + '</span></button>'; }); t += '</div>'; });
     k.innerHTML = t + '</div>'; sch.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
     sch.addEventListener('click', function (e) { if (e.target === sch || e.target.closest('[data-zu]')) { Z.waffenZu(); return; } var b = e.target.closest('[data-w]'); if (!b || b.classList.contains('st-fehlt')) return; V.nimm(b.getAttribute('data-w')); Z.waffenZu(); });
@@ -10021,7 +10041,7 @@ S.baueAnzeige = function (root, u) {
   Z.legen(); return Z;
 };
 })();
-;/* Neon-City – Xbox-Controller (PC und Handy). Belegung wie bei bekannten Stadt-Spielen:
+;/* Neon-City \u2013 Xbox-Controller (PC und Handy). Belegung wie bei bekannten Stadt-Spielen:
    Auto: RT Gas, LT Bremse/zurück, linker Stick lenkt, RB oder A Handbremse, LB schießen, Y raus. Zu Fuß: linker Stick läuft, rechter zielt, LT visiert an, RT schießt.
    Menüs: Stick oder Steuerkreuz wählt, A drückt, B geht zurück. Läuft nur, solange ein Controller da ist. */
 (function () {
@@ -10052,10 +10072,10 @@ S.bauePad = function (root, U, h) {
   function taste(k, auf, um) { eigen = true; try { (document.activeElement && document.activeElement !== document.body && document.activeElement.blur) && document.activeElement.blur(); window.dispatchEvent(new KeyboardEvent(auf ? 'keyup' : 'keydown', { key: k, shiftKey: !!um, bubbles: true, cancelable: true })); } finally { eigen = false; } }
   function tipp(k, um) { taste(k, false, um); taste(k, true, um); }
   function an(ja) { if (P.an === ja) return; P.an = ja; Object.assign(P, leer()); P.ziel = null; root.classList.toggle('st-pad-an', ja); if (!ja) fokus(null); if (h.wechsel) h.wechsel(ja); }
-  // ── Vibration: spürbar, aber kurz ──
+  // \u2500\u2500 Vibration: spürbar, aber kurz \u2500\u2500
   P.ruck = function (stark, fein, ms) { if (!P.an || h.ruckAus()) return; var g = geraet(), v = g && g.vibrationActuator; if (!v || !v.playEffect) return; try { var r = v.playEffect('dual-rumble', { startDelay: 0, duration: ms, strongMagnitude: Math.min(1, stark), weakMagnitude: Math.min(1, fein) }); if (r && r.catch) r.catch(function () { /* egal */ }); } catch (e) { /* egal */ } };
 
-  // ── Menüs: Auswahl wandert zum nächsten Knopf in Stickrichtung ──
+  // \u2500\u2500 Menüs: Auswahl wandert zum nächsten Knopf in Stickrichtung \u2500\u2500
   var fo = null, foE = null, foX = 0, foY = 0, riU = 0, riA = '', radHalt = false;
   function oberstes() { var l = root.querySelectorAll('.st-start,.st-schleier,.kt-voll,.sh-wand,.st-rl'), n = l.length; while (n--) if (l[n].offsetWidth && getComputedStyle(l[n]).display !== 'none') return l[n]; return null; }
   function sichtbar(b) { var r = b.getBoundingClientRect(); return r.width > 4 && r.height > 4 && !b.disabled && getComputedStyle(b).visibility !== 'hidden'; }
@@ -10101,7 +10121,7 @@ S.bauePad = function (root, U, h) {
   }
   function zeig(t) { if (leiste.dataset.t !== t) { leiste.dataset.t = t; leiste.innerHTML = t; } leiste.classList.toggle('st-zeig', !!t); }
 
-  // ── Im Spiel ──
+  // \u2500\u2500 Im Spiel \u2500\u2500
   var gHalt = false, mag = null, wack = 0;
   function spielen() {
     zeig(''); if (fo) fokus(null); foE = null; var c = G.auto, he = G.heli, ket = c && c.typ.kette, rod = root.classList.contains('sf-rodel'), mini = Array.prototype.some.call(root.querySelectorAll('.sl-angel.sl-an .sl-zu'), function (z) { return z.offsetWidth > 0; });
@@ -10125,11 +10145,11 @@ S.bauePad = function (root, U, h) {
     var g = geraet(); if (!g) { if (P.da) weg(); return; } P.da = true;
     var i, reg = false; alt = jetzt; jetzt = []; for (i = 0; i < 17; i++) { var b = g.buttons[i]; jetzt[i] = !b ? 0 : typeof b === 'object' ? Math.max(b.value || 0, b.pressed ? 0.6 : 0) : b; if (jetzt[i] > 0.5 && !(alt[i] > 0.5)) reg = true; }
     var l = stick(g.axes[0], g.axes[1], 0.22), r = stick(g.axes[2], g.axes[3], 0.28); P.lx = l[0]; P.ly = l[1]; P.lm = l[2]; P.ax = g.axes[0]; P.rx = r[0]; P.rz = r[1]; P.rm = r[2]; P.rv = r[2] > 0.1 ? r[1] * r[2] : 0; P.ltR = jetzt[6] > 0.06 ? jetzt[6] : 0; P.rtR = jetzt[7] > 0.06 ? jetzt[7] : 0;
-    if (reg || l[2] > 0.25 || r[2] > 0.25) { if (!P.an) { an(true); if (rufZeit < t - 60000) { rufZeit = t; if (!G.start) U.meldung('🎮 Controller erkannt', 2); } U.Tn.wecken(); if (!jetzt[9] && !jetzt[0]) return; } }
+    if (reg || l[2] > 0.25 || r[2] > 0.25) { if (!P.an) { an(true); if (rufZeit < t - 60000) { rufZeit = t; if (!G.start) U.meldung('\ud83c\udfae Controller erkannt', 2); } U.Tn.wecken(); if (!jetzt[9] && !jetzt[0]) return; } }
     if (!P.an) return; if (P.lm > 0) h.wach();
     var e = G.start || G.pause || root.querySelector('.st-rl') ? oberstes() : null; if (e) { Object.assign(P, { m: 0, gas: 0, lenk: 0, hand: false, schuss: false, feuer: false, feuer2: false, rt: 0, lt: 0 }); if (gHalt) { gHalt = false; taste('g', true); } menue(e, dt); } else if (!G.pause && !G.start) { if (gHalt && !(jetzt[0] > 0.5)) { gHalt = false; taste('g', true); } spielen(); } else zeig('');
   }
-  function weg() { P.da = false; jetzt = []; var war = P.an; an(false); zeig(''); if (war && !G.start && !G.pause && root.isConnected) { h.menue(); } if (war) U.meldung('🎮 Controller ist weg. Tastatur und Maus gehen weiter.', 3); }
+  function weg() { P.da = false; jetzt = []; var war = P.an; an(false); zeig(''); if (war && !G.start && !G.pause && root.isConnected) { h.menue(); } if (war) U.meldung('\ud83c\udfae Controller ist weg. Tastatur und Maus gehen weiter.', 3); }
   function starten() { if (laeuft || ende || !geraet()) return; laeuft = true; letzte = performance.now(); requestAnimationFrame(lies); }
   function dazu() { starten(); } function fort() { if (P.da && !geraet()) weg(); }
   window.addEventListener('gamepadconnected', dazu); window.addEventListener('gamepaddisconnected', fort); starten();
@@ -10139,15 +10159,15 @@ S.bauePad = function (root, U, h) {
   P.beenden = function () { ende = true; window.removeEventListener('gamepadconnected', dazu); window.removeEventListener('gamepaddisconnected', fort); window.removeEventListener('keydown', tasteEcht, true); window.removeEventListener('pointermove', mausEcht, true); window.removeEventListener('pointerdown', mausEcht, true); };
   P.hilfe = function () {
     function z(k, t) { return k.split(' ').map(pt).join('') + '<span>' + t + '</span>'; } function zz(k, t) { return '<div style="justify-self:end;white-space:nowrap">' + k.split(' ').map(pt).join(' ') + '</div><span>' + t + '</span>'; } void z;
-    return '<div class="st-pbild"><b>🎮 Im Auto</b>' + zz('RT', 'Gas') + zz('LT', 'Bremse, dann rückwärts') + zz('LS', 'Lenken') + zz('RB', 'Handbremse (auch A)') + zz('LB', 'Schießen, zielt von selbst (rechter Stick: selbst zielen)') + zz('Y', 'Aussteigen') + zz('◀ ▶', 'Radiosender') + zz('B', 'Hupe oder Blaulicht') +
-      '<b>🎮 Zu Fuß</b>' + zz('LS', 'Laufen') + zz('RS', 'Zielen') + zz('LT', 'Nächsten Gegner anvisieren') + zz('RT', 'Schießen') + zz('Y', 'Einsteigen, ansprechen') + zz('A', 'Mitmachen (Angeln, Rummel, Bank)') + zz('B', 'Nachladen') + zz('X', 'Nächste Waffe') + zz('LB', 'Alle Waffen: halten, wählen, loslassen') +
-      '<b>🎮 Hubschrauber und Panzer</b>' + zz('RT LT', 'Hubschrauber: höher, tiefer. Panzer: vor, zurück') + zz('RB', 'Bordkanone oder Kanone') + zz('LB', 'Rakete oder Maschinengewehr') +
-      '<b>🎮 Immer</b>' + zz('START', 'Menü') + zz('BACK', 'Große Karte') + zz('▲', 'Aufträge') + zz('▼', 'Radio an und aus') + zz('RS', 'Drücken: näher ran, weiter weg') + '</div>';
+    return '<div class="st-pbild"><b>\ud83c\udfae Im Auto</b>' + zz('RT', 'Gas') + zz('LT', 'Bremse, dann rückwärts') + zz('LS', 'Lenken') + zz('RB', 'Handbremse (auch A)') + zz('LB', 'Schießen, zielt von selbst (rechter Stick: selbst zielen)') + zz('Y', 'Aussteigen') + zz('\u25c0 \u25b6', 'Radiosender') + zz('B', 'Hupe oder Blaulicht') +
+      '<b>\ud83c\udfae Zu Fuß</b>' + zz('LS', 'Laufen') + zz('RS', 'Zielen') + zz('LT', 'Nächsten Gegner anvisieren') + zz('RT', 'Schießen') + zz('Y', 'Einsteigen, ansprechen') + zz('A', 'Mitmachen (Angeln, Rummel, Bank)') + zz('B', 'Nachladen') + zz('X', 'Nächste Waffe') + zz('LB', 'Alle Waffen: halten, wählen, loslassen') +
+      '<b>\ud83c\udfae Hubschrauber und Panzer</b>' + zz('RT LT', 'Hubschrauber: höher, tiefer. Panzer: vor, zurück') + zz('RB', 'Bordkanone oder Kanone') + zz('LB', 'Rakete oder Maschinengewehr') +
+      '<b>\ud83c\udfae Immer</b>' + zz('START', 'Menü') + zz('BACK', 'Große Karte') + zz('\u25b2', 'Aufträge') + zz('\u25bc', 'Radio an und aus') + zz('RS', 'Drücken: näher ran, weiter weg') + '</div>';
   };
   return P;
 };
 })();
-;/* Neon-City – Teil 5: das Spiel. Steuerung (PC: WASD + Maus oder Xbox-Controller aus stadt-pad.js, Handy: zwei Daumen-Sticks), Kamera von oben (Norden immer oben),
+;/* Neon-City \u2013 Teil 5: das Spiel. Steuerung (PC: WASD + Maus oder Xbox-Controller aus stadt-pad.js, Handy: zwei Daumen-Sticks), Kamera von oben (Norden immer oben),
    Einsteigen/Aussteigen, Schießen, Unfälle, Explosionen, Funken/Rauch/Reifenspuren, Anzeige (Radio, Tempo, Hinweise), Menü und Startbild.
    window.Stadt.start(el, { heim, speicher }) */
 (function () {
@@ -10210,7 +10230,7 @@ function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.cl
 function klemm(v, a, b) { return v < a ? a : v > b ? b : v; }
 function wrap(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
 
-// ───────────────────────── Teilchen (Funken, Rauch, Blut, Feuer, Staub) ─────────────────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Teilchen (Funken, Rauch, Blut, Feuer, Staub) \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 // Vier Qualmwolken auf einem Bild: R = Dichte, G = Licht von oben links, B = feines Rauschen zum Ausfransen
 var puffBild = null;
 function puffe() {
@@ -10283,7 +10303,7 @@ S.start = function (wurzel, o) {
   W.beiZeit(W.z);
   var szene = W.szene, kamera = W.kamera, SP = L.spieler;
 
-  // ── Effekte ──
+  // \u2500\u2500 Effekte \u2500\u2500
   var funken = Teilchen(szene, handy ? 1100 : 3400, true), wolken = Teilchen(szene, handy ? 900 : 2800, false);
   var blitz = new T.PointLight(0xffb060, 0, 26, 1.6); blitz.position.set(0, -50, 0); szene.add(blitz);
   var blitzZeit = 0, blitzAb = 8, MNS = L.menschen;
@@ -10348,18 +10368,18 @@ S.start = function (wurzel, o) {
     gischt: function (x, z) { for (var i = 0; i < 3; i++) wolken.neu(x, -0.3, z, (rnd() - 0.5), 3 + rnd() * 3, (rnd() - 0.5), 0.5, 0.2, 0.7, [0.85, 0.9, 0.92], 0.6, 9, 0.5); } };
   var CH = { munition: false, unverwundbar: false, schnell: false, keinePolizei: false }; for (var ck in CH) CH[ck] = !!(EIN.cheats && EIN.cheats[ck]);
 
-  // ── Spielfigur & Zustand ──
+  // \u2500\u2500 Spielfigur & Zustand \u2500\u2500
   var SPAWN = (function () { var bx = 4, bz = 2; return { x: S.M.mitte(bx) - 6, z: S.M.mitte(bz) + S.M.gehRing, h: -Math.PI / 2 }; })();
   SP.x = SPAWN.x; SP.z = SPAWN.z; SP.h = SPAWN.h; SP.y = S.M.geh; SP.zustand = 'steht';
   var G = { auto: null, laeuft: false, start: true, pause: false, schussUhr: 0, zielX: 0, zielZ: 1, mausZeit: -99, maus: { x: 0, y: 0, an: false, druck: false }, wackel: 0, tot: 0, steig: 0, hinweisUhr: 0, leben: 100, weste: 0, schonUhr: 0, heli: null };
   var blick = new T.Vector3(SP.x, 0, SP.z), blickZiel = new T.Vector3(), kamAbst = 36, zeit = 0;
 
-  // ── Anzeige ──
+  // \u2500\u2500 Anzeige \u2500\u2500
   var oben = el('div', 'st-oben'); root.appendChild(oben);
-  var bMenue = el('button', 'st-mini', '☰ <span>Menü</span>'); bMenue.title = 'Menü: Freidrehen (Cheats), Tageszeit, Verkehr, Lautstärke, Hilfe'; oben.appendChild(bMenue);
-  var bRadio = el('button', 'st-mini', '📻 <span>Radio</span>'); bRadio.title = 'Radio: Favoriten, Musikrichtung, an und aus'; oben.appendChild(bRadio);
-  if (o.heim && !o.eck) { var bHeim = el('button', 'st-mini', '🏠'); bHeim.title = 'Zurück'; bHeim.onclick = function () { o.heim(); }; oben.appendChild(bHeim); }
-  var radioBox = el('div', 'st-radio st-glas', '<button type="button" data-r="-1" title="Voriger Favorit">◀</button><div class="st-rt" data-rl title="Senderliste öffnen"><b></b><span></span></div><button type="button" data-r="1" title="Nächster Favorit">▶</button><button type="button" data-rm title="Sender in die Favoriten">☆</button><button type="button" data-ra title="Radio ausschalten">⏻</button>');
+  var bMenue = el('button', 'st-mini', '\u2630 <span>Menü</span>'); bMenue.title = 'Menü: Freidrehen (Cheats), Tageszeit, Verkehr, Lautstärke, Hilfe'; oben.appendChild(bMenue);
+  var bRadio = el('button', 'st-mini', '\ud83d\udcfb <span>Radio</span>'); bRadio.title = 'Radio: Favoriten, Musikrichtung, an und aus'; oben.appendChild(bRadio);
+  if (o.heim && !o.eck) { var bHeim = el('button', 'st-mini', '\ud83c\udfe0'); bHeim.title = 'Zurück'; bHeim.onclick = function () { o.heim(); }; oben.appendChild(bHeim); }
+  var radioBox = el('div', 'st-radio st-glas', '<button type="button" data-r="-1" title="Voriger Favorit">\u25c0</button><div class="st-rt" data-rl title="Senderliste öffnen"><b></b><span></span></div><button type="button" data-r="1" title="Nächster Favorit">\u25b6</button><button type="button" data-rm title="Sender in die Favoriten">\u2606</button><button type="button" data-ra title="Radio ausschalten">\u23fb</button>');
   var stapel = el('div', 'st-stapel'); root.appendChild(stapel); (handy ? stapel : root).appendChild(radioBox);
   var hinweis = el('div', 'st-hinweis st-glas'); root.appendChild(hinweis);
   var meldEl = el('div', 'st-meldung st-glas'); stapel.appendChild(meldEl);
@@ -10371,29 +10391,29 @@ S.start = function (wurzel, o) {
     var ti = RAD.titel() + RAD.laeuft; if (radioBox.dataset.t !== ti) { radioBox.dataset.t = ti; radioWach(); }
     bRadio.classList.toggle('st-aus', !RAD.an); bRadio.querySelector('span').textContent = RAD.an ? 'Radio' : 'Radio aus';
     radioBox.classList.toggle('st-zeig', !!G.auto && RAD.an);
-    radioBox.querySelector('b').textContent = RAD.titel(); var istFav = RAD.favNr >= 0 || (RAD.sender && RAD.fav.some(function (f) { return f.url === RAD.sender.url; })), bm = radioBox.querySelector('[data-rm]'); if (bm.dataset.f !== '' + istFav) { bm.dataset.f = '' + istFav; bm.innerHTML = S.huebsch(istFav ? '★' : '☆'); bm.classList.toggle('st-an', !!istFav); bm.title = istFav ? 'Aus den Favoriten nehmen' : 'Sender in die Favoriten'; } if (rlEl) rlMalen();
+    radioBox.querySelector('b').textContent = RAD.titel(); var istFav = RAD.favNr >= 0 || (RAD.sender && RAD.fav.some(function (f) { return f.url === RAD.sender.url; })), bm = radioBox.querySelector('[data-rm]'); if (bm.dataset.f !== '' + istFav) { bm.dataset.f = '' + istFav; bm.innerHTML = S.huebsch(istFav ? '\u2605' : '\u2606'); bm.classList.toggle('st-an', !!istFav); bm.title = istFav ? 'Aus den Favoriten nehmen' : 'Sender in die Favoriten'; } if (rlEl) rlMalen();
     radioBox.querySelector('span').textContent = RAD.status || (RAD.favNr >= 0 ? RAD.lied || (RAD.sender && RAD.sender.frei ? 'werbefrei' : 'Favorit') : RAD.sender ? RAD.sender.name : '');
   }
   RAD.beiMeldung(radioMalen);
   function radioMerken() { EIN.sorte = RAD.nr; EIN.fav = RAD.fav; EIN.favNr = RAD.favNr; EIN.radio = RAD.an; merken(); radioMalen(); }
   function radioLage() { if (G.start) return; if (RAD.an && (G.auto || EIN.kopf)) { if (!RAD.laeuft) RAD.einschalten(); } else if (RAD.laeuft) RAD.ausschalten(); radioMalen(); }   // im Auto immer, zu Fuß mit Kopfhörern
   function wo() { return G.auto || EIN.kopf ? '' : ', läuft im Auto'; }
-  function radioSchalten(an) { Tn.wecken(); RAD.schalter(an); radioLage(); radioMerken(); meldung(RAD.an ? '📻 Radio an' + wo() : '📻 Radio aus', 1.8); }
-  function kopfSchalten() { Tn.wecken(); EIN.kopf = !EIN.kopf; if (EIN.kopf && !RAD.an) RAD.schalter(true); radioLage(); radioMerken(); meldung(EIN.kopf ? '📻 Kopfhörer auf: Radio läuft auch zu Fuß' : '📻 Kopfhörer ab: Radio nur im Auto', 2.4); }
-  function sternen() { if (RAD.favNr >= 0) { var f = RAD.vergessen(RAD.favNr); meldung('☆ ' + f.n + ' ist kein Favorit mehr', 2); } else if (RAD.merken()) meldung('★ ' + RAD.titel() + ' gemerkt', 2); radioMerken(); }
+  function radioSchalten(an) { Tn.wecken(); RAD.schalter(an); radioLage(); radioMerken(); meldung(RAD.an ? '\ud83d\udcfb Radio an' + wo() : '\ud83d\udcfb Radio aus', 1.8); }
+  function kopfSchalten() { Tn.wecken(); EIN.kopf = !EIN.kopf; if (EIN.kopf && !RAD.an) RAD.schalter(true); radioLage(); radioMerken(); meldung(EIN.kopf ? '\ud83d\udcfb Kopfhörer auf: Radio läuft auch zu Fuß' : '\ud83d\udcfb Kopfhörer ab: Radio nur im Auto', 2.4); }
+  function sternen() { if (RAD.favNr >= 0) { var f = RAD.vergessen(RAD.favNr); meldung('\u2606 ' + f.n + ' ist kein Favorit mehr', 2); } else if (RAD.merken()) meldung('\u2605 ' + RAD.titel() + ' gemerkt', 2); radioMerken(); }
   radioBox.addEventListener('click', function (e) { var b = e.target.closest('button'), t = e.target.closest('[data-rl]'); if (t) { rlAuf(); return; } if (!b) return; if (b.hasAttribute('data-ra')) radioSchalten(false); else if (b.hasAttribute('data-rm')) sternen(); else { RAD.weiter(+b.getAttribute('data-r')); radioMerken(); } });
   // Senderliste: Favoriten zum schnellen Umschalten, darunter Musikrichtungen
   var rlEl = null, rlWeg = null;
   function rlZu() { if (rlEl) { rlEl.remove(); rlEl = null; rlWeg = null; } }
   function rlAuf() { if (rlEl) { rlZu(); return; } rlEl = el('div', 'st-rl st-glas'); root.appendChild(rlEl); rlMalen(); rlEl.addEventListener('pointerdown', function (e) { e.stopPropagation(); }); rlEl.addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; Tn.wecken(); var f = b.getAttribute('data-rf'), x = b.getAttribute('data-rx'), s = b.getAttribute('data-rs');
     if (b.hasAttribute('data-ra')) { radioSchalten(!RAD.an); rlZu(); return; } if (b.hasAttribute('data-rk')) { kopfSchalten(); return; } if (b.hasAttribute('data-rw')) { RAD.fav.splice(rlWeg[0], 0, rlWeg[1]); if (RAD.favNr >= rlWeg[0]) RAD.favNr++; rlWeg = null; radioMerken(); return; } if (b.hasAttribute('data-rm')) { sternen(); return; }
-    if (x != null) { rlWeg = [+x, RAD.vergessen(+x)]; radioMerken(); return; } if (!RAD.an) { RAD.schalter(true); if (G.auto || EIN.kopf) RAD.laeuft = true; } if (f != null) RAD.waehle(+f); else if (s != null) RAD.waehle(-1, +s); radioMerken(); rlZu(); meldung('📻 ' + RAD.titel() + wo(), 1.8); }); }
-  function rlMalen() { var o = rlEl.scrollTop, neu = RAD.favNr < 0 && RAD.sender && RAD.sender.url; rlEl.innerHTML = S.huebsch('<button type="button" class="st-wahl st-raus' + (RAD.an ? '' : ' st-an') + '" data-ra>⏻ ' + (RAD.an ? 'Radio aus' : 'Radio ist aus. Einschalten') + '</button><button type="button" class="st-wahl st-raus' + (EIN.kopf ? ' st-an' : '') + '" data-rk title="Mit Kopfhörern läuft das Radio auch beim Laufen, etwas leiser">🎧 Auch zu Fuß: ' + (EIN.kopf ? 'an' : 'aus') + '</button><div class="st-gruppe">Favoriten</div>' + RAD.fav.map(function (f, i) { return '<div class="st-rz"><button type="button" class="st-wahl' + (RAD.an && RAD.favNr === i ? ' st-an' : '') + '" data-rf="' + i + '">' + S.sicherText(f.n) + (f.frei ? '<em>werbefrei</em>' : '') + '</button><button type="button" class="st-wahl" data-rx="' + i + '" title="Aus den Favoriten nehmen">★</button></div>'; }).join('') + (rlWeg ? '<button type="button" class="st-wahl st-raus" data-rw>↩ Rückgängig: ' + S.sicherText(rlWeg[1].n) + '</button>' : '') + (neu ? '<button type="button" class="st-wahl st-raus" data-rm>☆ Merken: ' + S.sicherText(RAD.sender.name) + '</button>' : '') + (RAD.eigen ? '' : '<div class="st-gruppe">Musikrichtung</div>') + '<div class="st-rs">' + (RAD.eigen ? [] : RAD.sorten).map(function (s, i) { return '<button type="button" class="st-wahl' + (RAD.an && RAD.favNr < 0 && RAD.nr === i ? ' st-an' : '') + '" data-rs="' + i + '">' + s.name + '</button>'; }).join('') + '</div>'); rlEl.scrollTop = o; }
+    if (x != null) { rlWeg = [+x, RAD.vergessen(+x)]; radioMerken(); return; } if (!RAD.an) { RAD.schalter(true); if (G.auto || EIN.kopf) RAD.laeuft = true; } if (f != null) RAD.waehle(+f); else if (s != null) RAD.waehle(-1, +s); radioMerken(); rlZu(); meldung('\ud83d\udcfb ' + RAD.titel() + wo(), 1.8); }); }
+  function rlMalen() { var o = rlEl.scrollTop, neu = RAD.favNr < 0 && RAD.sender && RAD.sender.url; rlEl.innerHTML = S.huebsch('<button type="button" class="st-wahl st-raus' + (RAD.an ? '' : ' st-an') + '" data-ra>\u23fb ' + (RAD.an ? 'Radio aus' : 'Radio ist aus. Einschalten') + '</button><button type="button" class="st-wahl st-raus' + (EIN.kopf ? ' st-an' : '') + '" data-rk title="Mit Kopfhörern läuft das Radio auch beim Laufen, etwas leiser">\ud83c\udfa7 Auch zu Fuß: ' + (EIN.kopf ? 'an' : 'aus') + '</button><div class="st-gruppe">Favoriten</div>' + RAD.fav.map(function (f, i) { return '<div class="st-rz"><button type="button" class="st-wahl' + (RAD.an && RAD.favNr === i ? ' st-an' : '') + '" data-rf="' + i + '">' + S.sicherText(f.n) + (f.frei ? '<em>werbefrei</em>' : '') + '</button><button type="button" class="st-wahl" data-rx="' + i + '" title="Aus den Favoriten nehmen">\u2605</button></div>'; }).join('') + (rlWeg ? '<button type="button" class="st-wahl st-raus" data-rw>\u21a9 Rückgängig: ' + S.sicherText(rlWeg[1].n) + '</button>' : '') + (neu ? '<button type="button" class="st-wahl st-raus" data-rm>\u2606 Merken: ' + S.sicherText(RAD.sender.name) + '</button>' : '') + (RAD.eigen ? '' : '<div class="st-gruppe">Musikrichtung</div>') + '<div class="st-rs">' + (RAD.eigen ? [] : RAD.sorten).map(function (s, i) { return '<button type="button" class="st-wahl' + (RAD.an && RAD.favNr < 0 && RAD.nr === i ? ' st-an' : '') + '" data-rs="' + i + '">' + s.name + '</button>'; }).join('') + '</div>'); rlEl.scrollTop = o; }
   bRadio.onclick = function () { Tn.wecken(); rlAuf(); };
   // Handy-Knöpfe und Sticks
-  var kEin = el('button', 'st-knopf st-glas st-gelb', '🚗 <span>Einsteigen</span>'); root.appendChild(kEin);
-  var kBremse = el('button', 'st-knopf st-glas', '✋ <span>Bremse</span>'); root.appendChild(kBremse);
-  var kSchuss = el('button', 'st-knopf st-glas st-rotk', '💥 <span>Schießen</span>'), kHoch = el('button', 'st-knopf st-glas', '▲ <span>Höher</span>'), kTief = el('button', 'st-knopf st-glas', '▼ <span>Tiefer</span>'); [kSchuss, kHoch, kTief].forEach(function (k) { root.appendChild(k); });
+  var kEin = el('button', 'st-knopf st-glas st-gelb', '\ud83d\ude97 <span>Einsteigen</span>'); root.appendChild(kEin);
+  var kBremse = el('button', 'st-knopf st-glas', '\u270b <span>Bremse</span>'); root.appendChild(kBremse);
+  var kSchuss = el('button', 'st-knopf st-glas st-rotk', '\ud83d\udca5 <span>Schießen</span>'), kHoch = el('button', 'st-knopf st-glas', '\u25b2 <span>Höher</span>'), kTief = el('button', 'st-knopf st-glas', '\u25bc <span>Tiefer</span>'); [kSchuss, kHoch, kTief].forEach(function (k) { root.appendChild(k); });
   var stickL = el('div', 'st-stick', '<i></i>'), stickR = el('div', 'st-stick', '<i></i>'); root.appendChild(stickL); root.appendChild(stickR);
   function knoepfeLegen() {
     var b = root.clientWidth, h = root.clientHeight, quer = b > h;
@@ -10403,7 +10423,7 @@ S.start = function (wurzel, o) {
     if (ket) { kSchuss.style.height = '58px'; kSchuss.style.width = '92px'; kSchuss.style.flexDirection = 'row'; kSchuss.style.borderRadius = '18px'; } kSchuss.querySelector('span').textContent = ket ? 'MG' : 'Schießen';
   }
 
-  // ── Eingabe ──
+  // \u2500\u2500 Eingabe \u2500\u2500
   var tasten = {};
   var ein = { x: 0, z: 0, m: 0, bremse: false };
   var PAD = { an: false, da: false, x: 0, z: 0, m: 0, rx: 0, rz: 0, rm: 0, gas: 0, lenk: 0, lt: 0, rt: 0, ruck: function () { /* bis der Controller-Teil da ist */ } };
@@ -10411,8 +10431,8 @@ S.start = function (wurzel, o) {
   function redeSpaeter() { if (G.auto || !UW || !UW.auftrag || !UW.auftrag()) return false; var c = A.naechstes(SP.x, SP.z, 2.6); return !!(c && !c.wrack); }   // mit Päckchen in der Tasche: erst das Auto, dann das Gespräch
   function aktion() {
     Tn.wecken(); if (G.auto) { aussteigen(); return; }
-    if (G.heli) { var h = G.heli; if (h.zustand === 'landen') { H.abbrechen(); return; } if (h.zustand === 'dach') { meldung('Hier oben bleibst du sitzen – flieg los zum Abheben.', 2.4); return; } if (!H.landen()) meldung('Hier ist kein Platz zum Landen – flieg ein Stück weiter.', 2.6); return; }
-    var hh = SP.zustand === 'steht' || SP.zustand === 'lauf' ? H.naechster(SP.x, SP.z, 2.4) : null; if (hh) { H.einsteigen(hh); SP.zustand = 'imHeli'; Tn.tuer(); meldung('🚁 Hebt gleich von selbst ab …', 2.6); hinweisZeigen(); return; }
+    if (G.heli) { var h = G.heli; if (h.zustand === 'landen') { H.abbrechen(); return; } if (h.zustand === 'dach') { meldung('Hier oben bleibst du sitzen \u2013 flieg los zum Abheben.', 2.4); return; } if (!H.landen()) meldung('Hier ist kein Platz zum Landen \u2013 flieg ein Stück weiter.', 2.6); return; }
+    var hh = SP.zustand === 'steht' || SP.zustand === 'lauf' ? H.naechster(SP.x, SP.z, 2.4) : null; if (hh) { H.einsteigen(hh); SP.zustand = 'imHeli'; Tn.tuer(); meldung('\ud83d\ude81 Hebt gleich von selbst ab \u2026', 2.6); hinweisZeigen(); return; }
     if (UW && UW.nah && !redeSpaeter() && UW.ansprechen()) return;
     einsteigen();
   }
@@ -10431,7 +10451,7 @@ S.start = function (wurzel, o) {
     else if (k === 'r') { RAD.weiter(e.shiftKey ? -1 : 1); radioMerken(); }
     else if (k === 'm') radioSchalten(!RAD.an);
     else if (k === 't') { var zz = ['tag', 'abend', 'nacht'], n = zz[(zz.indexOf(W.zeitName) + 1) % 3]; zeitSetzen(n); }
-    else if (k === 'h' && G.auto) { if (G.auto.typ.sirene) { G.auto.sirene = !G.auto.sirene; meldung(G.auto.sirene ? '🚨 Blaulicht an' : 'Blaulicht aus', 1.4); } else if (G.auto.typ.warn) { G.auto.warn = !G.auto.warn; meldung(G.auto.warn ? 'Warnlicht an' : 'Warnlicht aus', 1.4); } else Tn.hupe(0); }
+    else if (k === 'h' && G.auto) { if (G.auto.typ.sirene) { G.auto.sirene = !G.auto.sirene; meldung(G.auto.sirene ? '\ud83d\udea8 Blaulicht an' : 'Blaulicht aus', 1.4); } else if (G.auto.typ.warn) { G.auto.warn = !G.auto.warn; meldung(G.auto.warn ? 'Warnlicht an' : 'Warnlicht aus', 1.4); } else Tn.hupe(0); }
     else if ((k === '+' || k === '-') && !e.ctrlKey) zoomen(k === '+' ? 0.85 : 1.18);
     else if (k === 'x') cheatAuf();
     else if (k === 'escape') menueAuf();
@@ -10450,7 +10470,7 @@ S.start = function (wurzel, o) {
   });
   window.addEventListener('pointerup', function (e) { if (e.pointerType === 'mouse') { if (e.button === 0) G.maus.druck = false; else if (e.button === 2) G.maus.rechts = false; } loslassen(e); }, S.bisEnde());
   cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-  cv.addEventListener('wheel', function (e) { e.preventDefault(); var rad = e.deltaY || e.deltaX; if (G.start || G.pause || !rad) return; if (!e.shiftKey) { zoomen(Math.exp(klemm(rad * (e.deltaMode === 1 ? 33 : 1), -240, 240) * 0.0013)); return; }   // Mausrad: näher ran, weiter weg – mit Umschalt: Waffe wechseln
+  cv.addEventListener('wheel', function (e) { e.preventDefault(); var rad = e.deltaY || e.deltaX; if (G.start || G.pause || !rad) return; if (!e.shiftKey) { zoomen(Math.exp(klemm(rad * (e.deltaMode === 1 ? 33 : 1), -240, 240) * 0.0013)); return; }   // Mausrad: näher ran, weiter weg \u2013 mit Umschalt: Waffe wechseln
     if (zeit - (G.radZeit || -1) < 0.09) return; G.radZeit = zeit; if (G.heli) H.waffeWechseln(); else V.weiter(rad > 0 ? 1 : -1); }, { passive: false });
   var zoomUhr = 0; function zoomen(f) { EIN.zoom = klemm((EIN.zoom || 1) * f, 0.7, 2.6); if (Math.abs(EIN.zoom - 1) < 0.05) EIN.zoom = 1; clearTimeout(zoomUhr); zoomUhr = setTimeout(merken, 700); }
   function zoomStufe() { zoomen((EIN.zoom < 1.3 ? 1.6 : EIN.zoom < 2 ? 2.4 : 1) / EIN.zoom); }   // Controller: rechten Stick drücken
@@ -10491,14 +10511,14 @@ S.start = function (wurzel, o) {
     ein.bremse = !!tasten[' '] || !!ein.handBremse;
   }
 
-  // ── Einsteigen / Aussteigen ──
+  // \u2500\u2500 Einsteigen / Aussteigen \u2500\u2500
   function einsteigen() {
     if (SP.zustand !== 'steht' && SP.zustand !== 'lauf') return;
     var c = A.naechstes(SP.x, SP.z, 2.6);
-    if (!c) { meldung('Kein Auto in der Nähe – lauf näher ran.'); return; }
-    if (c.wrack) { meldung('🔥 Das Auto ist hin.'); return; }
+    if (!c) { meldung('Kein Auto in der Nähe \u2013 lauf näher ran.'); return; }
+    if (c.wrack) { meldung('\ud83d\udd25 Das Auto ist hin.'); return; }
     var sp = Math.hypot(c.vx || 0, c.vz || 0) + (c.zustand === 'verkehr' ? c.v : 0);
-    if (sp > 9) { meldung('Zu schnell – stell dich in den Weg, dann hält er an.'); return; }
+    if (sp > 9) { meldung('Zu schnell \u2013 stell dich in den Weg, dann hält er an.'); return; }
     var hatteFahrer = A.einsteigen(c);
     if (hatteFahrer) {   // Fahrer wird rausgezerrt
       var lx = -Math.sin(c.h), lz = -Math.cos(c.h), fx = c.x + lx * (c.typ.B / 2 + 0.6), fz = c.z + lz * (c.typ.B / 2 + 0.6);
@@ -10507,7 +10527,7 @@ S.start = function (wurzel, o) {
     }
     if (hatteFahrer) P.tat('klau'); else P.wechsel(c); c.warMeins = true; if (c.typ.polizei && !c.gerufen) P.tat('klau', null, 1.6); if (c.typ.kette) { c.turm = c.turm == null ? c.h : c.turm; }
     G.auto = c; SP.zustand = 'imAuto'; Tn.tuer();
-    meldung('🚗 ' + c.typ.name + (hatteFahrer ? ' geklaut' : ''), 2);
+    meldung('\ud83d\ude97 ' + c.typ.name + (hatteFahrer ? ' geklaut' : ''), 2);
     if (hatteFahrer && S.klauSpruch) S.klauSpruch(c); else if (c.typ.spruch && S.sag) S.sag('', c.typ.spruch[(rnd() * c.typ.spruch.length) | 0]);
     if (RAD.an && !RAD.laeuft) RAD.einschalten(); c.sirene = !!c.typ.polizei && c.sirene;
     hinweisZeigen(); radioMalen();
@@ -10528,15 +10548,15 @@ S.start = function (wurzel, o) {
   }
   function hinweisZeigen() { G.hinweisUhr = 8; }
 
-  // ── Vibration am Handy (Controller rüttelt in stadt-pad.js) ──
+  // \u2500\u2500 Vibration am Handy (Controller rüttelt in stadt-pad.js) \u2500\u2500
   var ruckBis = 0; function ruckHandy(m) { var t = performance.now(), l = Array.isArray(m) ? m.reduce(function (a, b) { return a + b; }, 0) : m; if (!handy || !EIN.ruck || PAD.an || !navigator.vibrate || (t < ruckBis && l < ruckBis - t + 30)) return; ruckBis = t + l; try { navigator.vibrate(m); } catch (e) { /* egal */ } }
 
-  // ── Schaden, Explosionen, Leben ──
+  // \u2500\u2500 Schaden, Explosionen, Leben \u2500\u2500
   function schaden(c, n) {
     if (c.wrack || c.weg) return; if (c === G.auto && CH.unverwundbar) return;
     if (c.typ.panzerung) n /= c.typ.panzerung; if (c === G.auto) n *= 0.42; if (c.typ.masse > 1.4 && !c.typ.kette) n /= Math.sqrt(c.typ.masse / 1.4);   // das eigene Auto hält viel aus, schwere Wagen noch mehr
     var vorh = c.schaden || 0; c.schaden = vorh + n; if (((vorh <= 1.6 && c.schaden > 1.6) || (vorh <= 4.3 && c.schaden > 4.3)) && c.typ.L && !c.typ.kette) scherben(c);
-    if (c.schaden >= 9 && !c.brennt) { c.brennt = c === G.auto ? 6 : 4.5; if (c === G.auto) meldung('🔥 Das Auto brennt – raus da!', 3); }
+    if (c.schaden >= 9 && !c.brennt) { c.brennt = c === G.auto ? 6 : 4.5; if (c === G.auto) meldung('\ud83d\udd25 Das Auto brennt \u2013 raus da!', 3); }
   }
   // Der Wagen geht in t Sekunden hoch. Läuft über schaden/brennt, damit Aufträge ihre Autos wie gewohnt schützen können
   function platzen(c, t) {
@@ -10606,7 +10626,7 @@ S.start = function (wurzel, o) {
       if (!fremd && P) P.tat('knall'); if (H) H.knall(x, y, z, r, st);
     }
   }
-  function verhaftet() { if (G.tot > 0) return; G.tot = 2.6; G.fest = true; SP.zustand = 'steht'; SP.tempo = 0; SP.anlegen = 0; meldung('👮 Festgenommen! Nach dem Verhör lassen sie dich wieder laufen.', 3.2); }
+  function verhaftet() { if (G.tot > 0) return; G.tot = 2.6; G.fest = true; SP.zustand = 'steht'; SP.tempo = 0; SP.anlegen = 0; meldung('\ud83d\udc6e Festgenommen! Nach dem Verhör lassen sie dich wieder laufen.', 3.2); }
   function leben(d) {
     if (G.tot > 0) return; if (d < 0) { if (CH.unverwundbar) return; var w = Math.min(G.weste, -d * 0.75); G.weste -= w; d += w; G.schonUhr = 7; if (d < -3) root.style.setProperty('--rot', '1'); }
     G.leben = klemm(G.leben + d, 0, 100); if (G.leben <= 0) sterben(0, 0);
@@ -10618,10 +10638,10 @@ S.start = function (wurzel, o) {
   function sterben(vx, vz) {
     if (G.tot > 0) return; G.leben = 0;
     if (G.auto) { var c = G.auto; A.aussteigen(c); G.auto = null; SP.x = c.x - Math.sin(c.h) * 1.8; SP.z = c.z - Math.cos(c.h) * 1.8; SP.zustand = 'steht'; SP.k = null; Tn.fahrt(null); radioLage(); }
-    SP.zustand = 'steht'; L.umfallen(SP, vx || (rnd() - 0.5), vz || (rnd() - 0.5), true, 'schuss'); SP.art = 'spieler'; G.tot = 3.4; meldung('💥 Erwischt – gleich geht es am Park weiter …', 3); if (G.beiTod) G.beiTod();
+    SP.zustand = 'steht'; L.umfallen(SP, vx || (rnd() - 0.5), vz || (rnd() - 0.5), true, 'schuss'); SP.art = 'spieler'; G.tot = 3.4; meldung('\ud83d\udca5 Erwischt \u2013 gleich geht es am Park weiter \u2026', 3); if (G.beiTod) G.beiTod();
   }
 
-  // ── Waffen, Hubschrauber, Anzeigen ──
+  // \u2500\u2500 Waffen, Hubschrauber, Anzeigen \u2500\u2500
   var U = { ein: ein, W: W, A: A, L: L, Tn: Tn, SP: SP, G: G, fx: FX, handy: handy, cheat: CH, schaden: schaden, platzen: platzen, knall: knall, leben: leben, spielerTreffer: function (n, vx, vz, um) { spielerTreffer(n, vx, vz, um === true); },
     extra: function (k) { if (k === 'verband') { if (G.leben >= 100) return false; G.leben = Math.min(100, G.leben + 50); return true; } if (G.weste >= 100) return false; G.weste = 100; return true; },
     verhaftet: verhaftet, zeitSetzen: zeitSetzen, meldung: meldung, tat: function (a, p, m) { if (P) P.tat(a, p, m); },
@@ -10630,17 +10650,17 @@ S.start = function (wurzel, o) {
   if (S.bauePad) PAD = U.pad = S.bauePad(root, U, { ruckAus: function () { return !EIN.ruck; }, wechsel: function () { hinweisZeigen(); hinweis.dataset.t = ''; if (G.start && startEl) startMalen(); }, reden: function () { if (UW && UW.nah && !redeSpaeter()) UW.ansprechen(); }, radioZu: function () { rlZu(); }, wach: function () { G.mausZeit = -99; }, zoom: function () { zoomStufe(); }, menue: function () { menueAuf(); } }); U.pad = PAD;
   function wolkenLicht(z) { var n = z.nacht || 0; wolken.mat.uniforms.uHell.value.setRGB(1 - 0.74 * n, 1 - 0.76 * n, 1 - 0.66 * n); }   // Qualm leuchtet nachts nicht von selbst
   V.geben('pistole', 60); V.nimm('pistole'); if (UT) UT.an = EIN.untertitel !== false;
-  V.beiFund = function (w, neuW) { meldung(w.k === 'verband' ? '❤️ Verbandskasten' : w.k === 'weste' ? '🛡️ Schutzweste' : (neuW ? '🔫 Neu: ' : '＋ Munition: ') + w.name, 2.2); };
+  V.beiFund = function (w, neuW) { meldung(w.k === 'verband' ? '\u2764\ufe0f Verbandskasten' : w.k === 'weste' ? '\ud83d\udee1\ufe0f Schutzweste' : (neuW ? '\ud83d\udd2b Neu: ' : '\uff0b Munition: ') + w.name, 2.2); };
   V.beiSchuss = function (w) { ruckHandy(w.gr > 2 ? 55 : 32); };
-  V.beiLeer = function (w) { meldung('Leer – such Munition oder nimm eine andere Waffe.', 2.2); void w; };
-  H.beiNachschub = function () { meldung('🚁 Bordkanone und Raketen aufgefüllt', 2.2); };
-  H.beiLeer = function () { meldung('Leer – über einem Landeplatz (H) gibt es Nachschub.', 2.6); };
+  V.beiLeer = function (w) { meldung('Leer \u2013 such Munition oder nimm eine andere Waffe.', 2.2); void w; };
+  H.beiNachschub = function () { meldung('\ud83d\ude81 Bordkanone und Raketen aufgefüllt', 2.2); };
+  H.beiLeer = function () { meldung('Leer \u2013 über einem Landeplatz (H) gibt es Nachschub.', 2.6); };
   H.beiLandung = function (h) { if (h.zustand === 'steht') heliRaus(); else meldung('Auf dem Dach gelandet. Zum Abheben einfach losfliegen.', 3); };
   // Der Panzer steht am Hafen und wartet (auf der Karte zu sehen)
   (function () { var x0 = S.M.mitte(1), z0 = S.M.mitte(0), b = null; for (var d = 0; d < 40 && !b; d += 1.5) for (var i = 0; i < 24 && !b; i++) { var w = i / 24 * 6.283, x = x0 + 14 + Math.cos(w) * d, z = z0 - 8 + Math.sin(w) * d; if (!W.schieb(x - 2, z, 2.3) && !W.schieb(x + 2, z, 2.3) && !W.schieb(x, z, 2.3) && !H.liste.some(function (h) { return Math.hypot(h.x - x, h.z - z) < 11; }) && !A.liste.some(function (c) { return Math.hypot(c.x - x, c.z - z) < 7; })) b = [x, z]; } if (b) { var c = A.dazu('panzer', b[0], b[1], 0); c.dreck = 0; c.schaden = 0; } })();
   function heliRaus() { var p = H.verlassen(); if (!p) return; SP.x = p[0]; SP.z = p[1]; SP.y = W.bodenHoehe(p[0], p[1]); SP.zustand = 'steht'; SP.k = null; G.zielX = Math.cos(SP.h); G.zielZ = -Math.sin(SP.h); Tn.tuer(); hinweisZeigen(); }
 
-  // ── Kamera ──
+  // \u2500\u2500 Kamera \u2500\u2500
   var KW = { fuss: 54, auto: 62, heli: 62, max: 87, fov: 26, frei: 9 }, KF = 38, achse = new T.Vector3(), ray = new T.Raycaster(), ebene = new T.Plane(new T.Vector3(0, 1, 0), -1.0), mp = new T.Vector2(), treffP = new T.Vector3();
   function kameraSetzen(dt, demo) {
     // Abstände so gewählt, dass die Figur überall groß genug ist: Handy hoch, Handy quer, PC
@@ -10663,7 +10683,7 @@ S.start = function (wurzel, o) {
     if ((!G.auto || G.auto.typ.kette) && G.voraus) G.voraus = null; blick.lerp(blickZiel, Math.min(1, dt * (G.voraus ? 9 : G.auto || G.heli ? 3.2 : 5))); G.hk = (G.hk || 0) + (hk - (G.hk || 0)) * Math.min(1, dt * 2.4);
     wunsch *= G.lupe || 1;   // Lupe (zum Prüfen von nah)
     kamAbst += (wunsch - kamAbst) * Math.min(1, dt * 1.2);
-    // Am PC selbst gewählt: Mausrad oder + und −
+    // Am PC selbst gewählt: Mausrad oder + und \u2212
     if (tasten['+'] || tasten['-']) zoomen(Math.exp((tasten['-'] ? 1 : -1) * Math.min(dt, 0.05) * 1.1)); G.zoomS = (G.zoomS || EIN.zoom || 1); G.zoomS += ((handy ? 1 : EIN.zoom) - G.zoomS) * Math.min(1, dt * 7);
     var abst = kamAbst * G.zoomS; if (G.zoomS > 1) abst = Math.max(kamAbst, Math.min(G.auto || G.heli ? 116 : 74, abst)); W.fernBlick = handy ? 1 : Math.max(1, abst / (G.auto || G.heli ? 56 : 30));
     var wx = 0, wz = 0; if (G.wackel > 0) { wx = (rnd() - 0.5) * G.wackel; wz = (rnd() - 0.5) * G.wackel; G.wackel = Math.max(0, G.wackel - dt * 2.2); }
@@ -10689,7 +10709,7 @@ S.start = function (wurzel, o) {
     kamera.position.set(blick.x + wx, G.hk + H, kz + wz); kamera.lookAt(blick.x + wx, G.hk, achse.z + wz);
   }
 
-  // ── Größe ──
+  // \u2500\u2500 Größe \u2500\u2500
   function groesse() {
     var b = root.clientWidth, h = root.clientHeight; if (!b || !h) return;
     var dpr = Math.min(window.devicePixelRatio || 1, handy ? 1.75 : 2, Math.sqrt(3.6e6 / (b * h)));
@@ -10699,7 +10719,7 @@ S.start = function (wurzel, o) {
   var ro = window.ResizeObserver ? new ResizeObserver(groesse) : null; if (ro) ro.observe(root); else window.addEventListener('resize', groesse, S.bisEnde());
   groesse();
 
-  // ── Freidrehen: Cheats an und aus, Fahrzeuge rufen ──
+  // \u2500\u2500 Freidrehen: Cheats an und aus, Fahrzeuge rufen \u2500\u2500
   // Symbole aus einem Guss (Linien in Gold)
   function symbol(k) { return S.symbol(k, ' '); }
   var CHEATS = [['munition', 'Endlose Munition'], ['unverwundbar', 'Unverwundbar'], ['schnell', 'Schneller laufen'], ['keinePolizei', 'Keine Polizei']];
@@ -10710,14 +10730,14 @@ S.start = function (wurzel, o) {
     return best;
   }
   function rufen(k) {
-    if (k === 'heli') { var hh = H.rufen(SP.x + 7, SP.z); meldung(hh ? '🚁 Dein Hubschrauber steht bereit (H auf der Karte)' : 'Hier ist kein Platz für den Hubschrauber.', 3); return; }
-    var ty = A.typen.filter(function (t) { return t.key === k || t.marke === k; })[0], p = freiePlatz(ty.L, ty.B); if (!p) { meldung('Hier ist kein Platz – geh auf die Straße.', 2.6); return; }
+    if (k === 'heli') { var hh = H.rufen(SP.x + 7, SP.z); meldung(hh ? '\ud83d\ude81 Dein Hubschrauber steht bereit (H auf der Karte)' : 'Hier ist kein Platz für den Hubschrauber.', 3); return; }
+    var ty = A.typen.filter(function (t) { return t.key === k || t.marke === k; })[0], p = freiePlatz(ty.L, ty.B); if (!p) { meldung('Hier ist kein Platz \u2013 geh auf die Straße.', 2.6); return; }
     var gl = A.liste.filter(function (c) { return c.gerufen && c !== G.auto && !c.wrack; }); if (gl.length > 5) { gl[0].weg = true; A.liste.splice(A.liste.indexOf(gl[0]), 1); }
-    var c = A.dazu(k, p[0], p[1], p[2]); c.gerufen = true; c.schaden = 0; if (!ty.rost) c.dreck = 0.05; for (var i = 0; i < 14; i++) staub(p[0] + (rnd() - 0.5) * 4, 0.1, p[1] + (rnd() - 0.5) * 3); meldung('✨ ' + ty.name + ' steht neben dir', 2.6);
+    var c = A.dazu(k, p[0], p[1], p[2]); c.gerufen = true; c.schaden = 0; if (!ty.rost) c.dreck = 0.05; for (var i = 0; i < 14; i++) staub(p[0] + (rnd() - 0.5) * 4, 0.1, p[1] + (rnd() - 0.5) * 3); meldung('\u2728 ' + ty.name + ' steht neben dir', 2.6);
   }
   var BK = {}; function bierKlein(m) { if (!BK[m]) { var c = document.createElement('canvas'), x = c.getContext('2d'); c.width = 240; c.height = 120; x.drawImage(S.bierBild(m, 512), 0, 0, 512, 179, 10, 22, 220, 77); BK[m] = c.toDataURL('image/png'); } return BK[m]; }
   function cheatHtml() {
-    return '<button type="button" class="st-zu" data-zu aria-label="Schließen">✕</button><h2>Freidrehen</h2><div class="st-hilfe" style="margin-bottom:10px">Alles erlaubt – jederzeit an und wieder aus.</div><div class="st-cgitter">' +
+    return '<button type="button" class="st-zu" data-zu aria-label="Schließen">\u2715</button><h2>Freidrehen</h2><div class="st-hilfe" style="margin-bottom:10px">Alles erlaubt \u2013 jederzeit an und wieder aus.</div><div class="st-cgitter">' +
       CHEATS.map(function (c) { return '<button type="button" class="st-cheat' + (CH[c[0]] ? ' st-an' : '') + '" data-c="' + c[0] + '"><i>' + symbol(c[0]) + '</i><b>' + c[1] + '</b><span>' + (CH[c[0]] ? 'An' : 'Aus') + '</span></button>'; }).join('') +
       '<button type="button" class="st-cheat" data-c="alles"><i>' + symbol('alles') + '</i><b>Alle Waffen</b><span>holen</span></button><button type="button" class="st-cheat" data-c="heil"><i>' + symbol('heil') + '</i><b>Heilen + Weste</b><span>holen</span></button><button type="button" class="st-cheat" data-c="plus"><i>' + symbol('plus') + '</i><b>Mehr Polizei</b><span>' + P.stern + ' von 6 Sternen</span></button><button type="button" class="st-cheat" data-c="weg"><i>' + symbol('weg') + '</i><b>Sterne löschen</b><span>alles vergeben</span></button>' + (BS ? '<button type="button" class="st-cheat' + (BS.J ? ' st-an' : '') + '" data-c="ufo"><i>' + symbol('ufo') + '</i><b>Aliens</b><span>' + (BS.J ? 'wegschicken' : 'rufen') + '</span></button><button type="button" class="st-cheat' + (BS.K ? ' st-an' : '') + '" data-c="krebs"><i>' + symbol('krebs') + '</i><b>Krebsmenschen</b><span>' + (BS.K ? 'wegschicken' : 'rufen') + '</span></button>' : '') + '</div>' +
       '<div class="st-gruppe">Fahrzeug rufen</div><div class="st-cgitter st-drei">' + RUFE.map(function (r) { return '<button type="button" class="st-cheat st-ruf" data-r="' + r[0] + '">' + (BI[r[0]] || S.bierBild && /doett|hosch/.test(r[0]) ? '<img alt="" src="' + (BI[r[0]] || bierKlein(r[0])) + '">' : '') + '<b>' + r[1] + '</b></button>'; }).join('') + '</div>';
@@ -10726,39 +10746,39 @@ S.start = function (wurzel, o) {
   function cheatZu() { if (!cheatEl) return; cheatEl.remove(); cheatEl = null; if (!schleier) { G.pause = false; Tn.pause(false); } letzte = performance.now(); }
   function cheatAuf() {
     if (cheatEl || G.start) return; if (schleier) menueZu(); G.pause = true; Tn.pause(true); cheatEl = el('div', 'st-schleier'); var k = el('div', 'st-karte st-glas st-breit'); cheatEl.appendChild(k); root.appendChild(cheatEl);
-    function malen() { var o0 = k.scrollTop; k.innerHTML = cheatHtml() + '<button type="button" class="st-gross" data-zu>▶ Weiterspielen</button>'; k.scrollTop = o0; } malen();
+    function malen() { var o0 = k.scrollTop; k.innerHTML = cheatHtml() + '<button type="button" class="st-gross" data-zu>\u25b6 Weiterspielen</button>'; k.scrollTop = o0; } malen();
     cheatEl.addEventListener('click', function (e) {
       if (e.target === cheatEl || e.target.closest('[data-zu]')) { cheatZu(); return; } var b = e.target.closest('[data-c],[data-r]'); if (!b) return; var c = b.getAttribute('data-c'), r = b.getAttribute('data-r');
       if (r) { cheatZu(); rufen(r); return; }
-      if (c === 'alles') { V.alles(); meldung('🎁 Alle 26 Waffen mit voller Munition', 2.6); cheatZu(); return; }
+      if (c === 'alles') { V.alles(); meldung('\ud83c\udf81 Alle 26 Waffen mit voller Munition', 2.6); cheatZu(); return; }
       if (c === 'ufo' || c === 'krebs') { cheatZu(); if (c === 'ufo' ? BS.J : BS.K) BS.weg(); else if (c === 'ufo') BS.ufo(); else BS.krebse(); return; }
-      if (c === 'heil') { G.leben = 100; G.weste = 100; meldung('❤️ Topfit – und eine neue Weste', 2.2); cheatZu(); return; }
+      if (c === 'heil') { G.leben = 100; G.weste = 100; meldung('\u2764\ufe0f Topfit \u2013 und eine neue Weste', 2.2); cheatZu(); return; }
       if (c === 'plus') { CH.keinePolizei = false; P.plus(); } else if (c === 'weg') P.weg(); else { CH[c] = !CH[c]; if (c === 'keinePolizei' && CH[c]) P.weg(); EIN.cheats = Object.assign({}, CH); merken(); } malen();
     });
   }
 
-  // ── Menü ──
+  // \u2500\u2500 Menü \u2500\u2500
   var schleier = null;
-  function zeitSetzen(n) { W.zeit(n); EIN.zeit = n; merken(); meldung({ tag: '☀️ Tag', abend: '🌇 Abend', nacht: '🌙 Nacht' }[n], 1.6); }
+  function zeitSetzen(n) { W.zeit(n); EIN.zeit = n; merken(); meldung({ tag: '\u2600\ufe0f Tag', abend: '\ud83c\udf07 Abend', nacht: '\ud83c\udf19 Nacht' }[n], 1.6); }
   function menueAuf() {
     if (schleier) return; G.pause = true; Tn.pause(true); for (var t0 in tasten) tasten[t0] = false;
     schleier = el('div', 'st-schleier'); var k = el('div', 'st-karte st-glas'); schleier.appendChild(k); root.appendChild(schleier);
     function malen() {
       function w(gruppe, wert, text, an) { return '<button type="button" class="st-wahl' + (an ? ' st-an' : '') + '" data-g="' + gruppe + '" data-w="' + wert + '">' + text + '</button>'; }
-      k.innerHTML = S.huebsch('<button type="button" class="st-zu" data-g="weiter" aria-label="Menü schließen">✕</button><h2>Menü</h2><button type="button" class="st-wahl st-frei" data-g="cheat">🎲 <b>Freidrehen</b> <span>Cheats, Panzer, Hubschrauber, Waffen</span></button>' +
-        '<div class="st-zeile"><span>Tageszeit</span>' + w('zeit', 'tag', '☀️ Tag', W.zeitName === 'tag') + w('zeit', 'abend', '🌇 Abend', W.zeitName === 'abend') + w('zeit', 'nacht', '🌙 Nacht', W.zeitName === 'nacht') + '</div>' +
+      k.innerHTML = S.huebsch('<button type="button" class="st-zu" data-g="weiter" aria-label="Menü schließen">\u2715</button><h2>Menü</h2><button type="button" class="st-wahl st-frei" data-g="cheat">\ud83c\udfb2 <b>Freidrehen</b> <span>Cheats, Panzer, Hubschrauber, Waffen</span></button>' +
+        '<div class="st-zeile"><span>Tageszeit</span>' + w('zeit', 'tag', '\u2600\ufe0f Tag', W.zeitName === 'tag') + w('zeit', 'abend', '\ud83c\udf07 Abend', W.zeitName === 'abend') + w('zeit', 'nacht', '\ud83c\udf19 Nacht', W.zeitName === 'nacht') + '</div>' +
         (U.AU && U.AU.wetter ? '<div class="st-zeile"><span>Wetter</span>' + w('wetter', 'wechsel', 'Wechselnd', U.AU.wetter.ist() === 'wechsel') + w('wetter', 'sonne', 'Trocken', U.AU.wetter.ist() === 'sonne') + w('wetter', 'regen', 'Regen', U.AU.wetter.ist() === 'regen') + '</div>' : '') +
         '<div class="st-zeile"><span>Verkehr</span>' + w('verkehr', 'wenig', 'Wenig', EIN.verkehr === 'wenig') + w('verkehr', 'normal', 'Normal', EIN.verkehr === 'normal') + w('verkehr', 'viel', 'Viel', EIN.verkehr === 'viel') + '</div>' +
         '<div class="st-zeile"><span title="Zeigt Blut bei Treffern">Blut</span>' + w('blut', '1', 'An', EIN.blut) + w('blut', '0', 'Aus', !EIN.blut) + '</div>' +
         '<div class="st-zeile"><span title="Kleine Textzeile unten, wenn jemand etwas sagt">Untertitel</span>' + w('unter', '1', 'An', EIN.untertitel !== false) + w('unter', '0', 'Aus', EIN.untertitel === false) + '</div>' +
-        (!handy || PAD.da ? '<div class="st-zeile"><span title="Wie im Auto: W oder RT gibt Gas, A und D lenken. In Drückrichtung: Das Auto fährt dahin, wohin du drückst.">Auto lenken</span>' + w('lenken', 'auto', '🚗 Wie im Auto', EIN.lenken !== 'richtung') + w('lenken', 'richtung', 'Dahin, wohin ich drücke', EIN.lenken === 'richtung') + '</div>' : '') +
+        (!handy || PAD.da ? '<div class="st-zeile"><span title="Wie im Auto: W oder RT gibt Gas, A und D lenken. In Drückrichtung: Das Auto fährt dahin, wohin du drückst.">Auto lenken</span>' + w('lenken', 'auto', '\ud83d\ude97 Wie im Auto', EIN.lenken !== 'richtung') + w('lenken', 'richtung', 'Dahin, wohin ich drücke', EIN.lenken === 'richtung') + '</div>' : '') +
         (handy ? '<div class="st-zeile"><span title="Das Auto hält auf der Straße selbst die Spur, bremst vor Ecken und fährt an langsamen Autos vorbei. Aus: Es fährt genau dahin, wohin dein Daumen zeigt.">Fahrhilfe</span>' + w('fhilfe', '1', 'An', EIN.fahrhilfe !== false) + w('fhilfe', '0', 'Aus', EIN.fahrhilfe === false) + '</div>' : '') +
-        (handy || PAD.da ? '<div class="st-zeile"><span title="Rüttelt bei Unfällen, Treffern und Schüssen">Vibration</span>' + w('ruck', '1', 'An', EIN.ruck) + w('ruck', '0', 'Aus', !EIN.ruck) + '</div>' + (handy && EIN.ruck ? '<div class="st-hilfe" style="font-size:12.500px;opacity:.75;margin:-4px 0 8px">Nichts zu spüren? Energiesparen, Lautlos und „Nicht stören“ schalten die Vibration am Handy ab.</div>' : '') : '') +
+        (handy || PAD.da ? '<div class="st-zeile"><span title="Rüttelt bei Unfällen, Treffern und Schüssen">Vibration</span>' + w('ruck', '1', 'An', EIN.ruck) + w('ruck', '0', 'Aus', !EIN.ruck) + '</div>' + (handy && EIN.ruck ? '<div class="st-hilfe" style="font-size:12.500px;opacity:.75;margin:-4px 0 8px">Nichts zu spüren? Energiesparen, Lautlos und \u201eNicht stören\u201c schalten die Vibration am Handy ab.</div>' : '') : '') +
         '<div class="st-zeile"><span>Geräusche</span><input type="range" min="0" max="100" data-l="ger" value="' + Math.round(EIN.lautGer * 100) + '"></div>' +
         (window.SpielStartmusik ? '<div class="st-zeile"><span title="Musik auf dem Startbild und wenn du ins Spiel zurückkommst">Startmusik</span>' + w('titel', '1', 'An', EIN.startmusik) + w('titel', '0', 'Aus', !EIN.startmusik) + '</div>' : '') +
         '<div class="st-zeile"><span>Radio</span><input type="range" min="0" max="100" data-l="radio" value="' + Math.round(EIN.lautRadio * 100) + '"></div>' +
-        '<button type="button" class="st-wahl st-frei" data-g="hilfe">🎮 <b>Steuerung</b> <span>' + (hilfeAn ? 'zuklappen' : handy && !PAD.an ? 'so geht’s' : 'alle Tasten ansehen') + '</span></button>' + (hilfeAn ? '<div class="st-hilfe" style="margin-top:10px">' + hilfeText() + '</div>' : '') +
-        '<button type="button" class="st-gross" data-g="weiter">▶ Weiterspielen</button>' + (o.heim ? '<button type="button" class="st-wahl st-verlass" data-g="heim">🏠 Spiel verlassen <span>Dein Stand ist gespeichert</span></button>' : ''));
+        '<button type="button" class="st-wahl st-frei" data-g="hilfe">\ud83c\udfae <b>Steuerung</b> <span>' + (hilfeAn ? 'zuklappen' : handy && !PAD.an ? 'so geht\u2019s' : 'alle Tasten ansehen') + '</span></button>' + (hilfeAn ? '<div class="st-hilfe" style="margin-top:10px">' + hilfeText() + '</div>' : '') +
+        '<button type="button" class="st-gross" data-g="weiter">\u25b6 Weiterspielen</button>' + (o.heim ? '<button type="button" class="st-wahl st-verlass" data-g="heim">\ud83c\udfe0 Spiel verlassen <span>Dein Stand ist gespeichert</span></button>' : ''));
     }
     var hilfeAn = false; malen();
     k.addEventListener('click', function (e) {
@@ -10790,11 +10810,11 @@ S.start = function (wurzel, o) {
   function hilfeText() { var t = hilfeTasten(), pd = PAD.hilfe ? PAD.hilfe() : ''; return PAD.an ? pd : handy ? t + (PAD.da ? pd : '') : t + '<div style="margin-top:14px">Ein <b>Xbox-Controller</b> geht auch: anstecken, irgendeine Taste drücken, fertig. Die Belegung steht dann hier.</div>' + (PAD.da ? pd : ''); }
   function hilfeTasten() {
     return handy
-      ? '<b>Linker Daumen:</b> laufen / fahren – das Auto fährt dahin, wohin du ziehst. Ungefähr reicht: Auf der Straße hält es selbst die Spur und bremst vor der Ecke. Wenig ziehen = langsam, weit ziehen = schnell, loslassen = ausrollen. Zu Fuß sprintest du nach einer Sekunde von selbst.<br><b>Rechter Daumen:</b> zielen – weiter ziehen: schießen.<br><b>Waffe</b> antippen: andere Waffe wählen. Neue Waffen liegen auf den türkisen Ringen.<br><b>🚗 Einsteigen</b> erscheint, wenn ein Auto nah ist. Im Auto: <b>✋ Bremse</b> hält an, mit dem Daumen zur Seite wird daraus ein Drift.<br><b>🚁 Hubschrauber:</b> steht am weißen <b>H</b> auf der Karte. Hebt und landet von selbst, steigt von selbst über Häuser.<br><b>💣 Panzer:</b> steht am Hafen (auf der Karte). Rechter Daumen zielt und feuert die Kanone.<br><b>👮 Polizei loswerden:</b> aus den Augen fahren, dann aus dem blauen Kreis auf der Karte bleiben, bis der Balken unter den Sternen voll ist. Schneller geht es unbeobachtet in ein anderes Auto oder zum <b>Lackierer</b> (lila Punkt).<br><b>📻 Radio</b> läuft auch zu Fuß, abschalten kannst du es in der Radio-Liste.<br><b>🎲 Freidrehen</b> im Menü: Cheats an und aus, Fahrzeuge rufen.'
-      : '<b>Im Auto:</b> ' + (EIN.lenken === 'richtung' ? '<b>W A S D</b> – es fährt dahin, wohin du drückst' : '<b>W</b> Gas · <b>S</b> Bremse, dann rückwärts · <b>A</b> und <b>D</b> lenken') + ' · <b>Leertaste</b> Handbremse<br><b>Zu Fuß:</b> <b>W A S D</b> oder Pfeile laufen – nach einer Sekunde sprintest du von selbst, mit <b>Umschalt</b> sofort<br><b>Mausrad</b> (oder <b>+</b> und <b>−</b>): näher ran, weiter weg<br><b>Maus</b>: zielen, <b>Linksklick</b>: schießen · <b>Q</b>: Waffe wechseln (auch Umschalt + Mausrad) · <b>Tab</b>: alle Waffen · <b>R</b>: nachladen<br><b>E</b>: ein-/aussteigen · <b>H</b>: hupen · <b>K</b>: große Karte · <b>J</b>: Aufträge<br><b>R</b> im Auto: nächster Lieblingssender · <b>M</b>: Radio aus und an · <b>T</b>: Tageszeit · <b>Esc</b>: Menü<br><b>👮 Polizei loswerden:</b> aus den Augen fahren, dann aus dem blauen Kreis auf der Karte bleiben, bis der Balken unter den Sternen voll ist. Schneller geht es unbeobachtet in ein anderes Auto oder zum <b>Lackierer</b> (lila Punkt).<br><b>📻 Radio</b> läuft auch zu Fuß, abschalten kannst du es in der Radio-Liste.<br><b>🚁 Hubschrauber</b> (weißes <b>H</b> auf der Karte): <b>E</b> abheben und landen · <b>Leertaste</b> höher · <b>Umschalt</b> tiefer · <b>Klick</b> Bordkanone · <b>Rechtsklick</b> Rakete<br><b>💣 Panzer</b> (am Hafen): <b>Klick</b> Kanone · <b>Rechtsklick</b> Maschinengewehr · <b>X</b>: 🎲 Freidrehen (Cheats, Fahrzeuge rufen)';
+      ? '<b>Linker Daumen:</b> laufen / fahren \u2013 das Auto fährt dahin, wohin du ziehst. Ungefähr reicht: Auf der Straße hält es selbst die Spur und bremst vor der Ecke. Wenig ziehen = langsam, weit ziehen = schnell, loslassen = ausrollen. Zu Fuß sprintest du nach einer Sekunde von selbst.<br><b>Rechter Daumen:</b> zielen \u2013 weiter ziehen: schießen.<br><b>Waffe</b> antippen: andere Waffe wählen. Neue Waffen liegen auf den türkisen Ringen.<br><b>\ud83d\ude97 Einsteigen</b> erscheint, wenn ein Auto nah ist. Im Auto: <b>\u270b Bremse</b> hält an, mit dem Daumen zur Seite wird daraus ein Drift.<br><b>\ud83d\ude81 Hubschrauber:</b> steht am weißen <b>H</b> auf der Karte. Hebt und landet von selbst, steigt von selbst über Häuser.<br><b>\ud83d\udca3 Panzer:</b> steht am Hafen (auf der Karte). Rechter Daumen zielt und feuert die Kanone.<br><b>\ud83d\udc6e Polizei loswerden:</b> aus den Augen fahren, dann aus dem blauen Kreis auf der Karte bleiben, bis der Balken unter den Sternen voll ist. Schneller geht es unbeobachtet in ein anderes Auto oder zum <b>Lackierer</b> (lila Punkt).<br><b>\ud83d\udcfb Radio</b> läuft auch zu Fuß, abschalten kannst du es in der Radio-Liste.<br><b>\ud83c\udfb2 Freidrehen</b> im Menü: Cheats an und aus, Fahrzeuge rufen.'
+      : '<b>Im Auto:</b> ' + (EIN.lenken === 'richtung' ? '<b>W A S D</b> \u2013 es fährt dahin, wohin du drückst' : '<b>W</b> Gas · <b>S</b> Bremse, dann rückwärts · <b>A</b> und <b>D</b> lenken') + ' · <b>Leertaste</b> Handbremse<br><b>Zu Fuß:</b> <b>W A S D</b> oder Pfeile laufen \u2013 nach einer Sekunde sprintest du von selbst, mit <b>Umschalt</b> sofort<br><b>Mausrad</b> (oder <b>+</b> und <b>\u2212</b>): näher ran, weiter weg<br><b>Maus</b>: zielen, <b>Linksklick</b>: schießen · <b>Q</b>: Waffe wechseln (auch Umschalt + Mausrad) · <b>Tab</b>: alle Waffen · <b>R</b>: nachladen<br><b>E</b>: ein-/aussteigen · <b>H</b>: hupen · <b>K</b>: große Karte · <b>J</b>: Aufträge<br><b>R</b> im Auto: nächster Lieblingssender · <b>M</b>: Radio aus und an · <b>T</b>: Tageszeit · <b>Esc</b>: Menü<br><b>\ud83d\udc6e Polizei loswerden:</b> aus den Augen fahren, dann aus dem blauen Kreis auf der Karte bleiben, bis der Balken unter den Sternen voll ist. Schneller geht es unbeobachtet in ein anderes Auto oder zum <b>Lackierer</b> (lila Punkt).<br><b>\ud83d\udcfb Radio</b> läuft auch zu Fuß, abschalten kannst du es in der Radio-Liste.<br><b>\ud83d\ude81 Hubschrauber</b> (weißes <b>H</b> auf der Karte): <b>E</b> abheben und landen · <b>Leertaste</b> höher · <b>Umschalt</b> tiefer · <b>Klick</b> Bordkanone · <b>Rechtsklick</b> Rakete<br><b>\ud83d\udca3 Panzer</b> (am Hafen): <b>Klick</b> Kanone · <b>Rechtsklick</b> Maschinengewehr · <b>X</b>: \ud83c\udfb2 Freidrehen (Cheats, Fahrzeuge rufen)';
   }
 
-  // ── Startbild ──
+  // \u2500\u2500 Startbild \u2500\u2500
   // Titelmusik (gemeinsam/startmusik.js + stadt-titel.js): läuft schon seit dem Ladebalken und blendet beim Losspielen aus, danach kommt das Radio
   function titelMusik() { return window.SpielStartmusik ? window.SpielStartmusik.von('stadt') : null; }
   // Kommt man später in ein laufendes Spiel zurück, spielt sie auch über dem Menü und blendet beim Weiterspielen aus
@@ -10804,25 +10824,25 @@ S.start = function (wurzel, o) {
   function titelAus() { titelRueck = false; if (titelMusik()) titelMusik().weg(1.4); }
   var startEl = el('div', 'st-start');
   startEl.innerHTML = S.huebsch('<h1 class="st-titel">Neon-City</h1><div class="st-unter">Stadt, Meer, Berge und Wüste</div>' +
-    '<div class="st-startknoepfe"><button type="button" class="st-gross" data-s="los">▶ Losspielen</button>' +
-    '<button type="button" class="st-wahl" data-s="zeit"></button><button type="button" class="st-wahl" data-s="hilfe">🎮 Steuerung</button>' +
+    '<div class="st-startknoepfe"><button type="button" class="st-gross" data-s="los">\u25b6 Losspielen</button>' +
+    '<button type="button" class="st-wahl" data-s="zeit"></button><button type="button" class="st-wahl" data-s="hilfe">\ud83c\udfae Steuerung</button>' +
     (titelMusik() ? '<button type="button" class="st-wahl" data-s="musik"></button>' : '') +
-    (o.heim ? '<button type="button" class="st-wahl" data-s="heim">🏠 Zurück</button>' : '') + '</div>');
+    (o.heim ? '<button type="button" class="st-wahl" data-s="heim">\ud83c\udfe0 Zurück</button>' : '') + '</div>');
   root.appendChild(startEl);
   oben.style.display = 'none'; Z.zeigen(false);
-  function startMalen() { startEl.querySelector('[data-s=zeit]').innerHTML = S.huebsch({ tag: '☀️ Tag', abend: '🌇 Abend', nacht: '🌙 Nacht' }[W.zeitName] + ' – ändern'); var mk = startEl.querySelector('[data-s=musik]'); if (mk) mk.innerHTML = S.huebsch('🎧 Musik: ' + (EIN.startmusik ? 'an' : 'aus')); }
+  function startMalen() { startEl.querySelector('[data-s=zeit]').innerHTML = S.huebsch({ tag: '\u2600\ufe0f Tag', abend: '\ud83c\udf07 Abend', nacht: '\ud83c\udf19 Nacht' }[W.zeitName] + ' \u2013 ändern'); var mk = startEl.querySelector('[data-s=musik]'); if (mk) mk.innerHTML = S.huebsch('\ud83c\udfa7 Musik: ' + (EIN.startmusik ? 'an' : 'aus')); }
   startMalen();
   startEl.addEventListener('click', function (e) {
     var b = e.target.closest('[data-s]'); if (!b) return; var a = b.getAttribute('data-s');
     Tn.wecken();
-    if (a === 'los') { if (titelMusik()) titelMusik().weg(1.4); startEl.remove(); G.start = false; radioLage(); oben.style.display = ''; Z.zeigen(true); blick.set(SP.x, 0, SP.z); kamAbst = 50; meldung(handy ? 'Lauf zu einem Auto und tippe 🚗 Einsteigen.' : 'Lauf zu einem Auto und drück ' + (PAD.an ? 'Y' : 'E') + ' zum Einsteigen.', 5); }
+    if (a === 'los') { if (titelMusik()) titelMusik().weg(1.4); startEl.remove(); G.start = false; radioLage(); oben.style.display = ''; Z.zeigen(true); blick.set(SP.x, 0, SP.z); kamAbst = 50; meldung(handy ? 'Lauf zu einem Auto und tippe \ud83d\ude97 Einsteigen.' : 'Lauf zu einem Auto und drück ' + (PAD.an ? 'Y' : 'E') + ' zum Einsteigen.', 5); }
     else if (a === 'zeit') { var zz = ['tag', 'abend', 'nacht']; W.zeit(zz[(zz.indexOf(W.zeitName) + 1) % 3]); EIN.zeit = W.zeitName; merken(); startMalen(); }
     else if (a === 'musik') { EIN.startmusik = !EIN.startmusik; merken(); startMalen(); if (titelMusik()) titelMusik().setz(EIN.startmusik ? 0.5 : 0); }
     else if (a === 'hilfe') { var s2 = el('div', 'st-schleier'), k = el('div', 'st-karte st-glas'); k.innerHTML = S.huebsch('<h2>Steuerung</h2><div class="st-hilfe">' + hilfeText() + '</div><button type="button" class="st-gross">Alles klar</button>'); s2.appendChild(k); root.appendChild(s2); k.querySelector('button').onclick = function () { s2.remove(); }; }
     else if (a === 'heim' && o.heim) o.heim();
   });
 
-  // ── Hauptschleife ──
+  // \u2500\u2500 Hauptschleife \u2500\u2500
   var letzte = performance.now(), fpsN = 0, fpsT = 0, fps = 0, lauf = true, abseits = false;
   function bild(jetzt) {
     if (!lauf) return;
@@ -10896,7 +10916,7 @@ S.start = function (wurzel, o) {
   function spielerTick(dt) {
     if (G.tot > 0) {
       G.tot -= dt;
-      if (G.tot <= 0) { var rast = G.fest ? SPAWN : rastPlatz(); SP.x = rast.x; SP.z = rast.z; SP.h = SPAWN.h; SP.zustand = 'steht'; L.heil(SP); if (!G.fest || G.leben < 100) G.leben = 100; G.fest = false; G.weste = 0; P.weg(); P.leute.forEach(function (q) { q.zustand = 'x'; }); G.tot = 0; G.steig = 0; SP.y = W.bodenHoehe(SP.x, SP.z); blick.set(SP.x, 0, SP.z); meldung('Weiter geht’s – deine Waffen hast du noch.', 2); }
+      if (G.tot <= 0) { var rast = G.fest ? SPAWN : rastPlatz(); SP.x = rast.x; SP.z = rast.z; SP.h = SPAWN.h; SP.zustand = 'steht'; L.heil(SP); if (!G.fest || G.leben < 100) G.leben = 100; G.fest = false; G.weste = 0; P.weg(); P.leute.forEach(function (q) { q.zustand = 'x'; }); G.tot = 0; G.steig = 0; SP.y = W.bodenHoehe(SP.x, SP.z); blick.set(SP.x, 0, SP.z); meldung('Weiter geht\u2019s \u2013 deine Waffen hast du noch.', 2); }
       return;
     }
     if (G.leben < 50 && (G.schonUhr -= dt) < 0) G.leben = Math.min(50, G.leben + dt * 3);   // unter 50 erholt man sich langsam von selbst
@@ -10925,7 +10945,7 @@ S.start = function (wurzel, o) {
       V.schuss(dt, schuss, zx / l0, zz / l0, l0); return;
     }
     // zu Fuß
-    // Wer länger läuft, ohne zu schießen, sprintet von selbst (Umschalt: sofort) – so hängt man Verfolger ab
+    // Wer länger läuft, ohne zu schießen, sprintet von selbst (Umschalt: sofort) \u2013 so hängt man Verfolger ab
     var sprint = rennen(dt), v = (ein.m > 0.85 ? 6.1 + 1.9 * sprint : 5.6 * ein.m) * (CH.schnell ? 1.5 : 1) * (G.tempoPlus || 1);
     if (ein.m > 0) { SP.x += ein.x * v * dt; SP.z += ein.z * v * dt; var s = W.schieb(SP.x, SP.z, 0.3); if (s) { SP.x = s.x; SP.z = s.z; } }
     SP.tempo = v; SP.zustand = v > 0.1 ? 'lauf' : 'steht'; SP.y = W.bodenHoehe(SP.x, SP.z);
@@ -10996,7 +11016,7 @@ S.start = function (wurzel, o) {
     if (naheAuto && naheAuto.wrack) naheAuto = null;
     if (handy && hinweis.dataset.t && !PAD.an) { hinweis.dataset.t = ''; hinweis.style.display = 'none'; }
     if (handy && !PAD.an) {
-      var t = G.auto ? ['🚪', 'Aussteigen'] : h ? (h.zustand === 'landen' ? ['↩', 'Weiterfliegen'] : ['🛬', 'Landen']) : naheHeli ? ['🚁', 'Abheben'] : UW && UW.nah && !redeSpaeter() ? ['💬', UW.nah.k === 'club' ? 'Reingehen' : 'Ansprechen'] : ['🚗', 'Einsteigen'];
+      var t = G.auto ? ['\ud83d\udeaa', 'Aussteigen'] : h ? (h.zustand === 'landen' ? ['\u21a9', 'Weiterfliegen'] : ['\ud83d\udeec', 'Landen']) : naheHeli ? ['\ud83d\ude81', 'Abheben'] : UW && UW.nah && !redeSpaeter() ? ['\ud83d\udcac', UW.nah.k === 'club' ? 'Reingehen' : 'Ansprechen'] : ['\ud83d\ude97', 'Einsteigen'];
       kEin.classList.toggle('st-zeig', !!G.auto || !!naheAuto || !!naheHeli || !!(UW && UW.nah) || (!!h && h.zustand !== 'dach')); if (kEin.dataset.t !== t[1]) { kEin.dataset.t = t[1]; kEin.innerHTML = S.huebsch(t[0] + ' <span>' + t[1] + '</span>'); }
       var lage = G.auto ? (G.auto.typ.kette ? 'k' : 'a') : h ? 'h' : ''; if (handy && lage !== G.lage) { G.lage = lage; knoepfeLegen(); Z.legen(); }
     kEin.classList.toggle('st-gelb', !G.auto && !h); kBremse.classList.toggle('st-zeig', !!G.auto && !G.auto.typ.kette); kSchuss.classList.toggle('st-zeig', !!G.auto); kHoch.classList.toggle('st-zeig', !!h); kTief.classList.toggle('st-zeig', !!h);
@@ -11005,10 +11025,10 @@ S.start = function (wurzel, o) {
       var txt = '';
       function t(kb, pd, wort) { return '<span class="st-hg">' + (PAD.an ? PAD.knopf(pd) : kb.split(' ').map(function (q) { return '<kbd>' + q + '</kbd>'; }).join('')) + wort + '</span>'; }
       var ab = t('E', 'Y', 'Aussteigen'), hin = G.hinweisUhr > 0;
-      if (U.angelt) txt = ''; else if (naheHeli) txt = t('E', 'Y', 'Hubschrauber fliegen'); else if (UW && UW.nah && !redeSpaeter()) txt = t('E', 'Y', UW.nah.k === 'club' ? 'Club Samt' : UW.nah.name + ' ansprechen'); else if (naheAuto) txt = t('E', 'Y', 'Einsteigen – ' + naheAuto.typ.name);
+      if (U.angelt) txt = ''; else if (naheHeli) txt = t('E', 'Y', 'Hubschrauber fliegen'); else if (UW && UW.nah && !redeSpaeter()) txt = t('E', 'Y', UW.nah.k === 'club' ? 'Club Samt' : UW.nah.name + ' ansprechen'); else if (naheAuto) txt = t('E', 'Y', 'Einsteigen \u2013 ' + naheAuto.typ.name);
       else if (G.auto && G.auto.typ.kette && hin) txt = PAD.an ? t('', 'RT', 'Vor') + t('', 'LT', 'Zurück') + t('', 'RS', 'Zielen') + t('', 'RB', 'Kanone') + t('', 'LB', 'Maschinengewehr') + ab : t('Klick', '', 'Kanone') + t('Rechtsklick', '', 'Maschinengewehr') + ab;
       else if (G.auto && hin) txt = PAD.an ? t('', 'RT', 'Gas') + t('', 'LT', 'Bremse') + t('', 'RB', 'Handbremse') + t('', 'LB', 'Schießen') + (G.auto.typ.sirene ? t('', 'B', 'Blaulicht') : '') + ab : (EIN.lenken !== 'richtung' ? t('W', '', 'Gas') + t('S', '', 'Bremse') + t('A D', '', 'Lenken') : '') + t('Leertaste', '', 'Handbremse') + (G.auto.typ.sirene ? t('H', '', 'Blaulicht') : t('R', '', 'Radio')) + ab;
-      else if (h && h.zustand === 'landen') txt = '🛬 Landet von selbst …  ' + t('W A S D', 'LS', 'doch weiterfliegen');
+      else if (h && h.zustand === 'landen') txt = '\ud83d\udeec Landet von selbst \u2026  ' + t('W A S D', 'LS', 'doch weiterfliegen');
       else if (h && hin) txt = PAD.an ? t('', 'LS', 'Fliegen') + t('', 'RT', 'Höher') + t('', 'LT', 'Tiefer') + t('', 'RB', 'Bordkanone') + t('', 'LB', 'Rakete') + t('', 'Y', 'Landen') : t('Klick', '', 'Bordkanone') + t('Rechtsklick', '', 'Rakete') + t('Leertaste', '', 'höher') + t('Umschalt', '', 'tiefer') + t('E', '', 'landen');
       else if (PAD.an && hin && frei) txt = t('', 'LS', 'Laufen') + t('', 'LT', 'Anvisieren') + t('', 'RT', 'Schießen') + t('', 'LB', 'Waffen') + t('', 'START', 'Menü');
       if (hinweis.dataset.t !== txt) { hinweis.innerHTML = txt; hinweis.dataset.t = txt; hinweis.style.display = txt ? 'block' : 'none'; root.classList.toggle('st-hoeher', !!txt); }
@@ -11022,7 +11042,7 @@ S.start = function (wurzel, o) {
 
   var api = {
     W: W, A: A, L: L, Tn: Tn, G: G, SP: SP, fps: function () { return fps; },
-    beende: function () { lauf = false; lauscht.abort(); Tn.ende(); if (window.__stadt === api) window.__stadt = null; if (S.FERTIG) S.FERTIG.aus = true; if (titelMusik()) titelMusik().weg(0.3); document.removeEventListener('visibilitychange', sicht); window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKeyUp); if (PAD.beenden) PAD.beenden(); RAD.ausschalten(); if (ro) ro.disconnect(); try { W.R.dispose(); } catch (e) { /* egal */ } if (S.landEnde) S.landEnde(); root.remove(); },
+    beende: function () { lauf = false; lauscht.abort(); Tn.ende(); if (window.__stadt === api) window.__stadt = null; if (S.FERTIG) S.FERTIG.aus = true; if (titelMusik()) titelMusik().weg(0.3); document.removeEventListener('visibilitychange', sicht); window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKeyUp); if (PAD.beenden) PAD.beenden(); RAD.ausschalten(); clearTimeout(leiseUhr); clearTimeout(meldUhr); clearTimeout(zoomUhr);   /* Radio-Aus weckt die Anzeige und stellt sonst noch einen Schalter, der die ganze Stadt 5 s im Speicher hält */ if (ro) ro.disconnect(); try { W.R.dispose(); } catch (e) { /* egal */ } if (S.landEnde) S.landEnde(); root.remove(); },
     // Prüfhilfen
     // Anbindung: Zurück-Taste am Handy und Rückkehr aus dem Hauptmenü
     zurueck: function () { if (G.halle) { G.halle(); return true; } if (G.start || schleier) return false; window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return true; },
@@ -11034,9 +11054,9 @@ S.start = function (wurzel, o) {
   return api;
 };
 })();
-;/* Neon-City – die große Karte: antippen der runden Karte (oder Taste K) öffnet die ganze Welt.
+;/* Neon-City \u2013 die große Karte: antippen der runden Karte (oder Taste K) öffnet die ganze Welt.
    Ziehen verschiebt, Mausrad / zwei Finger zoomen, Antippen zeigt eine Kachel: Weg zeigen, Taxi hierher, Auftrag ansehen.
-   S.baueKarte(root, U, E, Z)  – hängt sich an Anzeige (Z.plan) und Auftragsmotor (E.wegpunkt, E.geber, E.wegLinie) */
+   S.baueKarte(root, U, E, Z)  \u2013 hängt sich an Anzeige (Z.plan) und Auftragsmotor (E.wegpunkt, E.geber, E.wegLinie) */
 (function () {
 'use strict';
 var S = window.Stadt = window.Stadt || {};
@@ -11059,21 +11079,21 @@ var SPRUCH = ['Festhalten. Anschnallen ist was für Leute mit Zeit.', 'Trinkgeld
 var TEXTE = {
   'Kieferngrund': 'Dunkler Wald im Westen. Pilze, Wildschweine und Leute, die lieber keine Post bekommen.',
   'Hechtsee': 'Still, tief, voller Hechte. Und mindestens ein Kleinwagen.',
-  'Campingplatz „Zur feuchten Socke“': 'Zelte, Lagerfeuer und die kälteste Dusche der Welt.',
+  'Campingplatz \u201eZur feuchten Socke\u201c': 'Zelte, Lagerfeuer und die kälteste Dusche der Welt.',
   'Sägewerk Span & Sohn': 'Holz, Lärm und neun Finger je Mitarbeiter. Im Schnitt.',
   'Jagdhütte': 'Einsam. Sehr einsam. Der Kaffee ist trotzdem immer warm.',
   'Nebelkamm': 'Die Berge im Norden. Oben Schnee, unten Reue.',
   'Sternwarte Nebelkopf': 'Hier schaut man nach oben. Und manchmal schaut etwas zurück.',
   'Steinbruch Grollmann': 'Sprengen ist hier kein Hobby, sondern Frühstück.',
   'Staubtal': 'Die Wüste im Osten. Warum hier Wüste ist? Frag nicht.',
-  'Motel „Letzte Ausfahrt“': 'Zimmer frei. Leider alle. Pool mit Luftmatratze.',
+  'Motel \u201eLetzte Ausfahrt\u201c': 'Zimmer frei. Leider alle. Pool mit Luftmatratze.',
   'Alter Flugplatz': 'Offiziell stillgelegt. Nachts sehr beliebt.',
   'Schrottplatz Rost & Co.': 'Hier werden Autos klein. Fragen auch.',
   'Bauernland': 'Mais, Kühe und Trecker mit Vorfahrt.',
   'Hinterdupfing': '312 Einwohner, 9 Vereine, 1 Kneipe. Der Bus kommt vielleicht.',
   'Hof Huber': 'Eier, Milch und ein Bulle mit Meinung.',
   'Hof Sommer': 'Alles Bio. Auch das, was nicht legal ist.',
-  'Sonnenstrand': 'Sand, Bar und Rettungsschwimmer vom Typ „ich komm gleich“.',
+  'Sonnenstrand': 'Sand, Bar und Rettungsschwimmer vom Typ \u201eich komm gleich\u201c.',
   'Krabbenbüttel': 'Fischerdorf mit Kuttern, Leuchtturm und einer Kneipe, die nie zu hat.',
   'Kap Geldsack': 'Villen mit Meerblick. Die Hecken sind hoch, die Zinsen auch.',
   'Wohnpark Endstation': 'Wohnwagen, Grills und die ehrlichsten Leute der Wüste.',
@@ -11104,7 +11124,7 @@ S.baueKarte = function (root, U, E, Z) {
     var g = LD ? LD.gr : 320, kl = Math.min(B, Hh) / (2 * g) * 0.96; s = Math.max(kl, Math.min(5, s));
     var mx = Math.max(0, g - B / 2 / s + 30), mz = Math.max(0, g - Hh / 2 / s + 30); cx = Math.max(-mx, Math.min(mx, cx)); cz = Math.max(-mz, Math.min(mz, cz)); neu = true;
   }
-  // ── Malen ──
+  // \u2500\u2500 Malen \u2500\u2500
   function text(t, a, b, gr, fett, farbe, weit) {
     x.font = (fett || 600) + ' ' + gr + 'px Bahnschrift,"Segoe UI",Roboto,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; if ('letterSpacing' in x) x.letterSpacing = (weit || 0) + 'px';
     if (a > 0 && a < B) { var hw = x.measureText(t).width / 2 + 7, re = B - ((B < 521 ? b > Hh - 200 : B < 900 && Math.abs(b - Hh / 2) < 100) ? 62 : 0); if (hw * 2 < re) a = Math.max(hw, Math.min(re - hw, a)); }   // nichts am Rand abschneiden
@@ -11135,7 +11155,7 @@ S.baueKarte = function (root, U, E, Z) {
     if (!fern) gebiete();
     ORTE.forEach(function (o) {
       if (o.gebiet) return; var a = px(o.x), b = pz(o.z); if (a < -80 || b < -40 || a > B + 80 || b > Hh + 40) return; var da = o.stadt || en[o.n]; punkt(a, b, 6, da ? '#ffffff' : '#9aa4ac');
-      if (s > 0.42) text(s > 1 ? o.n : o.n.replace(/ „.*“/, ''), a, b + 17, klein ? 11.5 : 14, 600, da ? '#fff' : '#c3cbd0');
+      if (s > 0.42) text(s > 1 ? o.n : o.n.replace(/ \u201e.*\u201c/, ''), a, b + 17, klein ? 11.5 : 14, 600, da ? '#fff' : '#c3cbd0');
     });
     H.liste.forEach(function (h) { if (h.wrack || h === H.mein) return; punkt(px(h.x), pz(h.z), 9, '#f4f0e6'); zeichen('H', px(h.x), pz(h.z), 12); });
     ((U.UW ? U.UW.karte() : []).concat(U.BS ? U.BS.karte() : [])).forEach(function (o) { if (o.klein && s < 1) return; var a = px(o.x), b = pz(o.z); punkt(a, b, o.klein ? 4 : 8, o.f); if (o.b && !o.klein) zeichen(o.b, a, b, 11); });
@@ -11149,13 +11169,13 @@ S.baueKarte = function (root, U, E, Z) {
     x.save(); x.translate(px(SP.x), pz(SP.z)); x.fillStyle = 'rgba(255,210,122,.25)'; x.beginPath(); x.arc(0, 0, 22, 0, 7); x.fill(); x.rotate(-(G.auto ? G.auto.h : SP.h)); x.fillStyle = '#ffd27a'; x.strokeStyle = '#2a1a04'; x.lineWidth = 3; x.beginPath(); x.moveTo(16, 0); x.lineTo(-10, 10); x.lineTo(-5, 0); x.lineTo(-10, -10); x.closePath(); x.stroke(); x.fill(); x.restore();
   }
   K.geber = function () { return (E.geber ? E.geber() : []).map(function (g) { var o = g.d._ort || (g.d._ort = g.d.ort(E)); return { d: g.d, art: g.art, o: o }; }); };
-  // ── Kachel zum gewählten Punkt ──
+  // \u2500\u2500 Kachel zum gewählten Punkt \u2500\u2500
   function weit(o) { var d = Math.hypot(o.x - SP.x, o.z - SP.z); return d > 950 ? (d / 1000).toFixed(1).replace('.', ',') + ' km' : Math.round(d / 10) * 10 + ' m'; }
   function preis(o) { return 10 + Math.round(Math.hypot(o.x - SP.x, o.z - SP.z) / 25 / 5) * 5; }
   function blatt() {
     var b = box.querySelector('.kt-blatt'), o = wahl; b.classList.toggle('kt-an', !!o); neu = true; if (!o) return; var geht = !(P && P.stern) && !E.Q && !(G.heli && G.heli.y > 2);
     var h = (o.g ? '<img alt="" src="' + E.bild(o.g.d.von) + '">' : '') + '<em>' + (o.g ? (o.g.art === 'ziel' ? 'Geschichte' : 'Nebenjob') + ' · ' + FIG[o.g.d.von].name : o.ort ? 'Ort' : 'Stelle auf der Karte') + '</em><h3>' + sicher(o.g ? o.g.d.name : o.n) + '</h3><p>' + (o.g ? o.g.d.kurz + '. ' : o.t ? o.t + ' ' : '') + '<b>' + weit(o) + ' von dir</b></p>';
-    h += '<div class="kt-kn"><button type="button" class="st-gross" data-k="weg">📍 Weg zeigen</button>' + (geht ? '<button type="button" class="st-wahl" data-k="taxi">🚕 Taxi · ' + preis(o) + ' €</button>' : '') + (o.g && !E.Q ? '<button type="button" class="st-wahl" data-k="auf">Auftrag ansehen</button>' : '') + '</div><button type="button" class="st-wahl kt-zu" data-k="nix">✕</button>'; b.innerHTML = S.huebsch ? S.huebsch(h) : h;
+    h += '<div class="kt-kn"><button type="button" class="st-gross" data-k="weg">\ud83d\udccd Weg zeigen</button>' + (geht ? '<button type="button" class="st-wahl" data-k="taxi">\ud83d\ude95 Taxi · ' + preis(o) + ' \u20ac</button>' : '') + (o.g && !E.Q ? '<button type="button" class="st-wahl" data-k="auf">Auftrag ansehen</button>' : '') + '</div><button type="button" class="st-wahl kt-zu" data-k="nix">\u2715</button>'; b.innerHTML = S.huebsch ? S.huebsch(h) : h;
   }
   function nass(wx, wz) { return LD && LD.draussen(wx, wz) && LD.abstand(wx, wz) < 1; }
   function tippen(a, b) {
@@ -11172,13 +11192,13 @@ S.baueKarte = function (root, U, E, Z) {
   function taxi(o) {
     var p = Math.min(preis(o), Math.max(0, Math.floor(geld()))); K.zu(); E.wegpunkt = null;
     E.blende(function () { if (G.heli && H.verlassen) { G.heli.y = 0; H.verlassen(); SP.zustand = 'steht'; } if (P && P.weg) P.weg(); E.ST.geld -= p; E.merken(); var z = E.landung ? E.landung(o.x, o.z) : o; E.setz(z.x, z.z); });
-    E.sp.meldung('🚕 „' + SPRUCH[Math.random() * SPRUCH.length | 0] + '“', 4); setTimeout(function () { E.sp.meldung(p ? 'Taxi bezahlt: ' + p + ' €' : 'Der Fahrer schreibt es an. Er kennt dich.', 2.4); }, 4300);
+    E.sp.meldung('\ud83d\ude95 \u201e' + SPRUCH[Math.random() * SPRUCH.length | 0] + '\u201c', 4); setTimeout(function () { E.sp.meldung(p ? 'Taxi bezahlt: ' + p + ' \u20ac' : 'Der Fahrer schreibt es an. Er kennt dich.', 2.4); }, 4300);
   }
-  // ── Öffnen, Schließen, Bedienung ──
+  // \u2500\u2500 Öffnen, Schließen, Bedienung \u2500\u2500
   K.auf = function () {
     if (box || G.start || G.pause || E.offen()) return; if (U.pause) U.pause(true); wahl = null; dpr = Math.min(window.devicePixelRatio || 1, handy ? 2 : 1.5);
     var ziel = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg>';
-    box = el('div', 'kt-voll', '<canvas></canvas><div class="kt-kopf"><div class="kt-titel st-glas">Karte<small>' + (zaehl ? gefunden() + ' von ' + zaehl + ' Orten entdeckt' : 'Antippen: Ziel wählen') + '</small></div><span class="kt-luft"></span>' + (E.wegpunkt ? '<button type="button" class="st-wahl" data-k="weg0">📍 Ziel löschen</button>' : '') + '<button type="button" class="st-wahl" data-k="zu">✕ Schließen</button></div><div class="kt-zoom"><button type="button" class="st-wahl" data-k="plus" title="Näher ran">+</button><button type="button" class="st-wahl" data-k="minus" title="Weiter weg">−</button><button type="button" class="st-wahl" data-k="ich" title="Zu mir">' + ziel + '</button></div><div class="kt-leg st-glas"><i style="background:#ffc040"></i>Geschichte<br><i style="background:#58d6ff"></i>Nebenjob<br><i style="background:#6fe07a"></i>schon geschafft<br><i style="background:#ff8a3c"></i>Stunt-Rampe<br><i style="background:#5cc8ff"></i>Angelplatz<br><i style="background:#ff8fc7"></i>Freizeit<br><i style="background:#fff"></i>Ort (grau: noch nicht entdeckt)</div><div class="kt-blatt st-glas"></div>');
+    box = el('div', 'kt-voll', '<canvas></canvas><div class="kt-kopf"><div class="kt-titel st-glas">Karte<small>' + (zaehl ? gefunden() + ' von ' + zaehl + ' Orten entdeckt' : 'Antippen: Ziel wählen') + '</small></div><span class="kt-luft"></span>' + (E.wegpunkt ? '<button type="button" class="st-wahl" data-k="weg0">\ud83d\udccd Ziel löschen</button>' : '') + '<button type="button" class="st-wahl" data-k="zu">\u2715 Schließen</button></div><div class="kt-zoom"><button type="button" class="st-wahl" data-k="plus" title="Näher ran">+</button><button type="button" class="st-wahl" data-k="minus" title="Weiter weg">\u2212</button><button type="button" class="st-wahl" data-k="ich" title="Zu mir">' + ziel + '</button></div><div class="kt-leg st-glas"><i style="background:#ffc040"></i>Geschichte<br><i style="background:#58d6ff"></i>Nebenjob<br><i style="background:#6fe07a"></i>schon geschafft<br><i style="background:#ff8a3c"></i>Stunt-Rampe<br><i style="background:#5cc8ff"></i>Angelplatz<br><i style="background:#ff8fc7"></i>Freizeit<br><i style="background:#fff"></i>Ort (grau: noch nicht entdeckt)</div><div class="kt-blatt st-glas"></div>');
     root.appendChild(box); c = box.querySelector('canvas'); x = c.getContext('2d');
     if (LD && !plan3 && !handy) { plan3 = document.createElement('canvas'); plan3.width = plan3.height = 2048; var f3 = 2048 / (2 * LD.gr); LD.karteMalen(plan3.getContext('2d'), function (v) { return (v + LD.gr) * f3; }, f3); }
     groesse(); s = Math.max(B, Hh) / 1150; cx = SP.x; cz = SP.z; klemm(); zeiger(); lauf();
@@ -11205,7 +11225,7 @@ S.baueKarte = function (root, U, E, Z) {
       var b = e.target.closest('[data-k]'); if (!b) return; var k = b.getAttribute('data-k'), o = wahl; if (E.sp.Tn.klick) E.sp.Tn.klick(1);
       if (k === 'zu') K.zu(); else if (k === 'plus') zoomBei(1.45, B / 2, Hh / 2); else if (k === 'minus') zoomBei(1 / 1.45, B / 2, Hh / 2);
       else if (k === 'ich') { s = Math.max(s, 1.2); cx = SP.x; cz = SP.z; klemm(); } else if (k === 'nix') { wahl = null; blatt(); } else if (k === 'weg0') { E.wegpunkt = null; b.remove(); neu = true; }
-      else if (k === 'weg' && o) { E.wegpunkt = { x: o.x, z: o.z, n: o.g ? FIG[o.g.d.von].name : o.n }; K.zu(); E.sp.meldung('📍 Folge der gelben Linie auf der Karte.', 3); }
+      else if (k === 'weg' && o) { E.wegpunkt = { x: o.x, z: o.z, n: o.g ? FIG[o.g.d.von].name : o.n }; K.zu(); E.sp.meldung('\ud83d\udccd Folge der gelben Linie auf der Karte.', 3); }
       else if (k === 'taxi' && o) taxi(o); else if (k === 'auf' && o) { K.zu(); E.brief(o.g.d.id); }
     });
   }
@@ -11213,12 +11233,12 @@ S.baueKarte = function (root, U, E, Z) {
   K.offen = function () { return !!box; };
   // Controller: Stick schiebt, Schultertasten zoomen, A wählt, was in der Mitte liegt
   K.blatt = function () { return !!wahl; }; K.schieben = function (a, b) { cx += a / s; cz += b / s; klemm(); }; K.zoom = function (f) { zoomBei(f, B / 2, Hh / 2); }; K.mitte = function () { tippen(B / 2, Hh / 2); }; K.ich = function () { s = Math.max(s, 1.2); cx = SP.x; cz = SP.z; klemm(); };
-  // ── Neue Orte entdecken: leise Meldung am Rand und ein kleiner Finderlohn ──
+  // \u2500\u2500 Neue Orte entdecken: leise Meldung am Rand und ein kleiner Finderlohn \u2500\u2500
   var u = 0;
   K.tick = function (dt) {
     if ((u -= dt) > 0) return; u = 0.6; if (G.start) return; var w = E.wegpunkt; if (w && Math.hypot(w.x - SP.x, w.z - SP.z) < 14) { E.wegpunkt = null; E.sp.meldung('Du bist da: ' + w.n, 2.4); }
     if (!LD || !LD.draussen(SP.x, SP.z) || (G.heli && G.heli.y > 30)) return;
-    for (var i = 0; i < ORTE.length; i++) { var o = ORTE[i]; if (o.gebiet || o.stadt || entdeckt()[o.n] || Math.hypot(o.x - SP.x, o.z - SP.z) > Math.max(24, o.r || 0)) continue; entdeckt()[o.n] = 1; E.ST.geld += 100; E.merken(); if (E.sp.Tn.nimm) E.sp.Tn.nimm(); E.sp.meldung('Entdeckt: ' + o.n + ' · +100\u00a0€', 4); if (gefunden() === zaehl) { E.ST.geld += 5000; E.merken(); E.sag('hotte', 'Du warst jetzt wirklich überall. Sogar ich war noch nie in Kieferngrund. Hier, fünftausend – für Sprit.'); } return; }
+    for (var i = 0; i < ORTE.length; i++) { var o = ORTE[i]; if (o.gebiet || o.stadt || entdeckt()[o.n] || Math.hypot(o.x - SP.x, o.z - SP.z) > Math.max(24, o.r || 0)) continue; entdeckt()[o.n] = 1; E.ST.geld += 100; E.merken(); if (E.sp.Tn.nimm) E.sp.Tn.nimm(); E.sp.meldung('Entdeckt: ' + o.n + ' · +100\u00a0\u20ac', 4); if (gefunden() === zaehl) { E.ST.geld += 5000; E.merken(); E.sag('hotte', 'Du warst jetzt wirklich überall. Sogar ich war noch nie in Kieferngrund. Hier, fünftausend \u2013 für Sprit.'); } return; }
   };
   var kb = root.querySelector('.st-karteR'); if (kb) { kb.title = 'Große Karte öffnen (Taste K)'; kb.addEventListener('pointerdown', function (e) { e.stopPropagation(); e.preventDefault(); }); kb.addEventListener('click', function (e) { e.stopPropagation(); K.auf(); }); }
   window.addEventListener('keydown', function (e) {
@@ -11230,8 +11250,8 @@ S.baueKarte = function (root, U, E, Z) {
   E.karte = K; return K;
 };
 })();
-;/* Neon-City – Aufträge: der Motor für Geschichte und Nebenjobs. Nach stadt-polizei.js und stadt-gegner.js, VOR Stadt.start laden.
-   Hängt sich nur an (ändert keine andere Datei): S.baueAuftraege(spiel, { speicher, handy }) → { starte(id), buch(), … }
+;/* Neon-City \u2013 Aufträge: der Motor für Geschichte und Nebenjobs. Nach stadt-polizei.js und stadt-gegner.js, VOR Stadt.start laden.
+   Hängt sich nur an (ändert keine andere Datei): S.baueAuftraege(spiel, { speicher, handy }) \u2192 { starte(id), buch(), \u2026 }
    Die Texte und Aufträge selbst stehen in stadt-story.js. Aufträge sind nie Pflicht, jederzeit abbrechbar. */
 (function () {
 'use strict';
@@ -11282,7 +11302,7 @@ function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.cl
 function klemm(v, a, b) { return v < a ? a : v > b ? b : v; }
 function wrap(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
 function uhrT(s) { s = Math.max(0, Math.ceil(s)); return (s / 60 | 0) + ':' + ('0' + s % 60).slice(-2); }
-function taler(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, '.') + ' €'; }
+function taler(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, '.') + ' \u20ac'; }
 S.taler = taler;
 
 S.baueAuftraege = function (sp, o) {
@@ -11290,15 +11310,15 @@ S.baueAuftraege = function (sp, o) {
   var root = document.querySelector('.st'), FIG = S.FIGUREN, STORY = S.STORY, NEBEN = S.NEBEN, E = {}, Q = null, zeit = 0;
   if (!document.getElementById('sa-css')) { var st = el('style'); st.id = 'sa-css'; st.textContent = CSS; document.head.appendChild(st); }
 
-  // ── Spielstand ──
+  // \u2500\u2500 Spielstand \u2500\u2500
   var speicher = o.speicher || (function () { try { return window.localStorage; } catch (e) { return null; } })(), KEY = 'ab18-neon-stand', NEU = { fertig: {}, neben: {}, geld: 0, pakete: [], ende: null, tipp: false, wahl: {}, kasse: false, orte: {}, zwerge: {}, fang: {}, wild: {}, sprung: {}, kram: {}, begeg: {}, autos: {} }, ST;
   function laden() { ST = JSON.parse(JSON.stringify(NEU)); try { var g = JSON.parse((speicher && speicher.getItem(KEY)) || '{}'); for (var k in g) if (k in ST) ST[k] = g[k]; } catch (e) { /* neu */ } E.ST = ST; }
   function sichern() { try { if (speicher) speicher.setItem(KEY, JSON.stringify(ST)); } catch (e) { /* voll */ } }
   function merken() { sichern(); if (UW) UW.dazu(0); }   // dazu(0) malt nur den Geld-Knopf neu
   laden();
-  (function () {   // Startbild: zeigt den Stand und heißt „Weiterspielen“, sobald es einen gibt
+  (function () {   // Startbild: zeigt den Stand und heißt \u201eWeiterspielen\u201c, sobald es einen gibt
     var su = root.querySelector('.st-start .st-unter'), sk = root.querySelector('.st-start [data-s=los]'), nf = Object.keys(ST.fertig).length, nn = Object.keys(ST.neben).length; if (!su || !sk || !(nf || nn || ST.geld > 0)) return;
-    su.textContent = (nf >= STORY.length ? 'Alle Kapitel geschafft' : 'Kapitel ' + (nf + 1) + ' von ' + STORY.length) + (nn ? ' · ' + nn + ' Nebenjobs' : '') + ' · ' + taler(ST.geld); sk.innerHTML = S.huebsch('▶ Weiterspielen');
+    su.textContent = (nf >= STORY.length ? 'Alle Kapitel geschafft' : 'Kapitel ' + (nf + 1) + ' von ' + STORY.length) + (nn ? ' · ' + nn + ' Nebenjobs' : '') + ' · ' + taler(ST.geld); sk.innerHTML = S.huebsch('\u25b6 Weiterspielen');
   })();
   // Ein Beutel für alles: Geschichte, Nebenjobs, Laden und Unterwelt zahlen aus demselben Konto
   var UW = U.UW || null, START = 150;
@@ -11306,7 +11326,7 @@ S.baueAuftraege = function (sp, o) {
   function leeren() { laden(); if (UW) { ST.geld = START; ST.kasse = true; merken(); } }
   function offenBis() { for (var i = 0; i < STORY.length; i++) if (!ST.fertig[STORY[i].id]) return i; return STORY.length; }
 
-  // ── Orte: Blockseite (N, O, S, W) → Stelle auf dem Gehweg, auf der Straße, freie Parklücke ──
+  // \u2500\u2500 Orte: Blockseite (N, O, S, W) \u2192 Stelle auf dem Gehweg, auf der Straße, freie Parklücke \u2500\u2500
   var SEITE = { N: [0, -1], S: [0, 1], O: [1, 0], W: [-1, 0] };
   function ort(bx, bz, s, quer, tiefe) { var n = SEITE[s], d = tiefe == null ? M.gehRing + 0.3 : tiefe; return { x: M.mitte(bx) + n[0] * d + (n[1] ? quer || 0 : 0), z: M.mitte(bz) + n[1] * d + (n[0] ? quer || 0 : 0) }; }
   function freiePunkt(p, r) { r = r || 0.45; for (var d = 0; d < 14; d += 0.8) for (var i = 0; i < (d ? 12 : 1); i++) { var w = i / 12 * 6.283, x = p.x + Math.cos(w) * d, z = p.z + Math.sin(w) * d; if (!W.schieb(x, z, r)) return { x: x, z: z }; } return p; }
@@ -11319,7 +11339,7 @@ S.baueAuftraege = function (sp, o) {
   };
   E.kreuz = function (i, j) { return { x: M.linien[i], z: M.linien[j] }; };
 
-  // ── Bilder der Figuren: aus dem Spiel selbst fotografiert ──
+  // \u2500\u2500 Bilder der Figuren: aus dem Spiel selbst fotografiert \u2500\u2500
   var BILD = Object.assign({}, S.PORTRAETS || {}), LEER = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
   // Porträts wie beim Fotografen: Kamera sitzt immer vor dem Gesicht, eigenes ruhiges Licht; nur wer gebraucht wird (sonst ruckelt der erste Funkspruch)
   function bilder(l) {
@@ -11342,7 +11362,7 @@ S.baueAuftraege = function (sp, o) {
   }
   function bild(k) { if (!BILD[k]) bilder([k]); return BILD[k] || LEER; } E.bild = bild;
 
-  // ── Anzeige: Ziel oben links, Funkspruch, Pfeil am Rand ──
+  // \u2500\u2500 Anzeige: Ziel oben links, Funkspruch, Pfeil am Rand \u2500\u2500
   var oben = root.querySelector('.st-oben'), kn = el('button', 'st-mini'); kn.type = 'button'; kn.innerHTML = ic('buch') + ' <span>Aufträge</span>'; kn.title = 'Geschichte, Nebenjobs und Laden (Taste J)'; oben.appendChild(kn); kn.onclick = function () { Tn.wecken(); E.buch(); };
   var zielE = el('div', 'sa-ziel st-glas', '<b></b><span></span><small></small><div class="sa-balken"><i></i></div>'); var stapel = root.querySelector('.st-stapel'); if (stapel) stapel.insertBefore(zielE, stapel.firstChild); else root.appendChild(zielE); var zB = zielE.children[0], zS = zielE.children[1], zK = zielE.children[2], zL = zielE.children[3], zI = zL.firstChild;
   var funkE = el('div', 'sa-funk st-glas', '<img alt=""><div><b></b><p></p></div>'); root.appendChild(funkE); var pfeil = el('div', 'sa-pfeil', '<svg viewBox="0 0 46 46"><path d="M40 23L14 9l6 14-6 14z" fill="#ffc83e" stroke="#3a2400" stroke-width="2.500" stroke-linejoin="round"/></svg><em></em>'); root.appendChild(pfeil);
@@ -11360,7 +11380,7 @@ S.baueAuftraege = function (sp, o) {
     if ((lageUhr -= dt) < 0) { lageUhr = 0.25; var quer = root.clientWidth > root.clientHeight, ra = root.querySelector('.st-radio'), me = root.querySelector('.st-meldung'); root.classList.toggle('sa-quer', quer); root.classList.toggle('sa-redet', handy && !quer && funkE.classList.contains('sa-zeig')); if (stapel) { var ge = root.querySelector('.uw-geld'), ab = root.clientWidth > 560 ? 120 : ge && ge.offsetTop > 100 ? ge.offsetTop + ge.offsetHeight + 8 : 162; funkE.style.top = handy && !quer ? Math.max(ab, stapel.offsetTop + stapel.offsetHeight + 8) + 'px' : ''; } else { var y = handy ? (ra && ra.classList.contains('st-zeig') ? ra.offsetTop + ra.offsetHeight + 8 : 58) : 60; zielE.style.top = y + 'px'; if (me) me.style.top = Q ? y + zielE.offsetHeight + 8 + 'px' : ''; } }
   }
 
-  // ── Marken in der Welt: ruhiger Ring mit sanftem Lichtschein, dazu Punkte auf der Karte ──
+  // \u2500\u2500 Marken in der Welt: ruhiger Ring mit sanftem Lichtschein, dazu Punkte auf der Karte \u2500\u2500
   var FARBE = { ziel: 0xffc040, neben: 0x58d6ff, feind: 0xff4a3a, freund: 0x6fe07a, sprung: 0xff8a3c, fertig: 0x6fe07a, spass: 0xff8fc7, farbe: 0xc58bff }, MAXR = 40;
   var rc = document.createElement('canvas'); rc.width = rc.height = 128; (function () { var x = rc.getContext('2d', { willReadFrequently: true }), g = x.createRadialGradient(64, 64, 20, 64, 64, 62); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.72, 'rgba(255,255,255,.14)'); g.addColorStop(0.8, 'rgba(255,255,255,.95)'); g.addColorStop(0.9, 'rgba(255,255,255,.95)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); })();
   var ringI = new T.InstancedMesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: new T.CanvasTexture(rc), transparent: true, depthWrite: false, toneMapped: false, opacity: 0.9, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 }), MAXR), lg = new T.CylinderGeometry(0.5, 0.5, 1, 28, 1, true).translate(0, 0.5, 0);
@@ -11392,7 +11412,7 @@ S.baueAuftraege = function (sp, o) {
     var dx = zr.x - SP.x, dz = zr.z - SP.z, l = Math.hypot(dx, dz) || 1, rx = b / 2 - (handy ? 34 : 60), ry = h / 2 - (handy ? 150 : 110); dx /= l; dz /= l; var k = Math.min(rx / Math.max(1e-3, Math.abs(dx)), ry / Math.max(1e-3, Math.abs(dz)), Math.min(rx, ry) * 1.15); pfeil.style.display = 'block'; pfeil.style.left = b / 2 + dx * k + 'px'; pfeil.style.top = h / 2 + dz * k + 'px'; pfeil.firstChild.style.transform = 'rotate(' + Math.atan2(dz, dx) + 'rad)'; pfeil.lastChild.textContent = Math.round(weit || l) + ' m';
   }
 
-  // ── Autos und Leute für Aufträge (Gegner und Fahrer stehen in stadt-gegner.js) ──
+  // \u2500\u2500 Autos und Leute für Aufträge (Gegner und Fahrer stehen in stadt-gegner.js) \u2500\u2500
   var GQ = S.baueGegner(U), pKlasse = { faust: 'schlaeger', schlaeger: 'schlaeger', messer: 'schlaeger', brechstange: 'schlaeger', schocker: 'schlaeger', pistole: 'pistole', revolver: 'pistole', magnum: 'pistole', leise: 'pistole', kurzmp: 'mp', mp: 'mp', pumpgun: 'flinte', doppelflinte: 'flinte', autoflinte: 'flinte', sturm: 'gewehr', altsturm: 'gewehr', scharf: 'gewehr', jagd: 'gewehr', armbrust: 'gewehr', mg: 'boss', minigun: 'boss' }; E.GQ = GQ;
   Object.keys(FIG).forEach(function (k) { var f = FIG[k]; GQ.wer[k] = { name: f.name, farbe: '#f0b45a', dick: f.a.dick || 1, s: f.s || 1.03, alt: f.alt || 0, a: f.a }; });
   function wegNehmen(c) { if (c === G.auto) { c.story = false; return; } c.weg = true; A.freigeben(c); var i = A.liste.indexOf(c); if (i >= 0) A.liste.splice(i, 1); }
@@ -11435,9 +11455,9 @@ S.baueAuftraege = function (sp, o) {
   E.blende = function (fn) { var b3 = el('div'); b3.style.cssText = 'position:absolute;inset:0;background:#000;opacity:0;z-index:4;pointer-events:none;transition:opacity .28s'; root.appendChild(b3); requestAnimationFrame(function () { b3.style.opacity = '1'; }); setTimeout(function () { try { fn(); } catch (e) { /* weiter */ } b3.style.opacity = '0'; setTimeout(function () { b3.remove(); }, 400); }, 330); };
   E.kreuzNah = kn2; E.sicht = sicht; E.wegNehmen = wegNehmen; E.raus = raus; E.uhrT = uhrT; E.klemm = klemm; E.wrap = wrap; E.sp = sp; E.U = U; E.freiePunkt = freiePunkt; E.lautWar = 0;
 
-  // ── Ablauf eines Auftrags ──
+  // \u2500\u2500 Ablauf eines Auftrags \u2500\u2500
   var altTat = P.tat; P.tat = function (a, p, m) { if (p && p.story) { if (p.story === 'feind') return; } if (Q && (Q.def.ruhig === 'anfangs' ? !Q.laut : Q.def.ruhig)) return; if (!Q) { altTat(a, p, m); return; } var gr = [0, 3.4, 7.9, 13.9, 21.9, 33.9, 46][Q.def.maxStern || 3], frei = (gr - P.hitze) / 2.4; if (frei <= 0) return; altTat(a, p, Math.min((m || 1) * 0.6, frei)); };   // im Auftrag höchstens drei Sterne: es soll knallen, aber zu schaffen sein
-  var altFest = U.verhaftet, griffU = 0; U.verhaftet = function () { if (Q) { var gj = Date.now(); if (gj - griffU > 5000) { griffU = gj; sp.meldung('Er hat dich am Ärmel – reiß dich los!', 1.8); return; } if (gj - griffU < 1300) return; griffU = 0; } altFest(); if (Q) E.aus('Die Polizei hat dich geschnappt.'); };
+  var altFest = U.verhaftet, griffU = 0; U.verhaftet = function () { if (Q) { var gj = Date.now(); if (gj - griffU > 5000) { griffU = gj; sp.meldung('Er hat dich am Ärmel \u2013 reiß dich los!', 1.8); return; } if (gj - griffU < 1300) return; griffU = 0; } altFest(); if (Q) E.aus('Die Polizei hat dich geschnappt.'); };
   var altTod = G.beiTod; G.beiTod = function () { if (altTod) altTod(); if (Q) E.aus('Dich hat es erwischt.'); };
   function findDef(id) { return STORY.concat(NEBEN).filter(function (d) { return d.id === id; })[0]; }
   function lebtDrin(d) { for (var k in d) { var v = d[k], l = Array.isArray(v) ? v : [v]; for (var i = 0; i < l.length; i++) if (l[i] && typeof l[i] === 'object' && (l[i].zustand || (l[i].typ && l[i].typ.L))) return true; } return false; }
@@ -11469,27 +11489,27 @@ S.baueAuftraege = function (sp, o) {
   E.nachtragen = function (k, v) { if (!Q || !Q.punkt || Q.punkt.nr !== Q.nr) return; var d = JSON.parse(Q.punkt.d); d[k] = v; Q.punkt.d = JSON.stringify(d); };
   function beenden() { if (!Q) return; var q = Q; if (q.schritt && q.schritt.ende) q.schritt.ende(q); q.autos.forEach(function (c) { if (c.weg) return; c.story = false; if (c.bande) GQ.weg(c); if (c === G.auto) return; if (Math.hypot(c.x - SP.x, c.z - SP.z) > 60) wegNehmen(c); }); q.leute.forEach(aufraeumen); Q = E.Q = null; pfeilZeigen(null); if (zeitVor != null) { var zv = zeitVor; zeitVor = null; if (W.zeitName !== zv) W.zeit(zv); } }
   E.aus = function (grund) { if (!Q || Q.vorbei) return; if (Q.def.endlos && Q.geld > 0) { Q.endeGut = true; Q.vorbei = true; Q.warte = 3.6; return; } Q.vorbei = true; Q.grund = grund; Q.warte = 1.7; };
-  E.abbrechen = function () { beenden(); sp.meldung('Auftrag abgebrochen – du kannst ihn jederzeit neu starten.', 3); };
+  E.abbrechen = function () { beenden(); sp.meldung('Auftrag abgebrochen \u2013 du kannst ihn jederzeit neu starten.', 3); };
   function fertig() {
     var q = Q, d = q.def, neb = NEBEN.indexOf(d) >= 0, n = neb ? (d.wertung ? d.wertung(q) : 3) : 1 + (q.neu ? 0 : 1) + (q.zeit <= d.zeit ? 1 : 0), alt = neb ? ST.neben[d.id] : ST.fertig[d.id], erst = !alt, lohn = Math.round((q.geld || 0) + (neb ? 0 : erst ? d.lohn : d.lohn * 0.25)); ST.geld += lohn;
     var e = { s: Math.max(n, alt ? alt.s : 0), z: Math.min(Math.round(q.zeit), alt && alt.z ? alt.z : 1e9), r: d.rekord ? Math.max(d.rekord(q), alt ? alt.r || 0 : 0) : undefined, n: (alt ? alt.n || 1 : 0) + 1 }; (neb ? ST.neben : ST.fertig)[d.id] = e; var wa = ''; if (erst && d.waffe) { V.geben(d.waffe, 400); wa = V.finde(d.waffe).name; } merken(); beenden(); if (Tn.nimm) Tn.nimm(); ergebnis(d, n, lohn, wa, q, neb, alt);
   }
 
-  // ── Karten: Auftrag, Ergebnis, Fehlschlag, Auswahl ──
+  // \u2500\u2500 Karten: Auftrag, Ergebnis, Fehlschlag, Auswahl \u2500\u2500
   var schleier = null; function zu() { if (!schleier) return; schleier.remove(); schleier = null; U.pause(false); }
   function karte(html, beiKlick) { funk.length = 0; if (funkAn) funkWeiter(); if (schleier) schleier.remove(); schleier = el('div', 'st-schleier'); var k = el('div', 'sa-karte st-glas', html); schleier.appendChild(k); root.appendChild(schleier); U.pause(true); sp.tasten && Object.keys(sp.tasten).forEach(function (t) { sp.tasten[t] = false; }); schleier.addEventListener('pointerdown', function (e) { e.stopPropagation(); }); k.addEventListener('click', function (e) { var b = e.target.closest('[data-a]'); if (b) beiKlick(b.getAttribute('data-a')); }); }
   function kopf(fig, oben2, titel, unten) { return '<div class="sa-kopf"><img alt="" src="' + bild(fig) + '"><div><em>' + oben2 + '</em><h2>' + titel + '</h2><span>' + (unten || '') + '</span></div></div>'; }
   E.brief = function (id, neustart) {
     var d = findDef(id), neb = NEBEN.indexOf(d) >= 0, a = neb ? ST.neben[id] : ST.fertig[id];
-    karte(kopf(d.von, neb ? 'Nebenjob' : 'Kapitel ' + (STORY.indexOf(d) + 1) + ' von ' + STORY.length, d.name, FIG[d.von].name + ' · ' + FIG[d.von].rolle) + '<div class="sa-text">' + d.text.map(function (t) { return '<p>' + t + '</p>'; }).join('') + '</div><div class="sa-lohn">' + (neb ? '<span>' + ic('geld') + ' ' + d.lohnText + '</span>' : '<span>' + ic('geld') + ' ' + taler(a ? d.lohn * 0.25 : d.lohn) + '</span><span>' + ic('uhr') + ' 3. Stern unter ' + uhrT(d.zeit) + '</span>' + (d.waffe && !a ? '<span>' + ic('haken') + ' ' + V.finde(d.waffe).name + '</span>' : '')) + (a ? '<span>' + sterne(a.s) + '</span>' : '') + '</div><div class="sa-kn"><button type="button" class="st-wahl" data-a="nein">Später</button><button type="button" class="st-gross" data-a="los">▶ Los geht’s</button></div>', function (x) { zu(); if (x === 'los') losgehen(id, neustart); });
+    karte(kopf(d.von, neb ? 'Nebenjob' : 'Kapitel ' + (STORY.indexOf(d) + 1) + ' von ' + STORY.length, d.name, FIG[d.von].name + ' · ' + FIG[d.von].rolle) + '<div class="sa-text">' + d.text.map(function (t) { return '<p>' + t + '</p>'; }).join('') + '</div><div class="sa-lohn">' + (neb ? '<span>' + ic('geld') + ' ' + d.lohnText + '</span>' : '<span>' + ic('geld') + ' ' + taler(a ? d.lohn * 0.25 : d.lohn) + '</span><span>' + ic('uhr') + ' 3. Stern unter ' + uhrT(d.zeit) + '</span>' + (d.waffe && !a ? '<span>' + ic('haken') + ' ' + V.finde(d.waffe).name + '</span>' : '')) + (a ? '<span>' + sterne(a.s) + '</span>' : '') + '</div><div class="sa-kn"><button type="button" class="st-wahl" data-a="nein">Später</button><button type="button" class="st-gross" data-a="los">\u25b6 Los geht\u2019s</button></div>', function (x) { zu(); if (x === 'los') losgehen(id, neustart); });
   };
   function ergebnis(d, n, lohn, wa, q, neb, alt) {
     var i = STORY.indexOf(d), nx = neb ? null : STORY[i + 1]; if (nx && ST.fertig[nx.id]) nx = null; var re = d.rekord ? d.rekord(q) : null;
-    karte(kopf(d.danach ? d.danach[0] : d.von, neb ? 'Nebenjob erledigt' : 'Kapitel geschafft', d.name, '') + sterne(n, true) + '<div class="sa-text"><p>' + (typeof d.schluss === 'function' ? d.schluss(q) : d.schluss) + '</p></div><div class="sa-lohn"><span>' + ic('geld') + ' +' + taler(lohn) + '</span><span>' + ic('uhr') + ' ' + uhrT(q.zeit) + (!neb && q.zeit > d.zeit ? ' (Stern unter ' + uhrT(d.zeit) + ')' : '') + '</span>' + (wa ? '<span>' + ic('haken') + ' Neu: ' + wa + '</span>' : '') + (re != null ? '<span>' + (alt && re > (alt.r || 0) ? 'Neuer Rekord: ' : 'Rekord: ') + (d.rekordText || String)(Math.max(re, alt ? alt.r || 0 : 0)) + '</span>' : '') + '</div><div class="sa-kn"><button type="button" class="st-wahl" data-a="frei">Frei spielen</button>' + (nx ? '<button type="button" class="st-gross" data-a="nx">▶ Nächstes Kapitel</button>' : '<button type="button" class="st-gross" data-a="noch">▶ Noch mal</button>') + '</div>', function (x) { zu(); if (x === 'nx') E.brief(nx.id); else if (x === 'noch') E.brief(d.id); else if (d.radio) E.sag('toni', d.radio); });
+    karte(kopf(d.danach ? d.danach[0] : d.von, neb ? 'Nebenjob erledigt' : 'Kapitel geschafft', d.name, '') + sterne(n, true) + '<div class="sa-text"><p>' + (typeof d.schluss === 'function' ? d.schluss(q) : d.schluss) + '</p></div><div class="sa-lohn"><span>' + ic('geld') + ' +' + taler(lohn) + '</span><span>' + ic('uhr') + ' ' + uhrT(q.zeit) + (!neb && q.zeit > d.zeit ? ' (Stern unter ' + uhrT(d.zeit) + ')' : '') + '</span>' + (wa ? '<span>' + ic('haken') + ' Neu: ' + wa + '</span>' : '') + (re != null ? '<span>' + (alt && re > (alt.r || 0) ? 'Neuer Rekord: ' : 'Rekord: ') + (d.rekordText || String)(Math.max(re, alt ? alt.r || 0 : 0)) + '</span>' : '') + '</div><div class="sa-kn"><button type="button" class="st-wahl" data-a="frei">Frei spielen</button>' + (nx ? '<button type="button" class="st-gross" data-a="nx">\u25b6 Nächstes Kapitel</button>' : '<button type="button" class="st-gross" data-a="noch">\u25b6 Noch mal</button>') + '</div>', function (x) { zu(); if (x === 'nx') E.brief(nx.id); else if (x === 'noch') E.brief(d.id); else if (d.radio) E.sag('toni', d.radio); });
   }
-  function daneben() { var q = Q, d = q.def, ab = q.punkt; beenden(); karte(kopf(d.von, 'Das ging schief', d.name, '') + '<div class="sa-text"><p><b>' + q.grund + '</b></p><p>' + (S.TROST[rnd() * S.TROST.length | 0]) + '</p></div><div class="sa-kn"><button type="button" class="st-wahl" data-a="frei">Frei spielen</button>' + (ab ? '<button type="button" class="st-wahl" data-a="vorn">Von vorn</button>' : '') + '<button type="button" class="st-gross" data-a="noch">▶ ' + (ab ? 'Hier weiter' : 'Gleich noch mal') + '</button></div>', function (x) { zu(); if (x === 'frei') return; var w = [d.id, q.neu + 1, x === 'noch' ? ab : null]; if (G.tot > 0) nachTod = w; else losgehen(w[0], w[1], w[2]); }); }
+  function daneben() { var q = Q, d = q.def, ab = q.punkt; beenden(); karte(kopf(d.von, 'Das ging schief', d.name, '') + '<div class="sa-text"><p><b>' + q.grund + '</b></p><p>' + (S.TROST[rnd() * S.TROST.length | 0]) + '</p></div><div class="sa-kn"><button type="button" class="st-wahl" data-a="frei">Frei spielen</button>' + (ab ? '<button type="button" class="st-wahl" data-a="vorn">Von vorn</button>' : '') + '<button type="button" class="st-gross" data-a="noch">\u25b6 ' + (ab ? 'Hier weiter' : 'Gleich noch mal') + '</button></div>', function (x) { zu(); if (x === 'frei') return; var w = [d.id, q.neu + 1, x === 'noch' ? ab : null]; if (G.tot > 0) nachTod = w; else losgehen(w[0], w[1], w[2]); }); }
   var nachTod = null;
-  // Auftrag angenommen, aber weit weg vom Auftraggeber (Auftragsbuch, „Nächstes Kapitel“): kurze Schwarzblende, dann steht man dort – das eigene Auto kommt mit
+  // Auftrag angenommen, aber weit weg vom Auftraggeber (Auftragsbuch, \u201eNächstes Kapitel\u201c): kurze Schwarzblende, dann steht man dort \u2013 das eigene Auto kommt mit
   function losgehen(id, neu, ab) {
     var d = findDef(id), o = !ab && d.ort ? d.ort(E) : null; if (!o || Math.hypot(o.x - SP.x, o.z - SP.z) < 45) { E.starte(id, neu, ab); return; }
     var b = el('div'); b.style.cssText = 'position:absolute;inset:0;background:#06070a;opacity:0;z-index:40;transition:opacity .28s'; root.appendChild(b); U.pause(true); setTimeout(function () { b.style.opacity = '1'; }, 20);
@@ -11502,26 +11522,26 @@ S.baueAuftraege = function (sp, o) {
   }
   E.wahl = function (fig, titel, text, a, b, dann) { karte(kopf(fig, 'Deine Entscheidung', titel, '') + '<div class="sa-text">' + text + '</div><div class="sa-kn" style="flex-direction:column"><button type="button" class="st-gross" style="flex:none" data-a="a">' + a + '</button><button type="button" class="st-gross" style="flex:none" data-a="b">' + b + '</button></div>', function (x) { zu(); dann(x); }); };
 
-  // ── Auftragsbuch ──
+  // \u2500\u2500 Auftragsbuch \u2500\u2500
   var tab = 'story', hinZ = {};
   E.buch = function (t) {
     if (schleier || G.start || (G.pause && !schleier)) return; if (t) tab = t; bilder(null); schleier = el('div', 'st-schleier'); var k = el('div', 'sa-buch st-glas'); schleier.appendChild(k); root.appendChild(schleier); U.pause(true); var sicher = false, rueck = null; malen(); schleier.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
     function malen() {
-      var bis = offenBis(), h = '<div class="sa-bk"><h2>Aufträge</h2><span class="sa-taler">' + taler(ST.geld) + '</span><button type="button" class="st-wahl" data-a="zu">✕ Schließen</button></div><div class="sa-tabs">' + [['story', 'Geschichte'], ['neben', 'Nebenjobs'], ['finden', 'Entdecken'], ['laden', 'Laden']].map(function (x) { return '<button type="button" class="sa-tab' + (tab === x[0] ? ' sa-an' : '') + '" data-a="tab:' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div><div class="sa-liste">';
+      var bis = offenBis(), h = '<div class="sa-bk"><h2>Aufträge</h2><span class="sa-taler">' + taler(ST.geld) + '</span><button type="button" class="st-wahl" data-a="zu">\u2715 Schließen</button></div><div class="sa-tabs">' + [['story', 'Geschichte'], ['neben', 'Nebenjobs'], ['finden', 'Entdecken'], ['laden', 'Laden']].map(function (x) { return '<button type="button" class="sa-tab' + (tab === x[0] ? ' sa-an' : '') + '" data-a="tab:' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div><div class="sa-liste">';
       if (tab === 'story') { var akt = ''; STORY.forEach(function (d, i) { if (d.akt && d.akt !== akt) { if (akt) h += '</div>'; akt = d.akt; h += '<div class="sa-akt">' + akt + '</div><div class="sa-gitter">'; } var a = ST.fertig[d.id], zuK = i > bis; h += '<button type="button" class="sa-ding' + (zuK ? ' sa-zu' : i === bis ? ' sa-neu' : '') + '" data-a="' + (zuK ? '' : 'auf:' + d.id) + '"><img alt="" src="' + bild(d.von) + '"><div><em>Kapitel ' + (i + 1) + (zuK ? '' : ' · ' + FIG[d.von].name) + '</em><b>' + (zuK ? ic('schloss') + ' Noch zu' : d.name) + '</b>' + (a ? sterne(a.s) : '<small>' + (zuK ? 'Schaff erst Kapitel ' + i : d.kurz) + '</small>') + '</div></button>'; }); h += '</div>'; }
       else if (tab === 'neben') { h += '<div class="sa-gitter">' + NEBEN.map(function (d) { var a = ST.neben[d.id]; return '<button type="button" class="sa-ding" data-a="auf:' + d.id + '"><img alt="" src="' + bild(d.von) + '"><div><em>' + FIG[d.von].name + '</em><b>' + d.name + '</b>' + (a ? sterne(a.s) + (a.r ? '<small>Rekord: ' + (d.rekordText || String)(a.r) + '</small>' : '') : '<small>' + d.kurz + '</small>') + '</div></button>'; }).join('') + '</div>'; }
       else if (tab === 'finden') {
         var sl = E.sammel.map(function (f) { return f(); }).filter(function (q) { return q && q.von; }), sum = 0, kF = STORY.filter(function (d) { return ST.fertig[d.id]; }).length, nF = NEBEN.filter(function (d) { return ST.neben[d.id]; }).length; sl.forEach(function (q) { sum += q.zahl / q.von; });
         var ganz = Math.floor(kF / STORY.length * 45 + nF / NEBEN.length * 30 + (sl.length ? sum / sl.length : 0) * 25 + 0.001);
-        h += '<div class="sa-ganz"><b>' + ganz + ' %</b><div><div class="sa-balk"><i style="width:' + ganz + '%"></i></div>' + kF + ' von ' + STORY.length + ' Kapiteln, ' + nF + ' von ' + NEBEN.length + ' Nebenjobs – und das hier gibt es noch zu finden:</div></div><div class="sa-gitter">' + sl.map(function (q) {
+        h += '<div class="sa-ganz"><b>' + ganz + ' %</b><div><div class="sa-balk"><i style="width:' + ganz + '%"></i></div>' + kF + ' von ' + STORY.length + ' Kapiteln, ' + nF + ' von ' + NEBEN.length + ' Nebenjobs \u2013 und das hier gibt es noch zu finden:</div></div><div class="sa-gitter">' + sl.map(function (q) {
           var b = null, bd = 1e9; (q.ziele || []).forEach(function (o) { var d = Math.hypot(o.x - SP.x, o.z - SP.z); if (d < bd) { bd = d; b = o; } }); hinZ[q.k] = b; var voll = q.zahl >= q.von;
           return '<button type="button" class="sa-ding' + (voll ? ' sa-voll' : '') + '" data-a="' + (b ? 'hin:' + q.k : '') + '"' + (b ? ' title="Antippen: Weg dorthin anzeigen"' : '') + '><span class="sa-rund">' + ic(q.k) + '</span><div><em>' + q.zahl + ' von ' + q.von + '</em><b>' + q.n + '</b><div class="sa-balk"><i style="width:' + Math.round(q.zahl / q.von * 100) + '%"></i></div><small>' + (voll && !q.immer ? 'Alles gefunden!' : b ? ic('pfeil') + ' ' + (q.hinText || 'Zum nächsten') + ', ' + (bd < 950 ? Math.max(10, Math.round(bd / 10) * 10) + ' m' : (bd / 1000).toFixed(1).replace('.', ',') + ' km') : q.d) + '</small></div></button>'; }).join('') + '</div>'; }
       else { h += '<div class="sa-akt">Unter Hottes Theke</div><div class="sa-gitter">' + S.PREISE.map(function (x) { var w = V.finde(x[0]), hat = V.hat[x[0]] && V.hat[x[0]].an, arm = ST.geld < x[1]; return '<button type="button" class="sa-ding' + (arm ? ' sa-zu' : '') + '" data-a="' + (arm ? '' : 'kauf:' + x[0]) + '"><img alt="" class="sa-waffe" style="filter:none" src="' + V.symbol(x[0]) + '"><div><em>' + (hat ? 'Munition' : 'Neu') + '</em><b>' + w.name + '</b><small>' + taler(hat ? Math.round(x[1] * 0.2) : x[1]) + '</small></div></button>'; }).join('') + '</div>'; }
-      h += '</div><div class="sa-fuss"><span>' + (Q ? 'Gerade läuft: ' + Q.def.name : 'Alles freiwillig – einfach rumfahren geht immer.') + '</span><div style="display:flex;gap:8px;flex-wrap:wrap">' + (Q ? '<button type="button" class="st-wahl" data-a="stopp">Auftrag abbrechen</button>' : '') + (rueck ? '<button type="button" class="st-wahl st-an" data-a="rueck">↩ Rückgängig</button>' : sicher ? '<button type="button" class="st-wahl st-an" data-a="weg2">Ja, alles auf Anfang</button><button type="button" class="st-wahl" data-a="doch">Nein</button>' : '<button type="button" class="st-wahl" data-a="weg1">' + ic('nochmal') + ' Von vorn anfangen</button>') + '</div></div>' + (sicher ? '<div style="font-size:13.500px;padding-top:6px;opacity:.85">Weg sind dann: alle Kapitel und Sterne, Nebenjob-Rekorde und ' + taler(ST.geld) + '. Danach kannst du es noch rückgängig machen.</div>' : '');
+      h += '</div><div class="sa-fuss"><span>' + (Q ? 'Gerade läuft: ' + Q.def.name : 'Alles freiwillig \u2013 einfach rumfahren geht immer.') + '</span><div style="display:flex;gap:8px;flex-wrap:wrap">' + (Q ? '<button type="button" class="st-wahl" data-a="stopp">Auftrag abbrechen</button>' : '') + (rueck ? '<button type="button" class="st-wahl st-an" data-a="rueck">\u21a9 Rückgängig</button>' : sicher ? '<button type="button" class="st-wahl st-an" data-a="weg2">Ja, alles auf Anfang</button><button type="button" class="st-wahl" data-a="doch">Nein</button>' : '<button type="button" class="st-wahl" data-a="weg1">' + ic('nochmal') + ' Von vorn anfangen</button>') + '</div></div>' + (sicher ? '<div style="font-size:13.500px;padding-top:6px;opacity:.85">Weg sind dann: alle Kapitel und Sterne, Nebenjob-Rekorde und ' + taler(ST.geld) + '. Danach kannst du es noch rückgängig machen.</div>' : '');
       var al = k.querySelector('.sa-liste'), sT = al && k.dataset.tab === tab ? al.scrollTop : 0; k.innerHTML = S.huebsch(h); k.dataset.tab = tab; k.querySelector('.sa-liste').scrollTop = sT;
     }
     k.addEventListener('click', function (e) {
-      var b = e.target.closest('[data-a]'); if (!b) return; var a = b.getAttribute('data-a').split(':'); if (a[0] === 'zu') zu(); else if (a[0] === 'tab') { tab = a[1]; malen(); } else if (a[0] === 'auf') { schleier.remove(); schleier = null; E.brief(a[1]); } else if (a[0] === 'hin') { var hz = hinZ[a[1]]; if (hz) { E.wegpunkt = { x: hz.x, z: hz.z, n: hz.n }; zu(); sp.meldung('📍 Folge der gelben Linie auf der Karte.', 3); } } else if (a[0] === 'stopp') { zu(); E.abbrechen(); }
+      var b = e.target.closest('[data-a]'); if (!b) return; var a = b.getAttribute('data-a').split(':'); if (a[0] === 'zu') zu(); else if (a[0] === 'tab') { tab = a[1]; malen(); } else if (a[0] === 'auf') { schleier.remove(); schleier = null; E.brief(a[1]); } else if (a[0] === 'hin') { var hz = hinZ[a[1]]; if (hz) { E.wegpunkt = { x: hz.x, z: hz.z, n: hz.n }; zu(); sp.meldung('\ud83d\udccd Folge der gelben Linie auf der Karte.', 3); } } else if (a[0] === 'stopp') { zu(); E.abbrechen(); }
       else if (a[0] === 'kauf') { var x = S.PREISE.filter(function (q) { return q[0] === a[1]; })[0], hat = V.hat[a[1]].an, pr = hat ? Math.round(x[1] * 0.2) : x[1]; if (ST.geld < pr) return; ST.geld -= pr; V.geben(a[1], V.finde(a[1]).mag * 5); V.nimm(a[1]); merken(); if (Tn.nimm) Tn.nimm(); malen(); }
       else if (a[0] === 'weg1') { sicher = true; malen(); } else if (a[0] === 'doch') { sicher = false; malen(); } else if (a[0] === 'weg2') { rueck = JSON.stringify(ST); if (Q) beenden(); try { speicher && speicher.setItem(KEY + '-alt', rueck); speicher && speicher.removeItem(KEY); } catch (x2) { /* egal */ } leeren(); sicher = false; malen(); } else if (a[0] === 'rueck') { try { speicher && speicher.setItem(KEY, rueck); } catch (x3) { /* egal */ } laden(); merken(); rueck = null; malen(); }
     });
@@ -11529,7 +11549,7 @@ S.baueAuftraege = function (sp, o) {
   };
   window.addEventListener('keydown', function (e) { if (!root.isConnected) return; var k = e.key.toLowerCase(); if (schleier) { if (k === 'escape' || k === 'j') { var b = schleier.querySelector('[data-a=zu],[data-a=nein],[data-a=frei]'); if (b) { e.stopImmediatePropagation(); b.click(); } } else if (k === 'enter') { var g = schleier.querySelector('.st-gross'); if (g) { e.stopImmediatePropagation(); e.preventDefault(); g.click(); } } return; } if (k === 'j' && !G.start && !G.pause) E.buch(); }, S.bisEnde(true));
 
-  // ── Auftraggeber stehen in der Stadt; wer in ihren Ring tritt, bekommt den Auftrag ──
+  // \u2500\u2500 Auftraggeber stehen in der Stadt; wer in ihren Ring tritt, bekommt den Auftrag \u2500\u2500
   var wartend = [], hintUhr = 0;
   function geber() {
     var bis = offenBis(), l = []; if (STORY[bis]) l.push({ d: STORY[bis], art: 'ziel' }); NEBEN.forEach(function (d) { if (d.ort) l.push({ d: d, art: 'neben' }); }); return l;
@@ -11540,17 +11560,17 @@ S.baueAuftraege = function (sp, o) {
       var d = Math.hypot(g.o.x - SP.x, g.o.z - SP.z); E.punkt(g.o.x, g.o.z, g.art, g.art === 'ziel'); if (d < 70) { marke(g.o.x, g.o.z, 1.7, g.art, g.art === 'ziel' ? 4.5 : 2.6); if (!g.p || raus(g.p)) { var q0 = Q; Q = null; g.p = E.gast(g.d.von, freiePunkt({ x: g.o.x + 1.9, z: g.o.z - 0.5 }), -Math.PI / 2); Q = q0; } } else if (g.p && d > 95) { E.verschwinde(g.p); g.p = null; }
       var steht = G.auto ? Math.hypot(G.auto.vx, G.auto.vz) < 2 : !G.heli; if (d > 5) g.war = false; if (!g.war && d < (G.auto ? 5 : 1.8) && steht && G.tot <= 0) { g.war = true; E.brief(g.d.id); }
     });
-    if (!ST.tipp && (hintUhr += dt) > 5) { ST.tipp = true; merken(); E.sag('hotte', 'Falk? Bist du das wirklich? Komm rüber zu meinem Kiosk – gelbe Raute auf der Karte. Ich hab da was für dich.', 7); }
+    if (!ST.tipp && (hintUhr += dt) > 5) { ST.tipp = true; merken(); E.sag('hotte', 'Falk? Bist du das wirklich? Komm rüber zu meinem Kiosk \u2013 gelbe Raute auf der Karte. Ich hab da was für dich.', 7); }
   }
 
-  // ── Festgefahren an Hausecke oder Mast (Bus!): nach fünf Sekunden Gas geben ohne Vorankommen steht der Wagen wieder auf der Straße ──
+  // \u2500\u2500 Festgefahren an Hausecke oder Mast (Bus!): nach fünf Sekunden Gas geben ohne Vorankommen steht der Wagen wieder auf der Straße \u2500\u2500
   var festU = 0, festX = 0, festZ = 0;
   function anWand(c, x, z, h, mehr) { var r = c.typ.B / 2, off = c.typ.L / 2 - r, fx = Math.cos(h), fz = -Math.sin(h); for (var k = -2; k <= 2; k++) if (W.schieb(x + fx * off * k / 2, z + fz * off * k / 2, r + mehr)) return true; return false; }
   function festTick(dt) {
     var c = G.auto, e = sp.ein; if (!Q || !c || c.wrack || !e || e.m < 0.5 || Math.hypot(c.x - festX, c.z - festZ) > 1.6) { festU = 0; if (c) { festX = c.x; festZ = c.z; } return; }
     festU += dt; if (festU < 5) return; festU = 0; if (!anWand(c, c.x, c.z, c.h, 0.35)) return;
     var n = kn2(c.x, c.z), lx = M.linien[n[0]], lz = M.linien[n[1]], senk = Math.abs(c.x - lx) < Math.abs(c.z - lz), ri = senk ? (e.z >= 0 ? 1 : -1) : e.x >= 0 ? 1 : -1, h = senk ? (ri > 0 ? -Math.PI / 2 : Math.PI / 2) : ri > 0 ? 0 : Math.PI;
-    for (var s = 0; s < 40; s += 3) for (var v = -1; v < 2; v += 2) { var x = senk ? lx - ri * M.spur : c.x + s * v, z = senk ? c.z + s * v : lz + ri * M.spur; if (anWand(c, x, z, h, 0.1) || A.liste.some(function (b) { return b !== c && !b.weg && Math.hypot(b.x - x, b.z - z) < (b.typ.L + c.typ.L) / 2 + 1; })) continue; c.x = x; c.z = z; c.h = h; c.vx = c.vz = 0; c.wr = 0; c.y = W.bodenHoehe(x, z); SP.x = x; SP.z = z; sp.meldung('Du hingst fest – der Wagen steht wieder auf der Straße.', 2.6); return; }
+    for (var s = 0; s < 40; s += 3) for (var v = -1; v < 2; v += 2) { var x = senk ? lx - ri * M.spur : c.x + s * v, z = senk ? c.z + s * v : lz + ri * M.spur; if (anWand(c, x, z, h, 0.1) || A.liste.some(function (b) { return b !== c && !b.weg && Math.hypot(b.x - x, b.z - z) < (b.typ.L + c.typ.L) / 2 + 1; })) continue; c.x = x; c.z = z; c.h = h; c.vx = c.vz = 0; c.wr = 0; c.y = W.bodenHoehe(x, z); SP.x = x; SP.z = z; sp.meldung('Du hingst fest \u2013 der Wagen steht wieder auf der Straße.', 2.6); return; }
   }
 
   // Steckt ein Gegner hinter einem Mast oder in einer Hauswand, wo ihn keiner treffen kann, tritt er nach ein paar Sekunden ins Freie
@@ -11563,7 +11583,7 @@ S.baueAuftraege = function (sp, o) {
     });
   }
 
-  // ── Jeder Schritt der Uhr ──
+  // \u2500\u2500 Jeder Schritt der Uhr \u2500\u2500
   function tick(dt) {
     zeit += dt; nR = nS = nK = nKe = nG = 0; karteP.length = 0; var z = null; if (G.auto || !SP.waffe) E.lautWar = Math.max(0, E.lautWar - dt); else if (V.gedrueckt && !SP.waffe.leise && !/faust|messer|schlaeger|brechstange|schocker|paket/.test(SP.waffe.k)) E.lautWar = 0.3; else E.lautWar = Math.max(0, E.lautWar - dt);
     if (nachTod && G.tot <= 0) { var n = nachTod; nachTod = null; losgehen(n[0], n[1], n[2]); }
@@ -11603,7 +11623,7 @@ S.baueAuftraege = function (sp, o) {
   return E;
 };
 })();
-;/* Neon-City – die Geschichte „Licht an“ und die Nebenjobs. Braucht stadt-missionen.js (Motor).
+;/* Neon-City \u2013 die Geschichte \u201eLicht an\u201c und die Nebenjobs. Braucht stadt-missionen.js (Motor).
    Figuren, Texte und Ablauf stehen hier, damit man leicht etwas ändern oder dazuschreiben kann.
    Worum es geht: Viktor Sandmann gehört der Strom der Stadt. Wer nicht zahlt, bei dem geht das Neon aus.
    Falk kommt nach sechs Jahren zurück und holt das Licht Straße für Straße wieder. */
@@ -11615,15 +11635,15 @@ S.FIGUREN = {
   hotte: { name: 'Hotte', rolle: 'Kiosk und Gerüchteküche', alt: 0.75, a: { typ: 'm_shirt', haut: '#e0b08c', oben: '#a4552a', unten: '#3b3a38', schuh: '#3d2c20', frisur: 'm_halbglatze', haar: '#7d7266', halbglatze: true, dichte: 0.86, bart: 0.8, dick: 1.3 } },
   mascha: { name: 'Mascha', rolle: 'Schrauberin in Falks alter Werkstatt', a: { typ: 'w_jacke', haut: '#dda985', oben: '#7a2f2a', zweit: '#202124', unten: '#2a3a57', schuh: '#2a2420', frisur: 'w_zopf', haar: '#5a2f1c', glanz: 0.6 } },
   dorn: { name: 'Kommissarin Dorn', rolle: 'Polizei, aber eine von den Guten', alt: 0.35, a: { typ: 'w_mantel', haut: '#c48e68', oben: '#38485e', unten: '#2b2d33', schuh: '#1b1a1a', frisur: 'w_bob', haar: '#1c1613' } },
-  olga: { name: 'Käpt’n Olga', rolle: 'Chefin vom Hafen', alt: 0.6, a: { typ: 'w_mantel', haut: '#d6a27c', oben: '#c4b49a', unten: '#1f2a3d', schuh: '#3d2c20', frisur: 'w_muetze', haar: '#c6c3bd', hut: '#1f2a3d', haarRau: 0.9, dick: 1.18 } },
+  olga: { name: 'Käpt\u2019n Olga', rolle: 'Chefin vom Hafen', alt: 0.6, a: { typ: 'w_mantel', haut: '#d6a27c', oben: '#c4b49a', unten: '#1f2a3d', schuh: '#3d2c20', frisur: 'w_muetze', haar: '#c6c3bd', hut: '#1f2a3d', haarRau: 0.9, dick: 1.18 } },
   kalle: { name: 'Chrom-Kalle', rolle: 'Autos aller Art, Fragen keine', a: { typ: 'm_shirt', haut: '#a87350', oben: '#c9a227', unten: '#232428', schuh: '#c9c6be', frisur: 'm_locken', haar: '#1c1613', bart: 0.5 } },
   toni: { name: 'Toni Mitternacht', rolle: 'Stimme der Nacht auf 97,7', a: { typ: 'm_hoodie', haut: '#6a4329', oben: '#4a3a5a', unten: '#33486b', schuh: '#c9c6be', frisur: 'm_afro', haar: '#1c1613', bart: 0.35 } },
   sandmann: { name: 'Viktor Sandmann', rolle: 'Nachtlicht AG', alt: 0.5, a: { typ: 'm_anzug', haut: '#dcab87', oben: '#e4e0d8', unten: '#e4e0d8', zweit: '#1a1b1e', schuh: '#1b1a1a', frisur: 'm_scheitel', haar: '#c6c3bd' } }
 };
-S.TROST = ['Passiert den Besten. Diesmal bist du etwas zäher.', 'Kurz schütteln, Schuhe zubinden, weiter geht’s.', 'Hotte sagt: „Beim zweiten Mal klappt alles. Außer bei meiner Ehe.“', 'Halb so wild. Die Gegner treffen beim nächsten Versuch etwas schlechter.', 'Tipp: Hinter Hausecken trifft dich keiner.'];
+S.TROST = ['Passiert den Besten. Diesmal bist du etwas zäher.', 'Kurz schütteln, Schuhe zubinden, weiter geht\u2019s.', 'Hotte sagt: \u201eBeim zweiten Mal klappt alles. Außer bei meiner Ehe.\u201c', 'Halb so wild. Die Gegner treffen beim nächsten Versuch etwas schlechter.', 'Tipp: Hinter Hausecken trifft dich keiner.'];
 S.PREISE = [['schlaeger', 300], ['revolver', 900], ['kurzmp', 1600], ['pumpgun', 2200], ['mp', 3000], ['molotow', 3500], ['handgranate', 4000], ['sturm', 5500], ['paket', 6000], ['armbrust', 7000], ['autoflinte', 8500], ['scharf', 11000], ['mg', 14000], ['flammen', 17000], ['granatwerfer', 21000], ['magnum', 25000], ['raketen', 32000], ['minigun', 45000]];
 
-// ───────────── Bausteine für Aufträge ─────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Bausteine für Aufträge \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 var B = {};
 function d2(E, p) { return Math.hypot(p.x - E.sp.SP.x, p.z - E.sp.SP.z); }
 function v2(E) { var a = E.sp.G.auto || E.sp.G.heli; return a ? Math.hypot(a.vx, a.vz) : 0; }
@@ -11660,7 +11680,7 @@ B.hin = function (E, o) {
     balken: o.max ? function (m) { var k = 1 - (m.auto.schaden - this.s0) / o.max; return [k, ampel(k)]; } : o.zeit ? function () { var k = 1 - this.uhr / o.zeit; return [k, ampel(k)]; } : null,
     tick: function (m, dt) {
       var G = E.sp.G, r = o.r || (o.auto === 'fuss' ? 2 : 5); if (o.zeit && this.uhr > o.zeit) { E.aus('Die Zeit ist um.'); return false; }
-      if (o.auto === 'mission') { if (m.auto.wrack || m.auto.weg) { E.aus('Das Auto ist Schrott.'); return false; } if (o.max && m.auto.schaden - this.s0 > o.max) { E.aus('Zu viele Beulen – so nimmt es keiner mehr.'); return false; } if (G.auto !== m.auto) { m.zielP = m.auto; E.marke(m.auto.x, m.auto.z, 2.4, 'ziel', 4); return false; } }
+      if (o.auto === 'mission') { if (m.auto.wrack || m.auto.weg) { E.aus('Das Auto ist Schrott.'); return false; } if (o.max && m.auto.schaden - this.s0 > o.max) { E.aus('Zu viele Beulen \u2013 so nimmt es keiner mehr.'); return false; } if (G.auto !== m.auto) { m.zielP = m.auto; E.marke(m.auto.x, m.auto.z, 2.4, 'ziel', 4); return false; } }
       if (o.neben && o.neben(m, dt) === false) return false; m.zielP = this.p; E.marke(this.p.x, this.p.z, r > 13 ? 5 : r, 'ziel', 5); return d2(E, this.p) < (G.heli ? Math.max(r, 22) : r) && v2(E) < (r > 13 ? 99 : 4) && (o.auto !== 'fuss' || (!G.auto && !G.heli)) && !(G.heli && G.heli.y > 3); } };
 };
 B.nimm = function (E, o) {   // ein bestimmtes Auto steht bereit
@@ -11682,7 +11702,7 @@ B.spreng = function (E, o) {   // geparkte Autos zerstören, egal womit
     tick: function (m) { if (o.zeit && this.uhr > o.zeit) { E.aus('Die Zeit ist um.'); return false; } var l = this.l.filter(function (c) { return !c.wrack && !c.weg; }); if (l.length < this.rest && l.length) { var hin = m.d[this.kp] || {}; this.l.forEach(function (c) { if (c.wrack || c.weg) hin[c.nrS] = 1; }); m.d[this.kp] = hin; E.nachtragen(this.kp, hin); } this.rest = l.length; l.forEach(function (c) { E.marke(c.x, c.z, 3, 'feind', 3); E.punkt(c.x, c.z, 'feind'); }); m.zielP = naechster(E, l); return !l.length; } };
 };
 B.folgen = function (E, o) {   // unauffällig hinterher
-  return { ziel: function () { return !E.sp.G.auto ? 'Schnapp dir ein Auto und folge ihm' : this.nah > 0.15 ? 'Nicht so dicht – du fällst auf!' : this.weg > 0.15 ? 'Du verlierst ihn!' : o.ziel; }, start: function (m) { var p = o.p ? wert(o.p, m) : E.anfang(o.route); this.c = E.fahrer(o.key, p, { modus: 'pfad', pfad: E.pfad(o.route), v: o.tempo || 12.5, art: 'freund', lack: o.lack }); this.c.brav = true; this.nah = this.weg = 0; wegStart(this, m, this.c); reden(E, o.sag); }, klein: function () { return Math.round(d2(E, this.c)) + ' m Abstand · gut sind 15 bis 60'; }, balken: function () { var k = Math.max(this.nah, this.weg); return [k, k > 0.6 ? ROT : GELB]; },
+  return { ziel: function () { return !E.sp.G.auto ? 'Schnapp dir ein Auto und folge ihm' : this.nah > 0.15 ? 'Nicht so dicht \u2013 du fällst auf!' : this.weg > 0.15 ? 'Du verlierst ihn!' : o.ziel; }, start: function (m) { var p = o.p ? wert(o.p, m) : E.anfang(o.route); this.c = E.fahrer(o.key, p, { modus: 'pfad', pfad: E.pfad(o.route), v: o.tempo || 12.5, art: 'freund', lack: o.lack }); this.c.brav = true; this.nah = this.weg = 0; wegStart(this, m, this.c); reden(E, o.sag); }, klein: function () { return Math.round(d2(E, this.c)) + ' m Abstand · gut sind 15 bis 60'; }, balken: function () { var k = Math.max(this.nah, this.weg); return [k, k > 0.6 ? ROT : GELB]; },
     tick: function (m, dt) { var c = this.c, d = d2(E, c); m.zielP = c; this.war = this.war || d < 50; if (this.war) befreie(E, this, c, dt); E.marke(c.x, c.z, 2.6, 'ziel', 4); if (c.wrack || c.brennt > 0 || E.sp.G.auto === c) { E.aus('Du solltest ihm folgen, nicht ihn plattmachen.'); return false; } if (d > 14) c.schaden = 0; c.tempoF = !this.war ? 0.001 : this.uhr < 5 && d > 40 ? 0.3 : d < 16 ? 1.22 : d > 45 ? 0.7 : 1; this.nah = E.klemm(this.nah + (d < 12 && this.uhr > 7 && v2(E) > 2.5 && Math.hypot(c.vx, c.vz) > 2 ? dt * 0.22 : -dt * 0.14), 0, 1); this.weg = E.klemm(this.weg + (d > 68 && this.war ? dt / 9 : -dt * 0.3), 0, 1); if (this.nah >= 1) { E.aus('Er hat dich bemerkt.'); return false; } if (this.weg >= 1) { E.aus('Du hast ihn verloren.'); return false; } wegMerken(E, this, m, c, !!E.sp.G.auto && d > 13 && d < 55 && this.weg < 0.05 && this.nah < 0.05); return !!c.fertig; } };
 };
 B.sterne = function (E, n) { return { start: function (m) { var P = E.sp.P; m.d.stern = n; m.laut = true; if (E.sp.CH.keinePolizei) return; while (P.stern < n) P.plus(); }, tick: function () { return true; } }; };
@@ -11702,11 +11722,11 @@ B.sammeln = function (E, o) {   // mehrere Punkte in freier Reihenfolge
       m.zielP = naechster(E, this.l); return !this.l.length; }, ende: function () { E.letzteUhr = this.uhr; } };
 };
 B.jagen = function (E, o) {   // ein Auto flieht: rammen oder beschießen, bis es steht
-  return { ziel: function (m) { return this.weg > 0.6 ? 'Er entwischt dir – gib Gas!' : wert(o.ziel, m); }, start: function (m) { var p = wert(o.p, m); this.c = m.beute = E.fahrer(o.key, p, { modus: 'pfad', v: o.tempo || 17, kurve: 8.5, schub: 4, lack: o.lack }); E.fliehe(this.c, 0); if (!this.c.pfad) this.c.pfad = [{ x: p.x, z: p.z, r: 5 }]; this.weg = 0; this.steht = 0; reden(E, o.sag); }, klein: function () { return Math.round(d2(E, this.c)) + ' m'; }, balken: function () { var k = 1 - this.c.schaden / o.max; return [k, ROT]; },
+  return { ziel: function (m) { return this.weg > 0.6 ? 'Er entwischt dir \u2013 gib Gas!' : wert(o.ziel, m); }, start: function (m) { var p = wert(o.p, m); this.c = m.beute = E.fahrer(o.key, p, { modus: 'pfad', v: o.tempo || 17, kurve: 8.5, schub: 4, lack: o.lack }); E.fliehe(this.c, 0); if (!this.c.pfad) this.c.pfad = [{ x: p.x, z: p.z, r: 5 }]; this.weg = 0; this.steht = 0; reden(E, o.sag); }, klein: function () { return Math.round(d2(E, this.c)) + ' m'; }, balken: function () { var k = 1 - this.c.schaden / o.max; return [k, ROT]; },
     tick: function (m, dt) { var c = this.c, d = d2(E, c); m.zielP = c; E.marke(c.x, c.z, 2.8, 'feind', 4); if (c.wrack || c.weg || c.brennt > 0 || c.schaden >= o.max || E.sp.G.auto === c) { if (!c.wrack && !(c.brennt > 0) && c !== E.sp.G.auto) { c.zustand = 'frei'; c.fahrer = false; c.modus = 'leer'; } return true; } this.war = this.war || d < 75; c.tempoF = !this.war ? 0.25 : this.uhr < 3 ? 0.5 : d > 110 ? 0.55 : d > 70 ? 0.75 : d < 14 ? 1.06 : 1; E.fliehe(c, dt); this.steht = d < 8 && Math.hypot(c.vx, c.vz) < 2 && this.uhr > 5 ? this.steht + dt : 0; if (this.steht > 2.2) { c.zustand = 'frei'; c.fahrer = false; c.modus = 'leer'; return true; } this.weg = this.war && d > 170 ? this.weg + dt : 0; if (this.weg > 10) { E.aus('Er ist dir entwischt.'); return false; } return false; } };
 };
 B.rennen = function (E, o) {
-  return { keinPunkt: true, ziel: function () { return this.uhr < 3.2 ? 'Gleich geht’s los … ' + Math.ceil(3.2 - this.uhr) : 'Platz ' + this.platz + ' von ' + (this.g.length + 1); }, klein: function () { return 'Tor ' + Math.min(this.i + 1, this.t.length) + ' von ' + this.t.length; }, balken: function () { return [this.i / this.t.length, GELB]; },
+  return { keinPunkt: true, ziel: function () { return this.uhr < 3.2 ? 'Gleich geht\u2019s los \u2026 ' + Math.ceil(3.2 - this.uhr) : 'Platz ' + this.platz + ' von ' + (this.g.length + 1); }, klein: function () { return 'Tor ' + Math.min(this.i + 1, this.t.length) + ' von ' + this.t.length; }, balken: function () { return [this.i / this.t.length, GELB]; },
     start: function (m) { var self = this, r = wert(o.runde, m), t = [], k; for (k = 0; k < (o.runden || 1); k++) r.forEach(function (n, j) { if (k || j) t.push(n); }); t.push(r[0]); this.t = t; this.i = 0; this.fertigN = 0; this.platz = 1; var a = E.kreuz(r[0][0], r[0][1]), b = E.kreuz(r[1][0], r[1][1]), dx = Math.sign(b.x - a.x), dz = dx ? 0 : Math.sign(b.z - a.z), h = Math.atan2(-dz, dx), sx = a.x + dx * 15, sz = a.z + dz * 15;
       E.sp.A.liste.slice().forEach(function (c) { if (c !== E.sp.G.auto && c.zustand !== 'park' && Math.hypot(c.x - a.x - dx * 8, c.z - a.z - dz * 8) < 30) E.wegNehmen(c); }); var c0 = E.sp.G.auto; if (c0) { c0.x = sx - dx * 8 - dz * 2.4; c0.z = sz - dz * 8 + dx * 2.4; c0.h = h; c0.vx = c0.vz = 0; c0.wr = 0; }
       this.g = []; for (k = 0; k < o.gegner; k++) { var s = k % 2 ? 1 : -1, rei = (k + (s > 0 ? 0 : 1)) >> 1, c = E.fahrer(o.typen[k % o.typen.length], { x: sx - dx * (rei * 7 - 1) + dz * 2.4 * (s < 0 ? 1 : -1), z: sz - dz * (rei * 7 - 1) - dx * 2.4 * (s < 0 ? 1 : -1), h: h }, { modus: 'halt', v: 20, kurve: 9.5, schub: 4.5, art: 'renner', dreck: 0 }); c.stark = 0.94 + k * 0.04; c.zi = 0; self.g.push(c); } reden(E, o.sag); },
@@ -11716,9 +11736,9 @@ B.rennen = function (E, o) {
       if (d2(E, z) < 12) { this.i++; if (E.sp.Tn.klick) E.sp.Tn.klick(1); if (this.i >= this.t.length) { m.platz = 1 + this.fertigN; return true; } }
       var vor = 0; this.g.forEach(function (c) { if (c.ziel1) { vor++; return; } if (c.wrack || c.weg) return; var k = E.kreuz(self.t[c.zi][0], self.t[c.zi][1]), dk = Math.hypot(k.x - c.x, k.z - c.z); if (dk < 13) { c.zi++; if (c.zi >= self.t.length) { c.ziel1 = true; self.fertigN++; vor++; c.tempo0 = 8; return; } } var pos = c.zi + 1 - Math.min(1, dk / 78), ab = pos - mein; if (ab > 0) vor++; c.tempoF = E.klemm((c.stark * (o.schwer || 1) - ab * (o.gummi || 0.16)) * (0.4 + 0.6 * m.haerte), o.gummi ? 0.3 : 0.5, 1.25); E.punkt(c.x, c.z, 'freund'); }); this.platz = 1 + vor; return false; } };
 };
-// ── Neue Spielarten ──
+// \u2500\u2500 Neue Spielarten \u2500\u2500
 B.schleich = function (E, o) {   // an Wachen vorbei: Blickkegel am Boden, von hinten leise ausschalten
-  return { ziel: function () { return this.alarm ? 'Alarm! Wehr dich' : E.sp.G.auto ? 'Steig aus, den Motor hört man' : o.ziel; }, klein: function () { return this.alarm ? 'noch ' + E.uebrig(this.l) : this.max > 0.05 ? 'Da schaut jemand – raus aus dem Licht!' : Math.round(d2(E, this.p)) + ' m · bleib aus den Kegeln'; }, balken: function () { return this.alarm ? null : [this.max, this.max > 0.6 ? ROT : GELB]; },
+  return { ziel: function () { return this.alarm ? 'Alarm! Wehr dich' : E.sp.G.auto ? 'Steig aus, den Motor hört man' : o.ziel; }, klein: function () { return this.alarm ? 'noch ' + E.uebrig(this.l) : this.max > 0.05 ? 'Da schaut jemand \u2013 raus aus dem Licht!' : Math.round(d2(E, this.p)) + ' m · bleib aus den Kegeln'; }, balken: function () { return this.alarm ? null : [this.max, this.max > 0.6 ? ROT : GELB]; },
     start: function (m) { var self = this; this.p = wert(o.p, m); this.max = 0; this.alarm = false; this.l = []; wert(o.wachen, m).forEach(function (w) { var p = wert(w.p, m), p2 = w.weg ? wert(w.weg, m) : null, q = E.gegner(p, w.waffe || 'pistole', w.typ, { runde: p2 ? [[p.x, p.z], [p2.x, p2.z]] : null }); if (!q) return; q.weitWach = 0; q.hpVoll = q.hp; q.hp = q.maxHp = q.hpAlt = 6; q.verdacht = 0; q.hStart = w.h != null ? w.h : q.h; q.schau = q.hStart; self.l.push(q); }); reden(E, o.sag); },
     tick: function (m, dt) { var SP = E.sp.SP, self = this, G = E.sp.G; m.zielP = this.p; E.marke(this.p.x, this.p.z, o.r || 2.2, 'ziel', 4); this.max = 0; var frist = this.uhr < 5; /* erst lesen und anhalten lassen, dann hören die Wachen zu */
       if (!this.alarm) { this.l.forEach(function (q) { if (E.raus(q)) return; if (!q.runde) { q.h += E.wrap(q.hStart + Math.sin(self.uhr * 0.55 + q.hStart * 3) * 0.75 - q.h) * Math.min(1, dt * 3); } var dx = SP.x - q.x, dz = SP.z - q.z, d = Math.hypot(dx, dz), w = Math.abs(E.wrap(Math.atan2(-dz, dx) - q.h)), sieht = d < 13 && w < 0.56 && E.sicht(q.x, q.z, SP.x, SP.z); q.verdacht = E.klemm(q.verdacht + (sieht ? dt * (d < 6 ? 2.6 : 1.15) * (frist ? 0.3 : G.auto ? 1.4 : 1) : -dt * 0.5), 0, 1); self.max = Math.max(self.max, q.verdacht); if (!frist && E.lautWar > 0 && d < 42) q.verdacht = 1; if (!frist && G.auto && d < 18 && v2(E) > 2) q.verdacht = Math.min(1, q.verdacht + dt * 0.9); if (q.wach) q.verdacht = 1; if (d < 48) E.kegel(q.x, q.z, q.h, 13, 0.56, q.verdacht); if (q.verdacht >= 1) self.alarm = true; });
@@ -11747,19 +11767,19 @@ B.foto = function (E, o) {   // im richtigen Abstand mit freier Sicht still halt
   var nah = o.nah || 10, fern = o.fern || 26, sek = o.sek || 2;
   return { ziel: function () { return this.hin || o.ziel; }, klein: function () { return 'Foto ' + Math.min(this.i + 1, this.n) + ' von ' + this.n; }, balken: function () { return [this.k, GRUEN]; },
     start: function (m) { var self = this; this.i = 0; this.k = 0; if (o.autos) { this.l = wert(o.autos, m).map(function (a) { if (!a.route) return E.auto(a.key, wert(a.p, m), { dreck: 0 }); var c = E.fahrer(a.key, a.p ? wert(a.p, m) : E.anfang(a.route), { modus: 'pfad', pfad: E.pfad(a.route), v: a.tempo || 7, art: 'freund' }); c.brav = true; c.runden = true; return c; }); } else this.l = wert(o.orte, m); this.n = this.l.length; void self; reden(E, o.sag); },
-    tick: function (m, dt) { var z = this.l[this.i], d = d2(E, z), SP = E.sp.SP, sicht = E.sicht(SP.x, SP.z, z.x, z.z), v = E.sp.G.auto || E.sp.G.heli ? v2(E) : SP.tempo || 0; m.zielP = z; if (z.wrack) { E.aus('Von dem Wagen ist nichts mehr zu fotografieren.'); return false; } E.marke(z.x, z.z, nah, 'feind'); E.marke(z.x, z.z, fern, 'ziel'); this.hin = d < nah ? 'Zu nah – geh aus dem roten Kreis' : d > fern ? null : !sicht ? 'Da ist was im Weg' : v > 1.5 ? 'Bleib stehen für das Foto' : 'Stillhalten …'; if (d >= nah && d <= fern && sicht && v <= 1.5) this.k += dt / sek; else this.k = Math.max(0, this.k - dt * 0.8); if (this.k >= 1) { this.k = 0; this.i++; E.blitz(); if (E.sp.Tn.klick) E.sp.Tn.klick(1); if (o.bei) o.bei(m, this.i, z); } return this.i >= this.n; } };
+    tick: function (m, dt) { var z = this.l[this.i], d = d2(E, z), SP = E.sp.SP, sicht = E.sicht(SP.x, SP.z, z.x, z.z), v = E.sp.G.auto || E.sp.G.heli ? v2(E) : SP.tempo || 0; m.zielP = z; if (z.wrack) { E.aus('Von dem Wagen ist nichts mehr zu fotografieren.'); return false; } E.marke(z.x, z.z, nah, 'feind'); E.marke(z.x, z.z, fern, 'ziel'); this.hin = d < nah ? 'Zu nah \u2013 geh aus dem roten Kreis' : d > fern ? null : !sicht ? 'Da ist was im Weg' : v > 1.5 ? 'Bleib stehen für das Foto' : 'Stillhalten \u2026'; if (d >= nah && d <= fern && sicht && v <= 1.5) this.k += dt / sek; else this.k = Math.max(0, this.k - dt * 0.8); if (this.k >= 1) { this.k = 0; this.i++; E.blitz(); if (E.sp.Tn.klick) E.sp.Tn.klick(1); if (o.bei) o.bei(m, this.i, z); } return this.i >= this.n; } };
 };
 function heliZiel(E, m, me) { me.n = naechster(E, E.sp.H.liste.filter(function (h) { return !h.wrack && h.zustand === 'steht'; })); if (me.n) { m.zielP = me.n; E.marke(me.n.x, me.n.z, 5, 'ziel', 5); } }
 B.heli = function (E, o) { o = o || {}; return { ziel: o.ziel || 'Steig in einen Hubschrauber (H auf der Karte)', start: function () { reden(E, o.sag); }, klein: function () { return this.n ? Math.round(d2(E, this.n)) + ' m' : ''; }, tick: function (m) { heliZiel(E, m, this); return !!E.sp.G.heli; } }; };
 B.licht = function (E, o) {   // mit dem Hubschrauber über einem fahrenden Auto bleiben
-  return { ziel: function () { return !E.sp.G.heli ? 'Steig in einen Hubschrauber' : this.drin ? o.ziel : 'Näher ran – flieg in den Kreis'; }, klein: function () { return 'noch ' + Math.ceil(Math.max(0, o.sek - this.t)) + ' s dranbleiben'; }, balken: function () { return [this.t / o.sek, GRUEN]; },
+  return { ziel: function () { return !E.sp.G.heli ? 'Steig in einen Hubschrauber' : this.drin ? o.ziel : 'Näher ran \u2013 flieg in den Kreis'; }, klein: function () { return 'noch ' + Math.ceil(Math.max(0, o.sek - this.t)) + ' s dranbleiben'; }, balken: function () { return [this.t / o.sek, GRUEN]; },
     start: function (m) { zeitStart(this, m); this.weg = 0; if (o.key) { var r = wert(o.route, m); this.c = m.beute = E.fahrer(o.key, o.p ? wert(o.p, m) : E.anfang(r), { modus: 'pfad', pfad: E.pfad(r), v: o.tempo || 13, kurve: 8, art: 'bande', lack: o.lack }); this.c.runden = true; } else this.c = m.beute; reden(E, o.sag); },
     tick: function (m, dt) { var c = this.c; if (!E.sp.G.heli) { heliZiel(E, m, this); c.tempoF = 0.25; return false; } var d = d2(E, c); if (c.wrack || c.weg) { E.aus('Das Auto ist hin. Du solltest nur dranbleiben.'); return false; } c.schaden = 0; this.drin = d < 15; c.tempoF = d > 70 ? 0.5 : 1; m.zielP = c; E.marke(c.x, c.z, 15, this.drin ? 'freund' : 'ziel', this.drin ? 0 : 5); if (this.drin) this.t += dt; zeitMerken(E, this, m); this.weg = d > 160 ? this.weg + dt : 0; if (this.weg > 12) { E.aus('Er ist dir entwischt.'); return false; } return this.t >= o.sek; } };
 };
 B.entschaerfen = function (E, o) {   // an jedem Punkt kurz stehen bleiben, bevor die Uhr abläuft
-  var ha = o.halten || 3; return { ziel: function () { return this.da ? 'Stillhalten …' : o.ziel; }, klein: function () { return (this.n - this.l.length) + ' von ' + this.n + ' · noch ' + E.uhrT(o.zeit - this.uhr); }, balken: function () { return this.da ? [this.da.k / ha, GRUEN] : [1 - this.uhr / o.zeit, ampel(1 - this.uhr / o.zeit)]; },
+  var ha = o.halten || 3; return { ziel: function () { return this.da ? 'Stillhalten \u2026' : o.ziel; }, klein: function () { return (this.n - this.l.length) + ' von ' + this.n + ' · noch ' + E.uhrT(o.zeit - this.uhr); }, balken: function () { return this.da ? [this.da.k / ha, GRUEN] : [1 - this.uhr / o.zeit, ampel(1 - this.uhr / o.zeit)]; },
     start: function (m) { this.l = wert(o.orte, m).map(function (p) { return { x: p.x, z: p.z, k: 0 }; }); this.n = this.l.length; reden(E, o.sag); },
-    tick: function (m, dt) { if (this.uhr > o.zeit) { this.l.forEach(function (p) { E.sp.knall(p.x, 1, p.z, 9, 1, null, true); }); E.aus('Zu spät – die Zeit ist um.'); return false; } this.da = null; for (var i = this.l.length - 1; i >= 0; i--) { var p = this.l[i]; E.marke(p.x, p.z, 2, 'ziel', 4); E.punkt(p.x, p.z, 'ziel'); if (o.kiste !== false) E.kiste(p.x, p.z); if (d2(E, p) < (o.r || 2.4) && !E.sp.G.auto && !E.sp.G.heli) { this.da = p; p.k += dt; if (p.k >= ha) { this.l.splice(i, 1); this.da = null; if (E.sp.Tn.nimm) E.sp.Tn.nimm(); if (o.bei) o.bei(m, this.n - this.l.length, p); } } } m.zielP = naechster(E, this.l); return !this.l.length; } };
+    tick: function (m, dt) { if (this.uhr > o.zeit) { this.l.forEach(function (p) { E.sp.knall(p.x, 1, p.z, 9, 1, null, true); }); E.aus('Zu spät \u2013 die Zeit ist um.'); return false; } this.da = null; for (var i = this.l.length - 1; i >= 0; i--) { var p = this.l[i]; E.marke(p.x, p.z, 2, 'ziel', 4); E.punkt(p.x, p.z, 'ziel'); if (o.kiste !== false) E.kiste(p.x, p.z); if (d2(E, p) < (o.r || 2.4) && !E.sp.G.auto && !E.sp.G.heli) { this.da = p; p.k += dt; if (p.k >= ha) { this.l.splice(i, 1); this.da = null; if (E.sp.Tn.nimm) E.sp.Tn.nimm(); if (o.bei) o.bei(m, this.n - this.l.length, p); } } } m.zielP = naechster(E, this.l); return !this.l.length; } };
 };
 B.autokampf = function (E, o) {   // feindliche Autos jagen dich, alle müssen weg
   return { ziel: o.ziel, klein: function () { var w = this.offen + this.da - (this.fuss || 0), f = this.fuss || 0; return (w ? 'noch ' + w + (w === 1 ? ' Auto' : ' Autos') : '') + (w && f ? ' · ' : '') + (f ? f + ' zu Fuß' : ''); }, start: function (m) { this.offen = o.n; this.da = 0; this.fuss = 0; this.g = []; this.u = 0.5; this.or = o.orte ? wert(o.orte, m).slice() : []; reden(E, o.sag); },
@@ -11780,7 +11800,7 @@ B.mit = function (E, o) {   // jemand steigt bei dir ein
 function freieBahn(E, me, a, dt) { me.fr = (me.fr || 0) - dt; if (me.fr < 0) { me.fr = 0.4; E.sp.A.liste.slice().forEach(function (c) { if (c.zustand !== 'verkehr' || c.story) return; var dc = Math.hypot(c.x - a.x, c.z - a.z), vor = (c.x - a.x) * Math.cos(a.h) - (c.z - a.z) * Math.sin(a.h); if (dc > 58 && dc < 150 && (vor > 0 || dc < 90)) E.wegNehmen(c); }); } }
 function rundkurs(E, me, m, a, dt) { if (!me.r) { me.r = [[1, 1], [5, 1], [5, 5], [1, 5]].map(function (k) { return E.kreuz(k[0], k[1]); }); me.ri = (me.r.indexOf(naechster(E, me.r)) + 1) % 4; } if (d2(E, me.r[me.ri]) < 20) me.ri = (me.ri + 1) % 4; var z = m.zielP = me.r[me.ri]; E.marke(z.x, z.z, 7, 'neben', 5); freieBahn(E, me, a, dt); }
 B.tempo = function (E, o) {   // Bombe unterm Auto: nicht langsamer werden
-  var ab = o.ab || 45, un = o.unter || 35, fr = o.frist || 5; return { ziel: function () { return !this.scharf ? 'Gib Gas – ab ' + ab + ' km/h ist sie scharf' : this.z < fr * 0.98 ? 'Schneller!' : o.ziel; }, klein: function () { return this.scharf ? 'noch ' + Math.ceil(o.sek - this.t) + ' s über ' + un + ' km/h' : ''; }, balken: function () { return [this.z / fr, ampel(this.z / fr)]; }, start: function (m) { zeitStart(this, m); fr = (o.frist || 5) / Math.max(0.5, m.haerte); this.z = fr; if (!m.auto) m.auto = E.sp.G.auto; this.r = (o.runde || [[1, 1], [5, 1], [5, 5], [1, 5]]).map(function (k) { return E.kreuz(k[0], k[1]); }); var n = naechster(E, this.r); this.ri = (this.r.indexOf(n) + 1) % this.r.length; reden(E, o.sag); },
+  var ab = o.ab || 45, un = o.unter || 35, fr = o.frist || 5; return { ziel: function () { return !this.scharf ? 'Gib Gas \u2013 ab ' + ab + ' km/h ist sie scharf' : this.z < fr * 0.98 ? 'Schneller!' : o.ziel; }, klein: function () { return this.scharf ? 'noch ' + Math.ceil(o.sek - this.t) + ' s über ' + un + ' km/h' : ''; }, balken: function () { return [this.z / fr, ampel(this.z / fr)]; }, start: function (m) { zeitStart(this, m); fr = (o.frist || 5) / Math.max(0.5, m.haerte); this.z = fr; if (!m.auto) m.auto = E.sp.G.auto; this.r = (o.runde || [[1, 1], [5, 1], [5, 5], [1, 5]]).map(function (k) { return E.kreuz(k[0], k[1]); }); var n = naechster(E, this.r); this.ri = (this.r.indexOf(n) + 1) % this.r.length; reden(E, o.sag); },
     tick: function (m, dt) { var a = m.auto; if (!a) { m.auto = E.sp.G.auto; return false; } var ecke = this.r[this.ri]; if (d2(E, ecke) < 20) { this.ri = (this.ri + 1) % this.r.length; ecke = this.r[this.ri]; } m.zielP = ecke; E.marke(ecke.x, ecke.z, 7, 'neben', 5); this.fr = (this.fr || 0) - dt; if (this.fr < 0) { this.fr = 0.4; E.sp.A.liste.slice().forEach(function (c) { if (c.zustand !== 'verkehr' || c.story) return; var dc = Math.hypot(c.x - a.x, c.z - a.z), vor = (c.x - a.x) * Math.cos(a.h) - (c.z - a.z) * Math.sin(a.h); if (dc > 58 && dc < 150 && (vor > 0 || dc < 90)) E.wegNehmen(c); }); } var v = Math.hypot(a.vx, a.vz) * 3.6; if (v > ab || this.uhr > 13) this.scharf = true; if (!this.scharf) return false; this.t += dt; zeitMerken(E, this, m); this.z = E.klemm(this.z + (v < un ? -dt : dt * 1.2), 0, fr); if (a.wrack || this.z <= 0 || E.sp.G.auto !== a) { if (!a.wrack) { if (E.sp.G.auto === a) E.sp.aussteigen(true); E.sp.explosion(a); } E.aus('Bumm. Zu langsam.'); return false; } return this.t >= o.sek; } };
 };
 B.wahl = function (E, o) { return { ziel: 'Entscheide dich', start: function (m) { var me = this; me.x = null; E.wahl(o.fig, o.titel, wert(o.text, m), o.a, o.b, function (x) { me.x = x; E.ST.wahl[o.feld] = x; E.merken(); if (o.dann) o.dann(m, x); }); }, tick: function () { return !!this.x; } }; };
@@ -11797,26 +11817,26 @@ B.gaeste = function (E, o) {   // Fahrgäste abholen und hinbringen
       if (!this.z) { m.zielP = this.o.s; E.marke(this.o.s.x, this.o.s.z, 5, 'freund', 5); if (this.p && (this.p.zustand === 'tot' || this.p.zustand === 'x')) { this.neu(m); return false; } if (d2(E, this.o.s) < 6.5 && v2(E) < 2) { if (this.p) { E.verschwinde(this.p); } E.sp.Tn.tuer && E.sp.Tn.tuer(); this.z = platz(); var l = Math.hypot(this.z.s.x - a.x, this.z.s.z - a.z); this.tip0 = this.tip = 120 + l * 2.2; this.lohn = 150 + l * 1.5; this.sch = a.schaden; this.text = S.FAHRGAST[Math.random() * S.FAHRGAST.length | 0]; } return false; }
       m.zielP = this.z.s; E.marke(this.z.s.x, this.z.s.z, 5, 'ziel', 5); this.tip -= dt * this.tip0 / 34; if (a.schaden > this.sch + 0.2) { this.tip -= (a.schaden - this.sch) * 60; this.sch = a.schaden; } if (d2(E, this.z.s) < 6 && v2(E) < 2) { var t = Math.max(0, this.tip); m.geld += this.lohn + t; m.trink += t; if (t > 0) m.schnell = (m.schnell || 0) + 1; E.sp.meldung('Fahrgast abgesetzt: ' + S.taler(this.lohn + t), 2.4); var q = E.passant(this.z.g); void q; a.schaden *= 0.45; this.sch = a.schaden; this.n++; if (this.n >= o.n) return true; this.neu(m); } return false; } };
 };
-S.FAHRGAST = ['„Zum Bahnhof! Gibt keinen? Dann halt da hin.“', '„Fahren Sie, als wär der Teufel hinter uns her.“', '„Mein Mann darf nichts wissen. Schnell bitte.“', '„Ich hab in vier Minuten eine Hochzeit. Meine.“', '„Bitte ohne Unterhaltung. Und ohne Kurven.“', '„Riecht’s hier nach Pizza?“', '„Ich bezahl gut, wenn mein Hut sitzen bleibt.“', '„Folgen Sie … ach nein, da vorn reicht.“'];
+S.FAHRGAST = ['\u201eZum Bahnhof! Gibt keinen? Dann halt da hin.\u201c', '\u201eFahren Sie, als wär der Teufel hinter uns her.\u201c', '\u201eMein Mann darf nichts wissen. Schnell bitte.\u201c', '\u201eIch hab in vier Minuten eine Hochzeit. Meine.\u201c', '\u201eBitte ohne Unterhaltung. Und ohne Kurven.\u201c', '\u201eRiecht\u2019s hier nach Pizza?\u201c', '\u201eIch bezahl gut, wenn mein Hut sitzen bleibt.\u201c', '\u201eFolgen Sie \u2026 ach nein, da vorn reicht.\u201c'];
 S.B = B;
 
-// ───────────── Feste Orte ─────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Feste Orte \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 var ORT = { kiosk: function (E) { return E.weg(5, 1, 'S', -6); }, werkstatt: function (E) { return E.weg(4, 4, 'N', -14); }, dorn: function (E) { return E.weg(3, 4, 'S', 6); }, olga: function (E) { return E.weg(3, 0, 'S', -8); }, kalle: function (E) { return E.weg(0, 3, 'O', 6); }, toni: function (E) { return E.weg(2, 2, 'W', 0); }, turm: function (E) { return E.weg(3, 3, 'N', 0); } };
 S.ORT = ORT;
 function o(k) { return ORT[k]; }
 
-// ───────────── Die Geschichte: „Licht an“ ─────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Die Geschichte: \u201eLicht an\u201c \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 S.STORY = [
-{ id: 'k1', akt: 'Akt 1 – Wieder da', name: 'Wieder da', von: 'hotte', ort: o('kiosk'), kurz: 'Zurück in der Stadt, zurück in der Werkstatt', ruhig: true, lohn: 800, zeit: 150, waffe: 'schlaeger',
-  text: ['Sechs Jahre warst du weg. In ganz Neon-City gibt es genau einen, der noch ans Telefon geht: Hotte vom Kiosk.', '„Junge! Dein Ruf ist hin, aber deine Werkstatt steht noch. Mascha hält sie, so gut sie kann. Nimm meinen Wagen und fahr hin. Und wehe, da ist eine Beule drin – also noch eine.“'],
-  schluss: '„Du bist also Falk“, sagt Mascha und wischt sich die Hände ab. „Hottes Beschreibung war netter. Willkommen zu Hause.“', danach: ['mascha'], radio: 'Hier ist Toni Mitternacht auf 97,7. Man munkelt, ein alter Bekannter ist zurück. Macht das Licht an, Leute – solange ihr noch welches habt.',
+{ id: 'k1', akt: 'Akt 1 \u2013 Wieder da', name: 'Wieder da', von: 'hotte', ort: o('kiosk'), kurz: 'Zurück in der Stadt, zurück in der Werkstatt', ruhig: true, lohn: 800, zeit: 150, waffe: 'schlaeger',
+  text: ['Sechs Jahre warst du weg. In ganz Neon-City gibt es genau einen, der noch ans Telefon geht: Hotte vom Kiosk.', '\u201eJunge! Dein Ruf ist hin, aber deine Werkstatt steht noch. Mascha hält sie, so gut sie kann. Nimm meinen Wagen und fahr hin. Und wehe, da ist eine Beule drin \u2013 also noch eine.\u201c'],
+  schluss: '\u201eDu bist also Falk\u201c, sagt Mascha und wischt sich die Hände ab. \u201eHottes Beschreibung war netter. Willkommen zu Hause.\u201c', danach: ['mascha'], radio: 'Hier ist Toni Mitternacht auf 97,7. Man munkelt, ein alter Bekannter ist zurück. Macht das Licht an, Leute \u2013 solange ihr noch welches habt.',
   schritte: function (E) { return [
     B.nimm(E, { key: 'klein', p: function () { return E.luecke(5, 1, 'S', 4); }, ziel: 'Steig in Hottes Kleinwagen', sag: [['hotte', 'Der Kleine da am Straßenrand. Hör nicht auf das Klappern, das gehört so.']] }),
-    B.hin(E, { p: function () { return E.str(4, 4, 'N', -14); }, auto: 'mission', ziel: 'Fahr zur Werkstatt', sag: [['hotte', 'Sandmann kassiert jetzt überall. „Lichtgebühr“ nennt er das. Wer nicht zahlt, bei dem wird’s dunkel.']] }),
+    B.hin(E, { p: function () { return E.str(4, 4, 'N', -14); }, auto: 'mission', ziel: 'Fahr zur Werkstatt', sag: [['hotte', 'Sandmann kassiert jetzt überall. \u201eLichtgebühr\u201c nennt er das. Wer nicht zahlt, bei dem wird\u2019s dunkel.']] }),
     B.kampf(E, { ziel: 'Wirf Sandmanns Geldeintreiber raus', wellen: [[{ p: o('werkstatt').bind(null, E), n: 3, waffe: 'faust' }]], sag: [['mascha', 'Na super, die schon wieder. Wenn du Falk bist, dann mach dich nützlich!'], ['mascha', 'Die sind nur zu dritt. Für dich also fast unfair.']] })]; } },
-{ id: 'k2', name: 'Alte Liebe', von: 'mascha', ort: o('werkstatt'), kurz: 'Hol deinen Klassiker zurück – ohne Kratzer', ruhig: true, lohn: 1500, zeit: 170, waffe: 'revolver',
-  text: ['„Weißt du, wer mit deinem alten Wagen rumfährt? Sandmanns Leute. Er steht am Hafen, mit Kaffeebechern auf dem Armaturenbrett.“', '„Hol ihn da raus. Aber heil! Ich hab sechs Jahre nach den Zierleisten gesucht.“'],
-  schluss: 'Mascha fährt mit dem Finger über den Kotflügel. „Er schnurrt noch. Und du grinst wie ein Zehnjähriger.“', radio: 'Auf dem Kai ist heute ein Parkplatz frei geworden. Gern geschehen, sagt da wohl jemand.',
+{ id: 'k2', name: 'Alte Liebe', von: 'mascha', ort: o('werkstatt'), kurz: 'Hol deinen Klassiker zurück \u2013 ohne Kratzer', ruhig: true, lohn: 1500, zeit: 170, waffe: 'revolver',
+  text: ['\u201eWeißt du, wer mit deinem alten Wagen rumfährt? Sandmanns Leute. Er steht am Hafen, mit Kaffeebechern auf dem Armaturenbrett.\u201c', '\u201eHol ihn da raus. Aber heil! Ich hab sechs Jahre nach den Zierleisten gesucht.\u201c'],
+  schluss: 'Mascha fährt mit dem Finger über den Kotflügel. \u201eEr schnurrt noch. Und du grinst wie ein Zehnjähriger.\u201c', radio: 'Auf dem Kai ist heute ein Parkplatz frei geworden. Gern geschehen, sagt da wohl jemand.',
   schritte: function (E, m) { return [
     B.hin(E, { p: function () { m.d.p = E.luecke(5, 0, 'S', 5.4); m.d.w = E.auto('klassiker', m.d.p, { dreck: 0.35 }); m.d.w.gerufen = true; return { x: m.d.p.x, z: m.d.p.z }; }, r: 34, ziel: 'Fahr zum Hafen, dort steht dein Klassiker', sag: [['mascha', 'Blau mit weißen Streifen. Nimm irgendein Auto, das fällt am wenigsten auf.']], neben: function () { return true; } }),
     B.kampf(E, { ziel: 'Schalte die Wachen aus', wellen: [[{ p: function () { return { x: m.d.p.x + 3, z: m.d.p.z - 7 }; }, n: 3, waffe: ['pistole', 'faust', 'pistole'] }]], sag: [['mascha', 'Drei Mann. Hinter der Hausecke treffen sie dich nicht.']] }),
@@ -11824,131 +11844,131 @@ S.STORY = [
     { ziel: 'Steig in deinen Klassiker', tick: function (m2) { var c = m2.auto; if (c.wrack || c.weg) { E.aus('Dein Klassiker ist hin. Das tut richtig weh.'); return false; } m2.zielP = c; E.marke(c.x, c.z, 2.6, 'ziel', 5); return E.sp.G.auto === c; } },
     B.hin(E, { p: function () { return E.str(4, 4, 'N', -14); }, auto: 'mission', max: 4, ziel: 'Bring ihn heil zur Werkstatt', sag: [['mascha', 'Der Balken ist der Lack. Ist er leer, rede ich nie wieder mit dir.']] })]; } },
 { id: 'k3', name: 'Pizza und Widerstand', von: 'hotte', ort: o('kiosk'), kurz: 'Fünf Pizzen, fünf Verbündete, wenig Zeit', ruhig: true, lohn: 1800, zeit: 135, waffe: 'kurzmp',
-  text: ['„Alle haben Angst vor Sandmann. Aber alle haben auch Hunger.“ Hotte stapelt fünf Kartons auf den Tresen.', '„In jedem Deckel steht, wann wir uns treffen. Liefere sie aus, solange der Käse noch Fäden zieht.“'],
+  text: ['\u201eAlle haben Angst vor Sandmann. Aber alle haben auch Hunger.\u201c Hotte stapelt fünf Kartons auf den Tresen.', '\u201eIn jedem Deckel steht, wann wir uns treffen. Liefere sie aus, solange der Käse noch Fäden zieht.\u201c'],
   schluss: 'Alle fünf haben zugesagt. Einer wollte extra Oliven. Hotte ist gerührt.', radio: 'Heute Nacht riecht die ganze Stadt nach Salami. Ich beschwere mich nicht.',
   schritte: function (E) { return [
     B.nimm(E, { key: 'klein', p: function () { return E.luecke(5, 1, 'S', 4); }, ziel: 'Nimm Hottes Lieferauto' }),
     B.sammeln(E, { ziel: 'Liefere die Pizzen aus', auto: true, halt: true, r: 5.5, zeit: 150, orte: function () { return [E.str(4, 2, 'O', 8), E.str(2, 1, 'S', 6), E.str(1, 2, 'S', -6), E.str(2, 4, 'N', 4), E.str(5, 3, 'W', -4)]; }, bei: function (m, n) { E.sag('hotte', ['Eine weg! Halt immer kurz an, werfen gibt Flecken.', 'Zwei. Der hat früher Geige gespielt, sehr laut.', 'Drei! Schneller als mein Neffe. Der ist zu Fuß.', 'Nur noch eine. Nicht naschen!', 'Alle weg! Komm nach Hause.'][n - 1]); }, sag: [['hotte', 'Die Reihenfolge ist egal. Kalt ist nicht egal.']] }),
     B.hin(E, { p: function () { return E.str(5, 1, 'S', -6); }, auto: 'mission', ziel: 'Zurück zum Kiosk' })]; } },
 { id: 'k4', name: 'Stromausfall', von: 'mascha', ort: o('werkstatt'), kurz: 'Vier Schaltwagen, ein paar Sprengpakete', lohn: 2500, zeit: 200, waffe: 'pumpgun',
-  text: ['„Sandmann schaltet das Licht nicht vom Büro aus. Er hat vier graue Schaltwagen, die stehen in der Stadt verteilt.“', '„Ohne die Wagen kann er niemandem mehr den Strom abdrehen. Ich hab dir was gebastelt. Nicht schütteln.“'],
-  schluss: 'In der Neonmeile gehen drei Schilder wieder an. Eins davon ist falsch geschrieben, aber es leuchtet.', radio: 'Viermal Bumm und plötzlich hab ich hier wieder vollen Strom. Zufälle gibt’s.',
+  text: ['\u201eSandmann schaltet das Licht nicht vom Büro aus. Er hat vier graue Schaltwagen, die stehen in der Stadt verteilt.\u201c', '\u201eOhne die Wagen kann er niemandem mehr den Strom abdrehen. Ich hab dir was gebastelt. Nicht schütteln.\u201c'],
+  schluss: 'In der Neonmeile gehen drei Schilder wieder an. Eins davon ist falsch geschrieben, aber es leuchtet.', radio: 'Viermal Bumm und plötzlich hab ich hier wieder vollen Strom. Zufälle gibt\u2019s.',
   schritte: function (E) { return [
     B.tun(E, function () { E.sp.V.geben('paket', 8); E.sp.V.nimm('paket'); }),
     B.spreng(E, { key: 'liefer', ziel: 'Sprenge die vier Schaltwagen', orte: function () { return [E.luecke(4, 3, 'S', 6), E.luecke(2, 3, 'W', 6), E.luecke(2, 1, 'O', 6), E.luecke(5, 2, 'W', 6)]; }, sag: [['mascha', 'Paket hinlegen, weggehen, dann zünden: am PC Rechtsklick, am Controller LT, am Handy nochmal schießen.'], ['mascha', 'Und Falk? Weggehen ist der wichtige Teil.']] })]; } },
-{ id: 'k5', akt: 'Akt 2 – Es wird dunkel', name: 'Der lange Schatten', von: 'dorn', ort: o('dorn'), kurz: 'Folge Sandmanns Geldboten, ohne aufzufallen', ruhig: true, lohn: 2600, zeit: 190,
-  text: ['Eine Frau im blauen Mantel wartet unter der Laterne. „Kommissarin Dorn. Entspann dich, ich will nicht dich.“', '„Heute fährt Sandmanns Geldbote seine Runde. Finde heraus, wohin. Nicht zu dicht, nicht zu weit. Und bitte ohne Raketenwerfer.“'],
-  schluss: '„Das alte Lagerhaus am Kai. Natürlich.“ Dorn klappt ihr Notizbuch zu. „Du bist besser als mein halbes Revier. Das ist kein großes Lob.“', radio: 'Habt ihr das auch? Dieses Gefühl, dass einem jemand hinterherfährt?',
+{ id: 'k5', akt: 'Akt 2 \u2013 Es wird dunkel', name: 'Der lange Schatten', von: 'dorn', ort: o('dorn'), kurz: 'Folge Sandmanns Geldboten, ohne aufzufallen', ruhig: true, lohn: 2600, zeit: 190,
+  text: ['Eine Frau im blauen Mantel wartet unter der Laterne. \u201eKommissarin Dorn. Entspann dich, ich will nicht dich.\u201c', '\u201eHeute fährt Sandmanns Geldbote seine Runde. Finde heraus, wohin. Nicht zu dicht, nicht zu weit. Und bitte ohne Raketenwerfer.\u201c'],
+  schluss: '\u201eDas alte Lagerhaus am Kai. Natürlich.\u201c Dorn klappt ihr Notizbuch zu. \u201eDu bist besser als mein halbes Revier. Das ist kein großes Lob.\u201c', radio: 'Habt ihr das auch? Dieses Gefühl, dass einem jemand hinterherfährt?',
   schritte: function (E) { return [
     B.hin(E, { p: function () { return E.str(3, 5, 'S', 0); }, r: 16, ziel: 'Fahr mit einem Auto zum Treffpunkt', sag: [['dorn', 'Schwarze Limousine, südliche Ringstraße. Du brauchst ein Auto, zu Fuß wird das peinlich.']] }),
     { ziel: 'Besorg dir ein Auto', tick: function () { return !!E.sp.G.auto; } },
     B.folgen(E, { key: 'limo', ziel: 'Folge der Limousine', p: function () { var k = E.kreuz(3, 6); return { x: k.x + 26, z: k.z + 3.2, h: 0 }; }, route: [[5, 6], [5, 4], [3, 4], [3, 2], [1, 2], [1, 1], [3, 1]], sag: [['dorn', 'Da ist er. Abstand halten, 15 bis 60 Meter.']] }),
     B.sag(E, [['dorn', 'Er hält am Hafen. Das reicht mir. Gute Arbeit.']])]; } },
 { id: 'k6', name: 'Nachts am Kai', von: 'dorn', ort: o('dorn'), kurz: 'Das Lagerhaus ist besser bewacht als gedacht', ruhig: true, lohn: 3200, zeit: 210, waffe: 'mp',
-  text: ['„Ohne Durchsuchungsbefehl darf ich da nicht rein. Du brauchst keinen, du bist ja kein Polizist.“', '„Im Lagerhaus liegen die Rechnungsbücher der Nachtlicht AG. Bring sie mir, dann reden wir über deine alte Akte.“'],
-  schluss: 'Dorn blättert. „Er kassiert sogar bei der Straßenlaterne vor meinem Haus.“ Zum ersten Mal lächelt sie nicht.', radio: 'Am Hafen soll es heute etwas lauter gewesen sein. Das waren bestimmt nur Möwen. Große Möwen.',
+  text: ['\u201eOhne Durchsuchungsbefehl darf ich da nicht rein. Du brauchst keinen, du bist ja kein Polizist.\u201c', '\u201eIm Lagerhaus liegen die Rechnungsbücher der Nachtlicht AG. Bring sie mir, dann reden wir über deine alte Akte.\u201c'],
+  schluss: 'Dorn blättert. \u201eEr kassiert sogar bei der Straßenlaterne vor meinem Haus.\u201c Zum ersten Mal lächelt sie nicht.', radio: 'Am Hafen soll es heute etwas lauter gewesen sein. Das waren bestimmt nur Möwen. Große Möwen.',
   schritte: function (E, m) { return [
     B.hin(E, { p: function () { m.d.k = E.hof(2, 0, 0, 24); return E.str(2, 0, 'S', 0); }, r: 14, ziel: 'Fahr zum Lagerhaus am Hafen' }),
     B.kampf(E, { ziel: 'Räum das Lagerhaus', wellen: [[{ p: function () { return E.weg(2, 0, 'S', -10); }, n: 3, waffe: 'pistole' }, { p: function () { return E.weg(2, 0, 'S', 13); }, n: 2, waffe: ['pumpgun', 'pistole'] }], [{ p: function () { return E.weg(1, 0, 'S', 24); }, n: 4, schrank: 1, waffe: ['mp', 'pistole', 'pistole', 'pistole'] }]], beiWelle: function () { E.sag('dorn', 'Da kommt noch mehr Besuch, von links! Such dir Deckung.'); } }),
     B.sammeln(E, { ziel: 'Nimm die Rechnungsbücher', kiste: true, r: 2.2, orte: function () { return [E.weg(2, 0, 'S', -4), E.weg(2, 0, 'S', 6)]; } }),
     B.hin(E, { p: function () { return E.str(3, 4, 'S', 6); }, ziel: 'Bring Dorn die Bücher' })]; } },
 { id: 'k7', name: 'Frischer Fisch', von: 'olga', ort: o('olga'), kurz: 'Ein Lieferwagen, den alle haben wollen', lohn: 3800, zeit: 240, waffe: 'handgranate',
-  text: ['Käpt’n Olga mustert dich über ihre Tasse hinweg. „Die Polizei hat meinen Lieferwagen beschlagnahmt. Da ist Fisch drin.“', '„Gut, nicht nur Fisch. Hol ihn, schüttel die Blaulichter ab und bring ihn her. Dann habt ihr meinen Hafen auf eurer Seite.“'],
-  schluss: 'Olga öffnet die Hecktür: zwölf Kisten Neonröhren und ein einzelner Hering. „Siehste. Fisch.“', radio: 'Falls jemand einen weißen Lieferwagen vermisst: Er riecht jetzt woanders.',
+  text: ['Käpt\u2019n Olga mustert dich über ihre Tasse hinweg. \u201eDie Polizei hat meinen Lieferwagen beschlagnahmt. Da ist Fisch drin.\u201c', '\u201eGut, nicht nur Fisch. Hol ihn, schüttel die Blaulichter ab und bring ihn her. Dann habt ihr meinen Hafen auf eurer Seite.\u201c'],
+  schluss: 'Olga öffnet die Hecktür: zwölf Kisten Neonröhren und ein einzelner Hering. \u201eSiehste. Fisch.\u201c', radio: 'Falls jemand einen weißen Lieferwagen vermisst: Er riecht jetzt woanders.',
   schritte: function (E) { return [
-    B.nimm(E, { key: 'liefer', p: function () { return E.luecke(1, 5, 'N', 6); }, ziel: 'Klau Olgas Lieferwagen zurück', sag: [['olga', 'Er steht im Süden, gleich beim Altbau. Leise geht nicht, also mach’s schnell.']] }),
+    B.nimm(E, { key: 'liefer', p: function () { return E.luecke(1, 5, 'N', 6); }, ziel: 'Klau Olgas Lieferwagen zurück', sag: [['olga', 'Er steht im Süden, gleich beim Altbau. Leise geht nicht, also mach\u2019s schnell.']] }),
     B.sterne(E, 3), B.abhaengen(E, { auto: true, sag: [['olga', 'Da sind sie ja schon! Enge Kurven mögen die nicht.']] }),
     B.hin(E, { p: function () { return E.str(3, 0, 'S', -8); }, auto: 'mission', ziel: 'Bring den Wagen zu Olga' })]; } },
 { id: 'k8', name: 'Mascha ist weg', von: 'hotte', ort: o('kiosk'), kurz: 'Sie haben die Falsche mitgenommen', ruhig: true, lohn: 4500, zeit: 210, waffe: 'sturm',
-  text: ['Hotte ist blass. „Die Werkstatt ist leer. Auf dem Boden liegt ihr Schraubenschlüssel. Den legt sie nie hin.“', '„Sie halten sie am Bürohaus fest. Falk … hol sie da raus.“'],
-  schluss: '„Hat lang gedauert“, sagt Mascha. Dann umarmt sie dich so fest, dass eine Rippe knackt. „Sag’s keinem.“', danach: ['mascha'], radio: 'Eine Nachricht an Herrn S. im weißen Anzug: Das war ein Fehler.',
+  text: ['Hotte ist blass. \u201eDie Werkstatt ist leer. Auf dem Boden liegt ihr Schraubenschlüssel. Den legt sie nie hin.\u201c', '\u201eSie halten sie am Bürohaus fest. Falk \u2026 hol sie da raus.\u201c'],
+  schluss: '\u201eHat lang gedauert\u201c, sagt Mascha. Dann umarmt sie dich so fest, dass eine Rippe knackt. \u201eSag\u2019s keinem.\u201c', danach: ['mascha'], radio: 'Eine Nachricht an Herrn S. im weißen Anzug: Das war ein Fehler.',
   schritte: function (E, m) { return [
     B.hin(E, { p: function () { m.d.o = E.weg(0, 3, 'S', 8); m.d.g = E.gast('mascha', E.weg(0, 3, 'S', 15), Math.PI); return E.str(0, 3, 'S', 8); }, r: 24, ziel: 'Fahr zum Bürohaus im Westen' }),
     B.kampf(E, { ziel: 'Befreie Mascha', wellen: [[{ p: function () { return m.d.o; }, n: 5, schrank: 1, waffe: ['pumpgun', 'pistole', 'mp', 'pistole', 'pistole'] }]], sag: [['mascha', 'Falk! Der Große hat Pudding in den Knien. Die anderen leider nicht.']] }),
-    { ziel: 'Hol Mascha ab – am besten mit einem Auto', start: function () { E.sag('mascha', 'Los jetzt, such uns ein Auto! Irgendeins mit vier Rädern.'); }, tick: function (m2) { var g = m2.d.g; if (!g || g.zustand === 'x') return !!E.sp.G.auto; if (g.zustand === 'tot') { E.aus('Mascha hat es erwischt.'); return false; } m2.zielP = g; E.marke(g.x, g.z, 1.2, 'freund', 3); if (E.sp.G.auto && d2(E, g) < 7 && v2(E) < 2) { E.verschwinde(g); E.sp.Tn.tuer && E.sp.Tn.tuer(); m2.auto = E.sp.G.auto; return true; } return false; } },
+    { ziel: 'Hol Mascha ab \u2013 am besten mit einem Auto', start: function () { E.sag('mascha', 'Los jetzt, such uns ein Auto! Irgendeins mit vier Rädern.'); }, tick: function (m2) { var g = m2.d.g; if (!g || g.zustand === 'x') return !!E.sp.G.auto; if (g.zustand === 'tot') { E.aus('Mascha hat es erwischt.'); return false; } m2.zielP = g; E.marke(g.x, g.z, 1.2, 'freund', 3); if (E.sp.G.auto && d2(E, g) < 7 && v2(E) < 2) { E.verschwinde(g); E.sp.Tn.tuer && E.sp.Tn.tuer(); m2.auto = E.sp.G.auto; return true; } return false; } },
     B.tun(E, function (m2) { B.verfolger(E, 'gelaende', [E.str(0, 2, 'S', -20), E.str(1, 4, 'N', 26)]).start(m2); E.sag('mascha', 'Zwei Geländewagen hinter uns! Fahr, fahr, fahr!'); }),
     B.hin(E, { p: function () { return E.str(5, 1, 'S', -6); }, r: 7, ziel: 'Bring Mascha zum Kiosk', sag: [] })]; } },
-{ id: 'k9', akt: 'Akt 3 – Licht an', name: 'Freund und Helfer', von: 'dorn', ort: o('dorn'), kurz: 'Verkleidet als Streife Beweise einsammeln', ruhig: true, lohn: 4800, zeit: 160, waffe: 'autoflinte',
-  text: ['„Vier Leute haben noch Beweise gegen Sandmann. Sie trauen nur der Polizei.“ Dorn wirft dir einen Schlüssel zu. „Also bist du heute die Polizei.“', '„Blaulicht darfst du anmachen. Einmal. Na gut, zweimal.“'],
-  schluss: '„Das reicht für einen Haftbefehl“, sagt Dorn leise. „Jetzt müssen wir ihn nur noch aus seinem Turm holen.“', radio: 'Der freundlichste Streifenwagen des Jahres war heute unterwegs. Er hat sogar geblinkt.',
+{ id: 'k9', akt: 'Akt 3 \u2013 Licht an', name: 'Freund und Helfer', von: 'dorn', ort: o('dorn'), kurz: 'Verkleidet als Streife Beweise einsammeln', ruhig: true, lohn: 4800, zeit: 160, waffe: 'autoflinte',
+  text: ['\u201eVier Leute haben noch Beweise gegen Sandmann. Sie trauen nur der Polizei.\u201c Dorn wirft dir einen Schlüssel zu. \u201eAlso bist du heute die Polizei.\u201c', '\u201eBlaulicht darfst du anmachen. Einmal. Na gut, zweimal.\u201c'],
+  schluss: '\u201eDas reicht für einen Haftbefehl\u201c, sagt Dorn leise. \u201eJetzt müssen wir ihn nur noch aus seinem Turm holen.\u201c', radio: 'Der freundlichste Streifenwagen des Jahres war heute unterwegs. Er hat sogar geblinkt.',
   schritte: function (E) { return [
     B.nimm(E, { key: 'polizei', p: function () { return E.luecke(3, 4, 'S', 5); }, ziel: 'Steig in Dorns Streifenwagen' }),
     B.sammeln(E, { ziel: 'Sammle die vier Beweise ein', auto: true, halt: true, r: 5.5, zeit: 170, orte: function () { return [E.str(1, 4, 'O', 0), E.str(0, 1, 'S', 10), E.str(3, 1, 'S', 0), E.str(5, 4, 'N', 6)]; }, bei: function (m, n) { E.sag('dorn', ['Der erste. Sehr nett gegrüßt, übrigens.', 'Halbzeit. Nicht so rasen, du bist im Dienst.', 'Noch einer!', 'Alles da. Zurück zu mir.'][n - 1]); } }),
     B.hin(E, { p: function () { return E.str(3, 4, 'S', 6); }, auto: 'mission', ziel: 'Bring die Beweise zu Dorn' })]; } },
 { id: 'k10', name: 'Von oben', von: 'olga', ort: o('olga'), kurz: 'Mit dem Hubschrauber gegen Sandmanns Notstrom', ruhig: true, lohn: 5500, zeit: 210, waffe: 'granatwerfer',
-  text: ['„Der Turm hat Notstrom“, brummt Olga. „Fünf Lastwagen mit Generatoren, alle gut versteckt. Von unten.“', '„Aber ich hab einen Hubschrauber. Also, ich weiß, wo einer steht.“'],
-  schluss: 'Olga nickt. „Fünf weg. Jetzt ist im Turm um acht Uhr Schlafenszeit.“', radio: 'Kurze Durchsage an den Piloten: Meine Antenne ist kein Landeplatz.',
+  text: ['\u201eDer Turm hat Notstrom\u201c, brummt Olga. \u201eFünf Lastwagen mit Generatoren, alle gut versteckt. Von unten.\u201c', '\u201eAber ich hab einen Hubschrauber. Also, ich weiß, wo einer steht.\u201c'],
+  schluss: 'Olga nickt. \u201eFünf weg. Jetzt ist im Turm um acht Uhr Schlafenszeit.\u201c', radio: 'Kurze Durchsage an den Piloten: Meine Antenne ist kein Landeplatz.',
   schritte: function (E) { return [
     { ziel: 'Steig in einen Hubschrauber (H auf der Karte)', start: function () { E.sag('olga', 'Weißes H auf der Karte. Er hebt von selbst ab und steigt von selbst über Häuser.'); }, klein: function () { return this.n ? Math.round(d2(E, this.n)) + ' m' : ''; }, tick: function (m) { this.n = naechster(E, E.sp.H.liste.filter(function (h) { return !h.wrack && h.zustand === 'steht'; })); if (this.n) { m.zielP = this.n; E.marke(this.n.x, this.n.z, 5, 'ziel', 5); } return !!E.sp.G.heli; } },
-    B.spreng(E, { key: 'liefer', ziel: 'Zerstöre die Generator-Wagen', orte: function () { return [E.luecke(1, 1, 'S', 6), E.luecke(4, 1, 'O', 6), E.luecke(5, 4, 'W', 6), E.luecke(2, 5, 'N', 6), E.luecke(0, 4, 'O', 6)]; }, sag: [['olga', 'Raketen für die Wagen, Bordkanone für den Spaß. Nachschub gibt’s über jedem Landeplatz.']] })]; } },
+    B.spreng(E, { key: 'liefer', ziel: 'Zerstöre die Generator-Wagen', orte: function () { return [E.luecke(1, 1, 'S', 6), E.luecke(4, 1, 'O', 6), E.luecke(5, 4, 'W', 6), E.luecke(2, 5, 'N', 6), E.luecke(0, 4, 'O', 6)]; }, sag: [['olga', 'Raketen für die Wagen, Bordkanone für den Spaß. Nachschub gibt\u2019s über jedem Landeplatz.']] })]; } },
 { id: 'k11', name: 'Schweres Gerät', von: 'kalle', ort: o('kalle'), kurz: 'Der Turm ist verbarrikadiert. Du hast einen Panzer.', ruhig: true, lohn: 6500, zeit: 220, waffe: 'raketen',
-  text: ['Chrom-Kalle poliert seine Sonnenbrille. „Sandmann hat alle Straßen um seinen Turm zugestellt. Acht Wagen, quer. Da kommt kein Auto durch.“', '„Am Hafen steht was, das kommt da durch. Fährt sich wie ein Einkaufswagen. Ein sehr, sehr großer.“'],
-  schluss: 'Kalle zählt die Wracks. „Acht von acht. Und die Ampel. Die Ampel war nicht abgemacht.“', radio: 'Verkehrshinweis: Rund um den Turm ist wieder frei. Sehr frei.',
+  text: ['Chrom-Kalle poliert seine Sonnenbrille. \u201eSandmann hat alle Straßen um seinen Turm zugestellt. Acht Wagen, quer. Da kommt kein Auto durch.\u201c', '\u201eAm Hafen steht was, das kommt da durch. Fährt sich wie ein Einkaufswagen. Ein sehr, sehr großer.\u201c'],
+  schluss: 'Kalle zählt die Wracks. \u201eAcht von acht. Und die Ampel. Die Ampel war nicht abgemacht.\u201c', radio: 'Verkehrshinweis: Rund um den Turm ist wieder frei. Sehr frei.',
   schritte: function (E) { return [
     { ziel: 'Hol dir den Panzer', start: function () { var a = E.sp.A; if (!a.liste.some(function (c) { return c.typ.kette && !c.wrack && !c.weg && !c.jagt; })) { var p = E.freiePunkt(E.hof(1, 0, 14, 20), 2.6); a.dazu('panzer', p.x, p.z, 0); } E.sag('kalle', 'Panzer-Symbol auf der Karte, ganz oben am Wasser. Schlüssel steckt. Glaub ich.'); }, klein: function () { return this.n ? Math.round(d2(E, this.n)) + ' m' : ''; }, tick: function (m) { this.n = naechster(E, E.sp.A.liste.filter(function (c) { return c.typ.kette && !c.wrack && !c.weg && !c.jagt; })); if (this.n) { m.zielP = this.n; E.marke(this.n.x, this.n.z, 4.5, 'ziel', 5); } var g = E.sp.G.auto; if (g && g.typ.kette) { g.gerufen = true; return true; } return false; } },
     B.spreng(E, { key: 'gelaende', ziel: 'Räum die Straßensperren weg', orte: function () { var l = []; [[3, 3], [4, 3], [3, 4], [4, 4]].forEach(function (k) { var p = E.kreuz(k[0], k[1]); l.push({ x: p.x - 15 + (k[0] - 3) * 30, z: p.z - 3, h: Math.PI / 2 }, { x: p.x - 15 + (k[0] - 3) * 30, z: p.z + 3.4, h: Math.PI / 2 }); }); l.forEach(function (p) { E.sp.A.liste.slice().forEach(function (c) { if (c !== E.sp.G.auto && !c.story && Math.hypot(c.x - p.x, c.z - p.z) < 5.5) E.wegNehmen(c); }); }); return l; }, sag: [['kalle', 'Drüberfahren oder draufhalten, ist mir beides recht.']] })]; } },
 { id: 'k12', name: 'Licht an', von: 'mascha', ort: o('werkstatt'), kurz: 'Sandmanns letzte Nacht', ruhig: true, lohn: 15000, zeit: 260, waffe: 'minigun',
-  text: ['Alle sind da: Hotte mit Pizza, Olga mit einem Rohr, Dorn mit einem Haftbefehl, Kalle mit einer sehr sauberen Sonnenbrille.', '„Heute Nacht knipsen wir ihn aus“, sagt Mascha. „Oder besser: Wir knipsen alles wieder an. Fahr zum Turm. Wir sind über Funk bei dir.“'],
-  schluss: function (m) { return m.d.wahl === 'b' ? 'Der Koffer ist schwer, das Gewissen auch ein bisschen. Aber in ganz Neon-City brennt wieder Licht. Und das bleibt an.' : 'Dorn schließt die Handschellen. „Stadt gegen Sandmann. Das wird meine Lieblingsakte.“ Überall gehen die Schilder an, eins nach dem anderen. Hotte weint. Er sagt, es sind die Zwiebeln.'; },
+  text: ['Alle sind da: Hotte mit Pizza, Olga mit einem Rohr, Dorn mit einem Haftbefehl, Kalle mit einer sehr sauberen Sonnenbrille.', '\u201eHeute Nacht knipsen wir ihn aus\u201c, sagt Mascha. \u201eOder besser: Wir knipsen alles wieder an. Fahr zum Turm. Wir sind über Funk bei dir.\u201c'],
+  schluss: function (m) { return m.d.wahl === 'b' ? 'Der Koffer ist schwer, das Gewissen auch ein bisschen. Aber in ganz Neon-City brennt wieder Licht. Und das bleibt an.' : 'Dorn schließt die Handschellen. \u201eStadt gegen Sandmann. Das wird meine Lieblingsakte.\u201c Überall gehen die Schilder an, eins nach dem anderen. Hotte weint. Er sagt, es sind die Zwiebeln.'; },
   danach: ['hotte'], radio: 'Hier ist Toni Mitternacht. Schaut mal aus dem Fenster. Seht ihr das? Das ist unsere Stadt. Gute Nacht, Falk.',
   schritte: function (E, m) { return [
     B.hin(E, { p: function () { return E.str(3, 3, 'N', 0); }, r: 16, ziel: 'Fahr zu Sandmanns Turm', sag: [['mascha', 'Nimm mit, was knallt. Seine Leute wissen, dass du kommst.']] }),
     B.kampf(E, { ziel: 'Kämpf dich zum Turm durch', wellen: [[{ p: function () { return E.weg(3, 3, 'N', -12); }, n: 4, wach: true, waffe: ['pistole', 'mp', 'pistole', 'pumpgun'] }], [{ p: function () { return E.weg(3, 3, 'N', 14); }, n: 5, schrank: 2, waffe: ['pumpgun', 'mp', 'pistole', 'mp', 'pistole'] }]], beiWelle: function () { E.sag('sandmann', 'Falk. Sechs Jahre, und du klopfst immer noch nicht an. Macht ihn fertig!'); } }),
     B.sag(E, [['sandmann', 'Dann eben nicht. Fahrer! Wir gehen.'], ['mascha', 'Er haut ab! Weiße Limousine! Schnapp dir ein Auto!']]),
     B.jagen(E, { key: 'limo', max: 7, tempo: 16, ziel: 'Stopp Sandmanns Limousine', p: function () { return E.luecke(3, 3, 'O', 5.2); } }),
-    { ziel: 'Sandmann sitzt fest', start: function (m2) { m2.d.wahl = null; E.wahl('sandmann', 'Sandmann gibt auf', '<p>Viktor Sandmann klettert aus dem Wagen. Der weiße Anzug ist nicht mehr weiß.</p><p>„Zwanzigtausend, Falk. In bar. Du hast mich nie gesehen und ich verschwinde für immer.“</p>', 'Dorn soll ihn festnehmen', 'Geld nehmen, Sandmann laufen lassen', function (x) { m2.d.wahl = x; if (x === 'b') m2.geld += 20000; E.ST.ende = x; }); }, tick: function (m2) { return !!m2.d.wahl; } }]; } }
+    { ziel: 'Sandmann sitzt fest', start: function (m2) { m2.d.wahl = null; E.wahl('sandmann', 'Sandmann gibt auf', '<p>Viktor Sandmann klettert aus dem Wagen. Der weiße Anzug ist nicht mehr weiß.</p><p>\u201eZwanzigtausend, Falk. In bar. Du hast mich nie gesehen und ich verschwinde für immer.\u201c</p>', 'Dorn soll ihn festnehmen', 'Geld nehmen, Sandmann laufen lassen', function (x) { m2.d.wahl = x; if (x === 'b') m2.geld += 20000; E.ST.ende = x; }); }, tick: function (m2) { return !!m2.d.wahl; } }]; } }
 ];
 
-// ───────────── Nebenjobs: jederzeit, so oft man will ─────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Nebenjobs: jederzeit, so oft man will \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 function rnd(n) { return Math.random() * n | 0; }
 var BESTELL = [['sport', 'einen Sportwagen'], ['taxi', 'ein Taxi'], ['pickup', 'einen Pick-up'], ['klassiker', 'einen Oldtimer'], ['kombi', 'einen Kombi'], ['liefer', 'einen Lieferwagen'], ['gelaende', 'einen Geländewagen'], ['limo', 'eine Limousine'], ['rettung', 'einen Rettungswagen'], ['feuer', 'ein Feuerwehrauto'], ['klein', 'einen Kleinwagen']];
 var STRECKE = [[[2, 1], [4, 1], [4, 3], [5, 3], [5, 5], [2, 5], [2, 3], [1, 3], [1, 1]], [[1, 2], [3, 2], [3, 4], [5, 4], [5, 6], [1, 6]], [[0, 1], [6, 1], [6, 5], [3, 5], [3, 3], [0, 3]]];
 S.NEBEN = [
-{ id: 'taxi', name: 'Taxi-Schicht', von: 'hotte', ort: function (E) { return E.weg(4, 2, 'N', 14); }, kurz: 'Vier Fahrgäste, viel Trinkgeld', ruhig: true, lohnText: 'je Fahrt ab 200 € plus Trinkgeld', text: ['„Mein Schwager hat Rücken, sein Taxi hat keinen Fahrer. Vier Fahrgäste, dann ist Feierabend.“', '„Schnell und ohne Beulen, dann stimmt das Trinkgeld.“'], schluss: function (m) { return 'Schicht vorbei. Trinkgeld: ' + S.taler(m.trink) + '. Der Schwager will dich behalten.'; }, rekord: function (m) { return Math.round(m.geld); }, rekordText: function (n) { return S.taler(n); }, wertung: function (m) { return 1 + ((m.schnell || 0) >= 2 ? 1 : 0) + ((m.schnell || 0) >= 4 ? 1 : 0); },
+{ id: 'taxi', name: 'Taxi-Schicht', von: 'hotte', ort: function (E) { return E.weg(4, 2, 'N', 14); }, kurz: 'Vier Fahrgäste, viel Trinkgeld', ruhig: true, lohnText: 'je Fahrt ab 200 \u20ac plus Trinkgeld', text: ['\u201eMein Schwager hat Rücken, sein Taxi hat keinen Fahrer. Vier Fahrgäste, dann ist Feierabend.\u201c', '\u201eSchnell und ohne Beulen, dann stimmt das Trinkgeld.\u201c'], schluss: function (m) { return 'Schicht vorbei. Trinkgeld: ' + S.taler(m.trink) + '. Der Schwager will dich behalten.'; }, rekord: function (m) { return Math.round(m.geld); }, rekordText: function (n) { return S.taler(n); }, wertung: function (m) { return 1 + ((m.schnell || 0) >= 2 ? 1 : 0) + ((m.schnell || 0) >= 4 ? 1 : 0); },
   schritte: function (E) { return [B.nimm(E, { key: 'taxi', p: function () { return E.luecke(4, 2, 'N', 5); }, ziel: 'Steig ins Taxi' }), B.gaeste(E, { n: 4 })]; } },
-{ id: 'bahn', name: 'Letzte Bahn verpasst', von: 'toni', ort: o('toni'), kurz: 'Ganz sanft fahren, sonst wird ihm schlecht', ruhig: true, lohnText: 'bis 1.500 €', text: ['„Mein Tontechniker hat gefeiert und die letzte Bahn verpasst. Fahr ihn nach Hause.“', '„Aber sanft! Wenn ihm schlecht wird, zahlst du die Reinigung. Sanft anfahren, sanft bremsen, keine Rempler.“'], schluss: function (m) { return m.d.u < 0.35 ? 'Er schläft wie ein Baby. Du trägst ihn bis zur Tür.' : 'Er ist grün im Gesicht, aber der Sitz ist sauber. Das zählt.'; }, wertung: function (m) { return m.d.u < 0.3 ? 3 : m.d.u < 0.6 ? 2 : 1; },
+{ id: 'bahn', name: 'Letzte Bahn verpasst', von: 'toni', ort: o('toni'), kurz: 'Ganz sanft fahren, sonst wird ihm schlecht', ruhig: true, lohnText: 'bis 1.500 \u20ac', text: ['\u201eMein Tontechniker hat gefeiert und die letzte Bahn verpasst. Fahr ihn nach Hause.\u201c', '\u201eAber sanft! Wenn ihm schlecht wird, zahlst du die Reinigung. Sanft anfahren, sanft bremsen, keine Rempler.\u201c'], schluss: function (m) { return m.d.u < 0.35 ? 'Er schläft wie ein Baby. Du trägst ihn bis zur Tür.' : 'Er ist grün im Gesicht, aber der Sitz ist sauber. Das zählt.'; }, wertung: function (m) { return m.d.u < 0.3 ? 3 : m.d.u < 0.6 ? 2 : 1; },
   schritte: function (E, m) { return [B.nimm(E, { key: 'kombi', p: function () { return E.luecke(2, 2, 'W', 5); }, ziel: 'Steig in Tonis Kombi' }), B.tun(E, function () { m.d.ueb = m.d.u = 0; E.sag('toni', 'Er liegt hinten. Denk dran: wie auf rohen Eiern.'); }),
     { ziel: 'Fahr ihn sanft nach Hause', start: function () { this.p = [E.str(5, 5, 'N', 0), E.str(0, 5, 'N', 4), E.str(5, 1, 'W', 4)][rnd(3)]; this.v = [0, 0]; this.s = m.auto.schaden; }, klein: function () { return Math.round(d2(E, this.p)) + ' m · Balken voll = Reinigung'; }, balken: function () { return [m.d.ueb, m.d.ueb < 0.45 ? GRUEN : m.d.ueb < 0.75 ? GELB : ROT]; },
       tick: function (m2, dt) { var a = m2.auto; if (a.wrack || a.weg) { E.aus('Der Kombi ist hin.'); return false; } if (E.sp.G.auto !== a) { m2.zielP = a; return false; } var b = Math.hypot(a.vx - this.v[0], a.vz - this.v[1]) / Math.max(dt, 0.004); this.v = [a.vx, a.vz]; m2.d.ueb = E.klemm(m2.d.ueb + Math.min(20, Math.max(0, b - 8)) * dt * 0.011 - dt * 0.03 + Math.max(0, a.schaden - this.s) * 0.22, 0, 1); this.s = a.schaden; m2.d.u = Math.max(m2.d.u, m2.d.ueb); if (m2.d.ueb >= 1) { E.aus('Zu spät. Der Rücksitz ist verloren.'); return false; } m2.zielP = this.p; E.marke(this.p.x, this.p.z, 5, 'ziel', 5); if (d2(E, this.p) < 5.5 && v2(E) < 1.6) { m2.geld = 1500 - 1000 * m2.d.u; return true; } return false; } }]; } },
-{ id: 'bestell', name: 'Auf Bestellung', von: 'kalle', ort: o('kalle'), kurz: 'Kalle sucht ein ganz bestimmtes Auto', lohnText: 'bis 2.400 €, je heiler, desto mehr', text: ['„Ich hab einen Kunden. Der ist eigen. Er will genau dieses eine Modell und er zählt Kratzer.“', '„Such, klau, bring her. Welches? Sag ich dir, wenn du Ja sagst.“'], schluss: function (m) { return m.auto.schaden < 1 ? 'Kalle findet keinen einzigen Kratzer. Er ist fast enttäuscht.' : 'Kalle seufzt. „Das poliert sich raus. Das meiste.“'; }, rekord: function (m) { return m.anzahl; }, rekordText: function (n) { return n + '. Bestellung'; }, wertung: function (m) { var s = m.auto.schaden; return s < 1.2 ? 3 : s < 3 ? 2 : 1; },
+{ id: 'bestell', name: 'Auf Bestellung', von: 'kalle', ort: o('kalle'), kurz: 'Kalle sucht ein ganz bestimmtes Auto', lohnText: 'bis 2.400 \u20ac, je heiler, desto mehr', text: ['\u201eIch hab einen Kunden. Der ist eigen. Er will genau dieses eine Modell und er zählt Kratzer.\u201c', '\u201eSuch, klau, bring her. Welches? Sag ich dir, wenn du Ja sagst.\u201c'], schluss: function (m) { return m.auto.schaden < 1 ? 'Kalle findet keinen einzigen Kratzer. Er ist fast enttäuscht.' : 'Kalle seufzt. \u201eDas poliert sich raus. Das meiste.\u201c'; }, rekord: function (m) { return m.anzahl; }, rekordText: function (n) { return n + '. Bestellung'; }, wertung: function (m) { var s = m.auto.schaden; return s < 1.2 ? 3 : s < 3 ? 2 : 1; },
   schritte: function (E, m) { var w = BESTELL[rnd(BESTELL.length)]; m.anzahl = ((E.ST.neben.bestell || {}).n || 0) + 1; return [B.sag(E, [['kalle', 'Der Kunde will ' + w[1] + '. Die nächsten zeig ich dir auf der Karte.']]), B.nimmTyp(E, { typ: [w[0]], ziel: 'Besorg ' + w[1] }), B.hin(E, { p: function () { return E.str(0, 3, 'O', 6); }, auto: 'mission', max: 6, ziel: 'Bring den Wagen zu Kalle' }), B.tun(E, function (m2) { m2.geld = 2400 - Math.min(6, m2.auto.schaden) * 300; })]; } },
-{ id: 'rennen', name: 'Nachtrennen', von: 'kalle', ort: function (E) { return E.weg(1, 1, 'S', 0); }, kurz: 'Drei Strecken, immer schnellere Gegner', ruhig: true, lohnText: 'Sieg 3.000 €, Zweiter 1.200 €', text: ['„Vier Autos, eine Runde durch die Stadt, keine Regeln. Na ja, eine: Wer heult, hat verloren.“', '„Fahr durch die gelben Tore. Ich stell dir einen Sportwagen hin.“'], schluss: function (m) { return m.platz === 1 ? 'Erster! Kalle zahlt aus und behauptet, er hätte auf dich gesetzt.' : m.platz === 2 ? 'Zweiter. Der erste Verlierer, sagt Kalle. Er meint es nett.' : 'Platz ' + m.platz + '. „Schöne Aussicht da hinten?“, fragt Kalle.'; }, wertung: function (m) { return Math.max(1, 4 - m.platz); }, rekord: function (m) { return m.siege; }, rekordText: function (n) { return n + (n === 1 ? ' Sieg' : ' Siege'); },
+{ id: 'rennen', name: 'Nachtrennen', von: 'kalle', ort: function (E) { return E.weg(1, 1, 'S', 0); }, kurz: 'Drei Strecken, immer schnellere Gegner', ruhig: true, lohnText: 'Sieg 3.000 \u20ac, Zweiter 1.200 \u20ac', text: ['\u201eVier Autos, eine Runde durch die Stadt, keine Regeln. Na ja, eine: Wer heult, hat verloren.\u201c', '\u201eFahr durch die gelben Tore. Ich stell dir einen Sportwagen hin.\u201c'], schluss: function (m) { return m.platz === 1 ? 'Erster! Kalle zahlt aus und behauptet, er hätte auf dich gesetzt.' : m.platz === 2 ? 'Zweiter. Der erste Verlierer, sagt Kalle. Er meint es nett.' : 'Platz ' + m.platz + '. \u201eSchöne Aussicht da hinten?\u201c, fragt Kalle.'; }, wertung: function (m) { return Math.max(1, 4 - m.platz); }, rekord: function (m) { return m.siege; }, rekordText: function (n) { return n + (n === 1 ? ' Sieg' : ' Siege'); },
   schritte: function (E, m) { var a = E.ST.neben.rennen || {}, n = a.n || 0; m.siege = a.r || 0; return [B.nimm(E, { key: 'sport', p: function () { return E.luecke(1, 1, 'S', 5); }, ziel: 'Steig in den Sportwagen' }), B.rennen(E, { runde: STRECKE[n % 3], gegner: 3, typen: ['sport', 'klassiker', 'limo'], sag: [['kalle', 'Gelbe Ringe sind die Tore. Auf der Karte siehst du auch das übernächste in Blau.']] }), B.tun(E, function (m2) { m2.geld = [0, 3000, 1200, 400, 150][m2.platz] || 100; if (m2.platz === 1) m2.siege++; })]; } },
-{ id: 'kurier', name: 'Heli-Kurier', von: 'olga', ort: o('olga'), kurz: 'Kisten aus der Luft einsammeln', ruhig: true, lohnText: '2.500 € plus Zeitbonus', text: ['„Meine Kisten stehen in der ganzen Stadt rum. Zu Fuß bin ich zu alt, mit dem Auto zu ungeduldig.“', '„Flieg drüber, der Haken schnappt von allein zu. Sechs Stück, zwei Minuten.“'], schluss: 'Sechs Kisten, kein Kratzer, nur eine Wäscheleine. Olga hat gelacht. Kurz.', wertung: function (m) { return m.d.t < 75 ? 3 : m.d.t < 105 ? 2 : 1; }, rekord: function (m) { return Math.max(0, Math.round(150 - m.d.t)); }, rekordText: function (n) { return n + ' s übrig'; },
+{ id: 'kurier', name: 'Heli-Kurier', von: 'olga', ort: o('olga'), kurz: 'Kisten aus der Luft einsammeln', ruhig: true, lohnText: '2.500 \u20ac plus Zeitbonus', text: ['\u201eMeine Kisten stehen in der ganzen Stadt rum. Zu Fuß bin ich zu alt, mit dem Auto zu ungeduldig.\u201c', '\u201eFlieg drüber, der Haken schnappt von allein zu. Sechs Stück, zwei Minuten.\u201c'], schluss: 'Sechs Kisten, kein Kratzer, nur eine Wäscheleine. Olga hat gelacht. Kurz.', wertung: function (m) { return m.d.t < 75 ? 3 : m.d.t < 105 ? 2 : 1; }, rekord: function (m) { return Math.max(0, Math.round(150 - m.d.t)); }, rekordText: function (n) { return n + ' s übrig'; },
   schritte: function (E, m) { return [{ ziel: 'Steig in einen Hubschrauber (H auf der Karte)', klein: function () { return this.n ? Math.round(d2(E, this.n)) + ' m' : ''; }, tick: function (m2) { this.n = naechster(E, E.sp.H.liste.filter(function (h) { return !h.wrack && h.zustand === 'steht'; })); if (this.n) { m2.zielP = this.n; E.marke(this.n.x, this.n.z, 5, 'ziel', 5); } return !!E.sp.G.heli; } },
     B.sammeln(E, { ziel: 'Flieg über die Kisten', heli: true, kiste: true, r: 8, hoch: 14, zeit: 150, orte: function () { var l = []; for (var i = 0; i < 6; i++) { var k = [[1, 2], [4, 1], [5, 4], [2, 5], [0, 4], [3, 3], [2, 1], [5, 2], [1, 5]][(i + m.d.r0) % 9]; l.push(E.str(k[0], k[1], 'NSOW'[(i + m.d.r0) % 4], rnd(20) - 10)); } return l; } }), B.tun(E, function (m2) { m2.d.t = E.letzteUhr; m2.geld = 2500 + Math.max(0, 150 - m2.d.t) * 12; })]; }, vor: function (m) { m.d.r0 = rnd(9); } },
-{ id: 'schrott', name: 'Schrott-Minuten', von: 'toni', ort: function (E) { return E.weg(4, 5, 'N', 0); }, kurz: '90 Sekunden völlig frei drehen', lohnText: '250 € je Schrottauto', text: ['„Ich mach eine Wette on air: Wie viele Autos kann ein Einzelner in 90 Sekunden verschrotten?“', '„Granatwerfer liegt bereit. Die Stadt ist versichert. Glaub ich.“'], schluss: function (m) { return m.d.n + ' Autos in 90 Sekunden. Die Hörer rufen an. Die Versicherung auch.'; }, wertung: function (m) { return m.d.n >= 18 ? 3 : m.d.n >= 9 ? 2 : 1; }, rekord: function (m) { return m.d.n; }, rekordText: function (n) { return n + ' Autos'; },
+{ id: 'schrott', name: 'Schrott-Minuten', von: 'toni', ort: function (E) { return E.weg(4, 5, 'N', 0); }, kurz: '90 Sekunden völlig frei drehen', lohnText: '250 \u20ac je Schrottauto', text: ['\u201eIch mach eine Wette on air: Wie viele Autos kann ein Einzelner in 90 Sekunden verschrotten?\u201c', '\u201eGranatwerfer liegt bereit. Die Stadt ist versichert. Glaub ich.\u201c'], schluss: function (m) { return m.d.n + ' Autos in 90 Sekunden. Die Hörer rufen an. Die Versicherung auch.'; }, wertung: function (m) { return m.d.n >= 18 ? 3 : m.d.n >= 9 ? 2 : 1; }, rekord: function (m) { return m.d.n; }, rekordText: function (n) { return n + ' Autos'; },
   schritte: function (E, m) { return [B.tun(E, function () { E.sp.V.geben('granatwerfer', 40); E.sp.V.nimm('granatwerfer'); m.d.n = 0; m.d.alt = E.sp.A.liste.filter(function (c) { return c.wrack; }); E.sag('toni', 'Und die Uhr läuft! Neunzig Sekunden, Neon-City!'); }), { ziel: 'Verschrotte Autos mit dem Granatwerfer', klein: function () { return m.d.n + ' Autos · noch ' + E.uhrT(90 - this.uhr); }, balken: function () { var k = 1 - this.uhr / 90; return [k, ampel(k)]; }, tick: function (m2) { E.sp.A.liste.forEach(function (c) { if (c.wrack && m2.d.alt.indexOf(c) < 0) { m2.d.alt.push(c); m2.d.n++; } }); if (this.uhr > 90) { m2.geld = m2.d.n * 250; return true; } return false; } }]; } },
-{ id: 'rettung', name: 'Rettungsfahrt', von: 'dorn', ort: function (E) { return E.weg(5, 4, 'N', -8); }, kurz: 'Verletzte einsammeln, bevor es knapp wird', ruhig: true, lohnText: '3.000 €', text: ['„Auf der Leitstelle ist heute keiner mehr da, der Auto fahren kann. Du kannst Auto fahren. Mehr oder weniger.“', '„Fünf Verletzte einsammeln, dann zur Klinik. Blaulicht ist erlaubt.“'], schluss: 'Alle fünf sind versorgt. Einer will ein Autogramm. Auf den Gips.', wertung: function (m) { return m.zeit < 165 ? 3 : m.zeit < 215 ? 2 : 1; }, rekord: function (m) { return Math.max(0, Math.round(280 - m.zeit)); }, rekordText: function (n) { return n + ' s übrig'; },
+{ id: 'rettung', name: 'Rettungsfahrt', von: 'dorn', ort: function (E) { return E.weg(5, 4, 'N', -8); }, kurz: 'Verletzte einsammeln, bevor es knapp wird', ruhig: true, lohnText: '3.000 \u20ac', text: ['\u201eAuf der Leitstelle ist heute keiner mehr da, der Auto fahren kann. Du kannst Auto fahren. Mehr oder weniger.\u201c', '\u201eFünf Verletzte einsammeln, dann zur Klinik. Blaulicht ist erlaubt.\u201c'], schluss: 'Alle fünf sind versorgt. Einer will ein Autogramm. Auf den Gips.', wertung: function (m) { return m.zeit < 165 ? 3 : m.zeit < 215 ? 2 : 1; }, rekord: function (m) { return Math.max(0, Math.round(280 - m.zeit)); }, rekordText: function (n) { return n + ' s übrig'; },
   schritte: function (E, m) { return [B.nimm(E, { key: 'rettung', p: function () { return E.luecke(5, 4, 'N', 6.5); }, ziel: 'Steig in den Rettungswagen' }), B.sammeln(E, { ziel: 'Sammle die Verletzten ein', auto: true, halt: true, r: 5.5, zeit: 210, orte: function () { var a = [[4, 3, 'S'], [2, 4, 'O'], [1, 3, 'S'], [2, 1, 'S'], [4, 1, 'S'], [0, 2, 'S'], [3, 5, 'N'], [5, 2, 'S']], r0 = rnd(8), l = []; for (var i = 0; i < 5; i++) { var k = a[(r0 + i) % 8], q = rnd(16) - 8; l.push(E.str(k[0], k[1], k[2], q)); } return l; }, bei: function (m2, n) { E.sp.Tn.tuer && E.sp.Tn.tuer(); if (n < 5) E.sp.meldung(n + ' von 5 an Bord', 1.6); } }), B.hin(E, { p: function () { return E.str(5, 4, 'N', -8); }, auto: 'mission', ziel: 'Ab zur Klinik', zeit: 70 }), B.tun(E, function (m2) { m2.geld = 3000; })]; } },
-{ id: 'beute', name: 'Fette Beute', von: 'kalle', ort: function (E) { return E.weg(2, 5, 'N', 6); }, kurz: 'Ein Geldtransporter, der nicht anhalten will', lohnText: '4.500 €', text: ['„Jeden Abend fährt Sandmanns Geldtransporter hier vorbei. Mit unserem Geld drin, genau genommen.“', '„Ramm ihn, beschieß ihn, erzähl ihm Witze. Hauptsache, er bleibt stehen. Danach weg da, die Polizei ist schnell.“'], schluss: 'Säckeweise Kleingeld. Kalle zählt noch nächste Woche.', wertung: function (m) { return m.zeit < 110 ? 3 : m.zeit < 170 ? 2 : 1; },
+{ id: 'beute', name: 'Fette Beute', von: 'kalle', ort: function (E) { return E.weg(2, 5, 'N', 6); }, kurz: 'Ein Geldtransporter, der nicht anhalten will', lohnText: '4.500 \u20ac', text: ['\u201eJeden Abend fährt Sandmanns Geldtransporter hier vorbei. Mit unserem Geld drin, genau genommen.\u201c', '\u201eRamm ihn, beschieß ihn, erzähl ihm Witze. Hauptsache, er bleibt stehen. Danach weg da, die Polizei ist schnell.\u201c'], schluss: 'Säckeweise Kleingeld. Kalle zählt noch nächste Woche.', wertung: function (m) { return m.zeit < 110 ? 3 : m.zeit < 170 ? 2 : 1; },
   schritte: function (E, m) { return [{ ziel: 'Besorg dir ein schnelles Auto', tick: function () { return !!E.sp.G.auto; } }, B.jagen(E, { key: 'liefer', max: 7.5, tempo: 15, ziel: 'Stopp den Geldtransporter', p: function () { var n = E.kreuzNah(E.sp.SP.x + 60, E.sp.SP.z - 60), k = E.kreuz(n[0], n[1]); return { x: k.x + 14, z: k.z + 3, h: 0 }; } }), B.sammeln(E, { ziel: 'Schnapp dir die Geldsäcke', kiste: true, r: 3.4, orte: function () { var c = m.beute; return [E.freiePunkt({ x: c.x + 4, z: c.z + 3 }), E.freiePunkt({ x: c.x - 4, z: c.z + 2 }), E.freiePunkt({ x: c.x + 1, z: c.z - 4 })]; } }), B.sterne(E, 2), B.abhaengen(E), B.tun(E, function (m2) { m2.geld = 4500; })]; } },
-{ id: 'wache', name: 'Nachtwache', von: 'mascha', ort: function (E) { return E.weg(4, 4, 'N', 16); }, kurz: 'Wie viele Wellen hältst du durch?', ruhig: true, lohnText: '400 € je Welle, wird immer mehr', text: ['„Sandmanns Leute geben keine Ruhe. Heute Nacht kommen sie alle, und zwar nacheinander, das ist nett von ihnen.“', '„Halt die Werkstatt, solange du kannst. Nach jeder Welle leg ich dir was zum Verbinden hin.“'], schluss: function (m) { return m.d.w + ' Wellen überstanden. Mascha fegt den Hof und summt.'; }, wertung: function (m) { return m.d.w >= 8 ? 3 : m.d.w >= 4 ? 2 : 1; }, rekord: function (m) { return m.d.w; }, rekordText: function (n) { return n + ' Wellen'; }, endlos: true,
-  schritte: function (E, m) { m.d.w = 0; m.d.l = []; return [{ ziel: function () { return this.pause > 0 ? 'Durchatmen – gleich kommt Welle ' + (m.d.w + 1) : 'Welle ' + (m.d.w + 1); }, klein: function () { return this.pause > 0 ? Math.ceil(this.pause) + ' s' : 'noch ' + E.uebrig(m.d.l) + ' Gegner'; }, start: function () { this.pause = 4; },
+{ id: 'wache', name: 'Nachtwache', von: 'mascha', ort: function (E) { return E.weg(4, 4, 'N', 16); }, kurz: 'Wie viele Wellen hältst du durch?', ruhig: true, lohnText: '400 \u20ac je Welle, wird immer mehr', text: ['\u201eSandmanns Leute geben keine Ruhe. Heute Nacht kommen sie alle, und zwar nacheinander, das ist nett von ihnen.\u201c', '\u201eHalt die Werkstatt, solange du kannst. Nach jeder Welle leg ich dir was zum Verbinden hin.\u201c'], schluss: function (m) { return m.d.w + ' Wellen überstanden. Mascha fegt den Hof und summt.'; }, wertung: function (m) { return m.d.w >= 8 ? 3 : m.d.w >= 4 ? 2 : 1; }, rekord: function (m) { return m.d.w; }, rekordText: function (n) { return n + ' Wellen'; }, endlos: true,
+  schritte: function (E, m) { m.d.w = 0; m.d.l = []; return [{ ziel: function () { return this.pause > 0 ? 'Durchatmen \u2013 gleich kommt Welle ' + (m.d.w + 1) : 'Welle ' + (m.d.w + 1); }, klein: function () { return this.pause > 0 ? Math.ceil(this.pause) + ' s' : 'noch ' + E.uebrig(m.d.l) + ' Gegner'; }, start: function () { this.pause = 4; },
     tick: function (m2, dt) { var o1 = E.weg(4, 4, 'N', 0), n; if (this.pause > 0) { this.pause -= dt; if (this.pause <= 0) { n = Math.min(10, 2 + m.d.w); m.d.l = []; for (var i = 0; i < n; i++) { var w = i / n * 6.28 + m.d.w, wa = m.d.w < 1 ? 'faust' : ['pistole', 'pistole', m.d.w > 2 ? 'mp' : 'faust', m.d.w > 3 ? 'pumpgun' : 'pistole', m.d.w > 6 ? 'sturm' : 'pistole'][i % 5], q = E.gegner(E.freiePunkt({ x: o1.x + Math.cos(w) * 30, z: o1.z - 8 + Math.sin(w) * 20 }), wa, m.d.w > 3 && i % 5 === 4 ? 'schrank' : 'wache', { wach: true }); if (q) m.d.l.push(q); } } return false; }
-      var l = m.d.l.filter(function (q2) { return !E.raus(q2); }); m2.zielP = naechster(E, l); if (!l.length) { m.d.w++; m2.geld = 400 * m.d.w * (m.d.w + 1) / 2; E.sp.G.leben = Math.min(100, E.sp.G.leben + 40); if (m.d.w % 3 === 0) E.sp.G.weste = 100; E.sp.V.geben('pistole', 40); this.pause = 6; if (m.d.w % 2) E.sag('mascha', ['Das war Nummer eins. Die üben noch.', 'Drei Wellen! Ich setz schon mal Kaffee auf.', 'Fünf! Hinter dir. Nein, Spaß. Oder?', 'Sieben. Ich mach ein Schild: „Heute geschlossen“.', 'Neun! Hotte hat Eintritt genommen.'][Math.min(4, m.d.w >> 1)]); } return false; } }]; } },
-{ id: 'bremse', name: 'Nicht bremsen!', von: 'toni', ort: function (E) { return E.weg(1, 4, 'O', 0); }, kurz: 'Unter 45 km/h macht es Bumm', ruhig: true, lohnText: '40 € je Sekunde', text: ['„Halt dich fest: Irgendwer hat was unter ein Auto geklebt. Es tickt. Aber nur, wenn man langsam fährt.“', '„Also fahr. Und fahr. Und fahr. Unter 45 hast du drei Sekunden.“'], schluss: function (m) { return m.d.s + ' Sekunden Vollgas. Der Bombenentschärfer hat vom Straßenrand gewinkt.'; }, wertung: function (m) { return m.d.s >= 90 ? 3 : m.d.s >= 45 ? 2 : 1; }, rekord: function (m) { return m.d.s; }, rekordText: function (n) { return n + ' s'; }, endlos: true,
+      var l = m.d.l.filter(function (q2) { return !E.raus(q2); }); m2.zielP = naechster(E, l); if (!l.length) { m.d.w++; m2.geld = 400 * m.d.w * (m.d.w + 1) / 2; E.sp.G.leben = Math.min(100, E.sp.G.leben + 40); if (m.d.w % 3 === 0) E.sp.G.weste = 100; E.sp.V.geben('pistole', 40); this.pause = 6; if (m.d.w % 2) E.sag('mascha', ['Das war Nummer eins. Die üben noch.', 'Drei Wellen! Ich setz schon mal Kaffee auf.', 'Fünf! Hinter dir. Nein, Spaß. Oder?', 'Sieben. Ich mach ein Schild: \u201eHeute geschlossen\u201c.', 'Neun! Hotte hat Eintritt genommen.'][Math.min(4, m.d.w >> 1)]); } return false; } }]; } },
+{ id: 'bremse', name: 'Nicht bremsen!', von: 'toni', ort: function (E) { return E.weg(1, 4, 'O', 0); }, kurz: 'Unter 45 km/h macht es Bumm', ruhig: true, lohnText: '40 \u20ac je Sekunde', text: ['\u201eHalt dich fest: Irgendwer hat was unter ein Auto geklebt. Es tickt. Aber nur, wenn man langsam fährt.\u201c', '\u201eAlso fahr. Und fahr. Und fahr. Unter 45 hast du drei Sekunden.\u201c'], schluss: function (m) { return m.d.s + ' Sekunden Vollgas. Der Bombenentschärfer hat vom Straßenrand gewinkt.'; }, wertung: function (m) { return m.d.s >= 90 ? 3 : m.d.s >= 45 ? 2 : 1; }, rekord: function (m) { return m.d.s; }, rekordText: function (n) { return n + ' s'; }, endlos: true,
   schritte: function (E, m) { m.d.s = 0; m.d.z = 3; return [B.nimm(E, { key: 'sport', p: function () { return E.luecke(1, 4, 'O', 5); }, ziel: 'Steig in das tickende Auto' }), { ziel: function () { return !this.scharf ? 'Gib Gas! Ab 45 km/h ist sie scharf' : m.d.z < 3 ? 'SCHNELLER!' : 'Nicht unter 45 km/h!'; }, klein: function () { return m.d.s + ' s · ' + S.taler(m.d.s * 40); }, balken: function () { return [m.d.z / 3, ampel(m.d.z / 3)]; }, tick: function (m2, dt) { var a = m2.auto, v = Math.hypot(a.vx, a.vz) * 3.6; rundkurs(E, this, m2, a, dt); if (this.scharf || v > 48 || this.uhr > 13) { this.scharf = true; m2.d.t = (m2.d.t || 0) + dt; m2.d.s = Math.floor(m2.d.t); m2.d.z = E.klemm(m2.d.z + (v < 45 ? -dt * (m2.d.t < 15 ? 0.5 : 1) : dt * 1.2), 0, 3); } m2.geld = m2.d.s * 40; if (m2.d.z <= 0 || a.wrack || E.sp.G.auto !== a) { if (E.sp.G.auto === a) E.sp.aussteigen(true); m2.schonend = true; E.sp.explosion(a); return true; } return false; } }]; } }
 ];
 })();
-;/* Neon-City – die Geschichte „Licht an“ in 30 Kapiteln und 6 Akten.
+;/* Neon-City \u2013 die Geschichte \u201eLicht an\u201c in 30 Kapiteln und 6 Akten.
    Wird NACH stadt-story.js geladen und ersetzt dort S.FIGUREN, S.TROST, S.ORT und S.STORY.
    Die Bausteine (S.B) und die Nebenjobs (S.NEBEN) bleiben in stadt-story.js.
 
    Worum es geht: Falk hat sechs Jahre gesessen und kommt zurück. Viktor Sandmann dreht jedem das Licht ab,
-   der nicht zahlt. Nach drei Akten sitzt Sandmann fest – und genau da geht in der ganzen Stadt das Licht aus.
+   der nicht zahlt. Nach drei Akten sitzt Sandmann fest \u2013 und genau da geht in der ganzen Stadt das Licht aus.
    Sandmann war nur der Pächter. Die Stadt gehört der freundlichen Krahl-Stiftung, deren Messingschilder an
    jeder Laterne hängen, und Polizeidirektor Brandt ist ihr Mann.
 
    Gemerkte Entscheidungen (E.ST.wahl):
-     sandmann  a = Dorn nimmt ihn fest      b = Geld nehmen, laufen lassen      (k16 → k20, k23, k30)
-     kalle     a = zweite Chance            b = davonjagen, Kasse behalten      (k19 → k23, k27, k30)
-     hotte     a = verzeihen                b = Abstand                         (k21 → k22, k25, k27, k30)
+     sandmann  a = Dorn nimmt ihn fest      b = Geld nehmen, laufen lassen      (k16 \u2192 k20, k23, k30)
+     kalle     a = zweite Chance            b = davonjagen, Kasse behalten      (k19 \u2192 k23, k27, k30)
+     hotte     a = verzeihen                b = Abstand                         (k21 \u2192 k22, k25, k27, k30)
      ende      a = das Licht gehört allen   b = das Licht gehört dir            (k30, zwei Enden)
 
-   Laufende Gags mit späterem Sinn: das Klappern in Hottes Autotür (k1 → k22), die Messingschilder der
-   Krahl-Stiftung (k1 → k18), Hottes Neffe (k3 → k17), „Fragen keine“ (Kalle → k19), der Mann im grauen
-   Mantel (k7 → k19), „bitte ohne Raketenwerfer“ (k7 → k28), Stille sagt nie etwas (k5 → k26). */
+   Laufende Gags mit späterem Sinn: das Klappern in Hottes Autotür (k1 \u2192 k22), die Messingschilder der
+   Krahl-Stiftung (k1 \u2192 k18), Hottes Neffe (k3 \u2192 k17), \u201eFragen keine\u201c (Kalle \u2192 k19), der Mann im grauen
+   Mantel (k7 \u2192 k19), \u201ebitte ohne Raketenwerfer\u201c (k7 \u2192 k28), Stille sagt nie etwas (k5 \u2192 k26). */
 (function () {
 'use strict';
 var S = window.Stadt = window.Stadt || {}, B = S.B || {};
@@ -11957,7 +11977,7 @@ S.FIGUREN = {
   hotte: { name: 'Hotte', rolle: 'Kiosk und Gerüchteküche', alt: 0.75, a: { typ: 'm_shirt', haut: '#e0b08c', oben: '#a4552a', unten: '#3b3a38', schuh: '#3d2c20', frisur: 'm_halbglatze', haar: '#a9a6a1', halbglatze: true, dichte: 0.86, bart: 0.92, dick: 1.3 } },
   mascha: { name: 'Mascha', rolle: 'Schrauberin in Falks alter Werkstatt', a: { typ: 'w_jacke', haut: '#e9bd9c', oben: '#7a2f2a', zweit: '#202124', unten: '#2a3a57', schuh: '#2a2420', frisur: 'w_zopf', haar: '#5a2f1c', glanz: 0.6 } },
   dorn: { name: 'Kommissarin Dorn', rolle: 'Polizei, aber eine von den Guten', alt: 0.35, a: { typ: 'w_mantel', haut: '#c48e68', oben: '#38485e', unten: '#2b2d33', schuh: '#1b1a1a', frisur: 'w_bob', haar: '#1c1613' } },
-  olga: { name: 'Käpt’n Olga', rolle: 'Chefin vom Hafen', alt: 0.6, a: { typ: 'w_mantel', haut: '#d6a27c', oben: '#c4b49a', unten: '#1f2a3d', schuh: '#3d2c20', frisur: 'w_muetze', haar: '#c6c3bd', hut: '#1f2a3d', haarRau: 0.9, dick: 1.18 } },
+  olga: { name: 'Käpt\u2019n Olga', rolle: 'Chefin vom Hafen', alt: 0.6, a: { typ: 'w_mantel', haut: '#d6a27c', oben: '#c4b49a', unten: '#1f2a3d', schuh: '#3d2c20', frisur: 'w_muetze', haar: '#c6c3bd', hut: '#1f2a3d', haarRau: 0.9, dick: 1.18 } },
   kalle: { name: 'Chrom-Kalle', rolle: 'Autos aller Art, Fragen keine', a: { typ: 'm_shirt', haut: '#a87350', oben: '#c9a227', unten: '#232428', schuh: '#c9c6be', frisur: 'm_locken', haar: '#1c1613', bart: 0.5 } },
   toni: { name: 'Toni Mitternacht', rolle: 'Stimme der Nacht auf 97,7', a: { typ: 'm_hoodie', haut: '#6a4329', oben: '#4a3a5a', unten: '#33486b', schuh: '#c9c6be', frisur: 'm_afro', haar: '#1c1613', bart: 0.35 } },
   sandmann: { name: 'Viktor Sandmann', rolle: 'Nachtlicht AG', alt: 0.5, a: { typ: 'm_anzug', haut: '#e9bd9c', oben: '#e4e0d8', unten: '#e4e0d8', zweit: '#1a1b1e', schuh: '#1b1a1a', frisur: 'm_scheitel', haar: '#c6c3bd' } },
@@ -11970,22 +11990,22 @@ S.FIGUREN = {
 
 S.TROST = [
   'Passiert den Besten. Diesmal bist du etwas zäher.',
-  'Kurz schütteln, Schuhe zubinden, weiter geht’s.',
-  'Hotte sagt: „Beim zweiten Mal klappt alles. Außer bei meiner Ehe.“',
+  'Kurz schütteln, Schuhe zubinden, weiter geht\u2019s.',
+  'Hotte sagt: \u201eBeim zweiten Mal klappt alles. Außer bei meiner Ehe.\u201c',
   'Halb so wild. Die Gegner treffen beim nächsten Versuch etwas schlechter.',
   'Tipp: Hinter Hausecken trifft dich keiner.',
   'Mascha sagt, sie hat schon Schlimmeres wieder hingebogen. Autos, meint sie.',
-  'Olga zuckt mit den Schultern: „Das Meer verzeiht auch erst beim dritten Mal.“',
+  'Olga zuckt mit den Schultern: \u201eDas Meer verzeiht auch erst beim dritten Mal.\u201c',
   'Tipp: Ein Auto ist auch eine Deckung. Und manchmal ein Argument.',
-  'Toni hat’s nicht gesendet. Bleibt unter uns.',
+  'Toni hat\u2019s nicht gesendet. Bleibt unter uns.',
   'Dorn schreibt nichts auf. Diesmal.',
   'Tipp: Wer rennt, lädt nicht nach. Erst Deckung, dann Magazin.',
-  'Gerda Funke knurrt: „Sicherung raus, Sicherung rein. Nochmal.“',
+  'Gerda Funke knurrt: \u201eSicherung raus, Sicherung rein. Nochmal.\u201c',
   'Kalle hätte gewettet, dass das schiefgeht. Zeig ihm, dass er Wetten nicht kann.',
   'Jannik ist die Strecke inzwischen zu Fuß gelaufen. Zweimal. Lass dir Zeit.'
 ];
 
-// ───────────── Feste Orte ─────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Feste Orte \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 var ORT = {
   kiosk: function (E) { return E.weg(5, 1, 'S', -6); },
   werkstatt: function (E) { return E.weg(4, 4, 'N', -14); },
@@ -12004,7 +12024,7 @@ var ORT = {
 S.ORT = ORT;
 function o(k) { return ORT[k]; }
 
-// ───────────── Kleine Helfer ─────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Kleine Helfer \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 function d2(E, p) { return Math.hypot(p.x - E.sp.SP.x, p.z - E.sp.SP.z); }
 function naechster(E, l) { var b = null, bd = 1e9; l.forEach(function (q) { var d = d2(E, q); if (d < bd) { bd = d; b = q; } }); return b; }
 function W(E) { return (E.ST && E.ST.wahl) || {}; }
@@ -12030,25 +12050,25 @@ function panzer(E, sag) {
 // Kapitel einpacken: Licht der Stadt und Tageszeit stehen immer vorn, damit auch ein altes Kapitel richtig aussieht.
 function kap(k) { var f = k.schritte; k.schritte = function (E, m) { return [N.dunkel(E, !!k.dunkel), N.zeit(E, k.tz || 'abend')].concat(f(E, m)); }; return k; }
 
-// ───────────── Die Geschichte ─────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Die Geschichte \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 S.STORY = [
 
-// ═════════ AKT 1 – WIEDER DA ═════════
-{ id: 'k1', akt: 'Akt 1 – Wieder da', name: 'Wieder da', von: 'hotte', ort: o('kiosk'), kurz: 'Zurück in der Stadt, zurück in der Werkstatt', ruhig: true, lohn: 800, zeit: 150, waffe: 'schlaeger', tz: 'abend',
+// \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 AKT 1 \u2013 WIEDER DA \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
+{ id: 'k1', akt: 'Akt 1 \u2013 Wieder da', name: 'Wieder da', von: 'hotte', ort: o('kiosk'), kurz: 'Zurück in der Stadt, zurück in der Werkstatt', ruhig: true, lohn: 800, zeit: 150, waffe: 'schlaeger', tz: 'abend',
   text: ['Sechs Jahre hast du gesessen. Für eine Nachtfahrt mit einem Lieferwagen, bei dem du nicht mal wusstest, was hinten drin war. Einer geht noch ans Telefon: Hotte vom Kiosk.',
-    '„Junge! Deine Werkstatt steht noch, Mascha hält sie am Leben. Nimm meinen Wagen und fahr hin. Das Klappern in der Tür gehört so. Frag nicht.“'],
-  schluss: '„Du bist also Falk“, sagt Mascha und wischt sich die Hände ab. „Hottes Beschreibung war netter. Willkommen zu Hause.“', danach: ['mascha'],
+    '\u201eJunge! Deine Werkstatt steht noch, Mascha hält sie am Leben. Nimm meinen Wagen und fahr hin. Das Klappern in der Tür gehört so. Frag nicht.\u201c'],
+  schluss: '\u201eDu bist also Falk\u201c, sagt Mascha und wischt sich die Hände ab. \u201eHottes Beschreibung war netter. Willkommen zu Hause.\u201c', danach: ['mascha'],
   radio: 'Hier ist Toni Mitternacht auf 97,7. Man munkelt, ein alter Bekannter ist zurück. Macht das Licht an, Leute. Solange ihr noch welches habt.',
   schritte: function (E) { return [
     B.nimm(E, { key: 'klein', p: function () { return E.luecke(5, 1, 'S', 4); }, ziel: 'Steig in Hottes Kleinwagen', sag: [['hotte', 'Der Kleine da am Straßenrand. Hör nicht auf das Klappern, das gehört so.']] }),
-    B.hin(E, { p: function () { return E.str(4, 4, 'N', -14); }, auto: 'mission', ziel: 'Fahr zur Werkstatt', sag: [['hotte', 'Sandmann kassiert jetzt „Lichtgebühr“. Wer nicht zahlt, bei dem wird es dunkel.'], ['hotte', 'Und an jeder Laterne ein Messingschild: Krahl-Stiftung. Die schenken, er kassiert. Verrückte Stadt.']] }),
+    B.hin(E, { p: function () { return E.str(4, 4, 'N', -14); }, auto: 'mission', ziel: 'Fahr zur Werkstatt', sag: [['hotte', 'Sandmann kassiert jetzt \u201eLichtgebühr\u201c. Wer nicht zahlt, bei dem wird es dunkel.'], ['hotte', 'Und an jeder Laterne ein Messingschild: Krahl-Stiftung. Die schenken, er kassiert. Verrückte Stadt.']] }),
     B.kampf(E, { ziel: 'Wirf Sandmanns Geldeintreiber raus', wellen: [[{ p: function () { return ORT.werkstatt(E); }, n: 3, waffe: ['faust', 'schlaeger', 'faust'] }], [{ p: function () { return E.weg(4, 4, 'N', 19); }, n: 3, waffe: ['schlaeger', 'pistole', 'schlaeger'] }, { p: function () { return E.weg(3, 4, 'N', 14); }, n: 2, waffe: ['schlaeger', 'faust'] }]], sag: [['mascha', 'Na super, die schon wieder. Wenn du Falk bist, dann mach dich nützlich!']],
       beiWelle: function () { E.sag('mascha', 'Da kommen noch welche! Der eine hat eine Knarre. Ich hab eine Rohrzange. Falls das hilft.'); } })]; } },
 
 { id: 'k2', name: 'Alte Liebe', von: 'mascha', ort: o('werkstatt'), kurz: 'Schleich dich zu deinem Klassiker', ruhig: true, lohn: 1400, zeit: 180, waffe: 'leise', tz: 'nacht',
-  text: ['„Weißt du, wer mit deinem alten Wagen rumfährt? Sandmanns Leute. Er steht am Hafen, mit Kaffeebechern auf dem Armaturenbrett.“',
-    '„Hol ihn da raus. Leise und heil! Bleib aus den Lichtkegeln der Wachen. Ich hab sechs Jahre nach den Zierleisten gesucht.“'],
-  schluss: 'Mascha fährt mit dem Finger über den Kotflügel. „Er schnurrt noch. Und du grinst wie einer, der sein Fahrrad wiederhat.“',
+  text: ['\u201eWeißt du, wer mit deinem alten Wagen rumfährt? Sandmanns Leute. Er steht am Hafen, mit Kaffeebechern auf dem Armaturenbrett.\u201c',
+    '\u201eHol ihn da raus. Leise und heil! Bleib aus den Lichtkegeln der Wachen. Ich hab sechs Jahre nach den Zierleisten gesucht.\u201c'],
+  schluss: 'Mascha fährt mit dem Finger über den Kotflügel. \u201eEr schnurrt noch. Und du grinst wie einer, der sein Fahrrad wiederhat.\u201c',
   radio: 'Auf dem Kai ist heute ein Parkplatz frei geworden. Die Wachen haben nichts gesehen. Die sehen ja nie was.',
   schritte: function (E, m) { var kp = E.luecke(5, 0, 'S', 5.4); return [
     stell(E, m, 'klassiker', kp, 0.35),
@@ -12058,8 +12078,8 @@ S.STORY = [
     B.hin(E, { p: function () { return E.str(4, 4, 'N', -14); }, auto: 'mission', max: 4, ziel: 'Bring ihn heil zur Werkstatt', sag: [['mascha', 'Der Balken ist der Lack. Ist er leer, rede ich nie wieder mit dir.']] })]; } },
 
 { id: 'k3', name: 'Pizza und Widerstand', von: 'hotte', ort: o('kiosk'), kurz: 'Fünf Pizzen, fünf Verbündete, wenig Zeit', ruhig: true, lohn: 1600, zeit: 135, waffe: 'revolver', tz: 'tag',
-  text: ['„Alle haben Angst vor Sandmann. Aber alle haben auch Hunger.“ Hotte stapelt fünf Kartons auf den Tresen.',
-    '„In jedem Deckel steht, wann wir uns treffen. Liefere sie aus, solange der Käse noch Fäden zieht.“'],
+  text: ['\u201eAlle haben Angst vor Sandmann. Aber alle haben auch Hunger.\u201c Hotte stapelt fünf Kartons auf den Tresen.',
+    '\u201eIn jedem Deckel steht, wann wir uns treffen. Liefere sie aus, solange der Käse noch Fäden zieht.\u201c'],
   schluss: 'Alle fünf haben zugesagt. Nur die alte Funke aus Nummer zwölf hat geknurrt, sie komme, wenn es sich lohnt. Die Pizza hat sie behalten.',
   radio: 'Heute riecht die ganze Stadt nach Salami. Ich beschwere mich nicht.',
   schritte: function (E) { return [
@@ -12070,9 +12090,9 @@ S.STORY = [
     B.hin(E, { p: function () { return E.str(5, 1, 'S', -6); }, auto: 'mission', ziel: 'Zurück zum Kiosk' })]; } },
 
 { id: 'k4', name: 'Chrom und Ehre', von: 'kalle', ort: o('kalle'), kurz: 'Ein Rennen, damit Kalle dich ernst nimmt', ruhig: true, lohn: 2000, zeit: 110, tz: 'nacht',
-  text: ['Ein Mann mit goldenem Hemd poliert eine Motorhaube, die schon glänzt. „Chrom-Kalle. Ich besorg Autos. Jedes. Fragen stell ich keine.“',
-    '„Mascha sagt, du warst mal der Schnellste der Stadt. Ich glaub nur der Stoppuhr. Eine Runde gegen meine zwei Besten. Werd nicht Letzter.“'],
-  schluss: function (m) { return m.platz === 1 ? 'Kalle guckt auf die Uhr, dann auf dich. „Gut. Ab jetzt stell ich dir hin, was du brauchst.“ Fragen stellt er keine.' : 'Zweiter. Kalle nickt. „Reicht. Ich stell dir hin, was du brauchst.“ Fragen stellt er keine.'; },
+  text: ['Ein Mann mit goldenem Hemd poliert eine Motorhaube, die schon glänzt. \u201eChrom-Kalle. Ich besorg Autos. Jedes. Fragen stell ich keine.\u201c',
+    '\u201eMascha sagt, du warst mal der Schnellste der Stadt. Ich glaub nur der Stoppuhr. Eine Runde gegen meine zwei Besten. Werd nicht Letzter.\u201c'],
+  schluss: function (m) { return m.platz === 1 ? 'Kalle guckt auf die Uhr, dann auf dich. \u201eGut. Ab jetzt stell ich dir hin, was du brauchst.\u201c Fragen stellt er keine.' : 'Zweiter. Kalle nickt. \u201eReicht. Ich stell dir hin, was du brauchst.\u201c Fragen stellt er keine.'; },
   radio: 'An alle, die heute Nacht geblitzt wurden: Das war kein Blitzer. Das war einer, der es eilig hatte.',
   schritte: function (E) { return [
     B.nimm(E, { key: 'sport', lack: '#a40f16', p: function () { return E.luecke(0, 3, 'O', 5); }, ziel: 'Steig in Kalles Sportwagen', sag: [['kalle', 'Der Rote. Kratzer zahlst du. Beulen zahlst du doppelt.']] }),
@@ -12080,32 +12100,32 @@ S.STORY = [
     { keinPunkt: true, tick: function (m) { if (m.platz > 2) { E.aus('Letzter. Kalle poliert weiter und sagt nichts. Das ist schlimmer.'); return false; } return true; } }]; } },
 
 { id: 'k5', name: 'Hausbesuch', von: 'mascha', ort: o('werkstatt'), kurz: 'Sandmann schickt seinen Mann fürs Grobe', ruhig: true, lohn: 3000, zeit: 170, waffe: 'pumpgun', tz: 'abend',
-  text: ['„Drei Geldeintreiber im Krankenhaus, ein Auto weg, fünf Pizzen. Das hat sich rumgesprochen.“ Mascha schiebt das Rolltor zu.',
-    '„Jetzt schickt Sandmann Bruno Stille. Der redet nicht, der räumt auf. Wir halten die Werkstatt. Hinter dem Tor liegt Verbandszeug.“'],
-  schluss: 'Stille steigt in seinen Wagen, ohne ein Wort. Am Tor klemmt ein Zettel: „Lichtgebühr, sechs Jahre rückwirkend.“ Mascha rahmt ihn ein.',
+  text: ['\u201eDrei Geldeintreiber im Krankenhaus, ein Auto weg, fünf Pizzen. Das hat sich rumgesprochen.\u201c Mascha schiebt das Rolltor zu.',
+    '\u201eJetzt schickt Sandmann Bruno Stille. Der redet nicht, der räumt auf. Wir halten die Werkstatt. Hinter dem Tor liegt Verbandszeug.\u201c'],
+  schluss: 'Stille steigt in seinen Wagen, ohne ein Wort. Am Tor klemmt ein Zettel: \u201eLichtgebühr, sechs Jahre rückwirkend.\u201c Mascha rahmt ihn ein.',
   radio: 'In der Werkstattgasse brennt noch Licht. Das ist heute eine Nachricht. Gute Nacht, Herr Stille.',
   schritte: function (E) { var w = ORT.werkstatt(E); return [
     N.halte(E, { p: w, sek: 50, alle: 15, ziel: 'Halte die Werkstatt', wellen: [[{ p: E.weg(4, 4, 'N', 17), n: 3, waffe: 'faust' }], [{ p: E.weg(3, 4, 'N', 12), n: 3, waffe: ['schlaeger', 'faust', 'pistole'] }], [{ p: E.weg(4, 4, 'N', 17), n: 4, waffe: ['pistole', 'schlaeger', 'pistole', 'faust'] }]],
       sag: [['mascha', 'Bleib im markierten Kreis vor dem Tor. Wenn du weggehst, sind sie drin.'], ['mascha', 'Und nicht auf die Hebebühne schießen! Die ist geliehen.']] }),
     N.boss(E, { fig: 'stille', p: E.weg(4, 4, 'N', 6), hp: 400, waffe: 'pumpgun', flieht: true, helfer: [{ bei: 0.5, n: 2, waffe: 'pistole' }], ziel: 'Vertreib Bruno Stille',
-      sag: [['mascha', 'Das ist er. Der Balken oben ist seine Geduld. Mach sie leer.'], ['stille', '…']] }),
+      sag: [['mascha', 'Das ist er. Der Balken oben ist seine Geduld. Mach sie leer.'], ['stille', '\u2026']] }),
     B.sag(E, [['mascha', 'Er geht. Hat er was gesagt? Nein? Dann war er beeindruckt.']])]; } },
 
-// ═════════ AKT 2 – ES WIRD DUNKEL ═════════
-{ id: 'k6', akt: 'Akt 2 – Es wird dunkel', name: 'Viermal Bumm', von: 'mascha', ort: o('werkstatt'), kurz: 'Vier Schaltwagen, ein paar Sprengpakete', ruhig: false, maxStern: 2, lohn: 2600, zeit: 200, waffe: 'kurzmp', tz: 'nacht',
-  text: ['„Sandmann schaltet das Licht nicht vom Büro aus. Er hat vier graue Schaltwagen, die stehen in der Stadt verteilt.“',
-    '„Ohne die Wagen kann er niemandem mehr den Strom abdrehen. Ich hab dir was gebastelt. Nicht schütteln.“'],
+// \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 AKT 2 \u2013 ES WIRD DUNKEL \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
+{ id: 'k6', akt: 'Akt 2 \u2013 Es wird dunkel', name: 'Viermal Bumm', von: 'mascha', ort: o('werkstatt'), kurz: 'Vier Schaltwagen, ein paar Sprengpakete', ruhig: false, maxStern: 2, lohn: 2600, zeit: 200, waffe: 'kurzmp', tz: 'nacht',
+  text: ['\u201eSandmann schaltet das Licht nicht vom Büro aus. Er hat vier graue Schaltwagen, die stehen in der Stadt verteilt.\u201c',
+    '\u201eOhne die Wagen kann er niemandem mehr den Strom abdrehen. Ich hab dir was gebastelt. Nicht schütteln.\u201c'],
   schluss: 'In der Neonmeile gehen drei Schilder wieder an. Eins davon ist falsch geschrieben, aber es leuchtet.',
-  radio: 'Viermal Bumm und plötzlich hab ich hier wieder vollen Strom. Zufälle gibt’s.',
+  radio: 'Viermal Bumm und plötzlich hab ich hier wieder vollen Strom. Zufälle gibt\u2019s.',
   schritte: function (E) { return [
     B.tun(E, function () { E.sp.V.geben('paket', 8); E.sp.V.nimm('paket'); }),
     B.spreng(E, { key: 'liefer', ziel: 'Sprenge die vier Schaltwagen', orte: function () { return [E.luecke(4, 3, 'S', 6), E.luecke(2, 3, 'W', 6), E.luecke(2, 1, 'O', 6), E.luecke(5, 2, 'W', 6)]; },
       sag: [['mascha', 'Paket hinlegen, weggehen, zünden: am PC Rechtsklick, am Controller LT, am Handy nochmal schießen.'], ['mascha', 'Und Falk? Weggehen ist der wichtige Teil.']] })]; } },
 
 { id: 'k7', name: 'Der lange Schatten', von: 'dorn', ort: o('dorn'), kurz: 'Folge dem Geldboten und mach ein Foto', ruhig: true, lohn: 2800, zeit: 230, tz: 'abend',
-  text: ['Eine Frau im blauen Mantel wartet unter der Laterne. „Kommissarin Dorn. Entspann dich, ich will nicht dich.“',
-    '„Heute fährt Sandmanns Geldbote seine Runde. Folge ihm und fotografier, wer das Geld bekommt. Nicht zu dicht. Und bitte ohne Raketenwerfer.“'],
-  schluss: 'Dorn hält das Foto ans Licht. „Den Koffer nimmt ein Mann im grauen Mantel. Kopf weggedreht. Den Gang kenn ich irgendwoher.“ Sie steckt es ein.',
+  text: ['Eine Frau im blauen Mantel wartet unter der Laterne. \u201eKommissarin Dorn. Entspann dich, ich will nicht dich.\u201c',
+    '\u201eHeute fährt Sandmanns Geldbote seine Runde. Folge ihm und fotografier, wer das Geld bekommt. Nicht zu dicht. Und bitte ohne Raketenwerfer.\u201c'],
+  schluss: 'Dorn hält das Foto ans Licht. \u201eDen Koffer nimmt ein Mann im grauen Mantel. Kopf weggedreht. Den Gang kenn ich irgendwoher.\u201c Sie steckt es ein.',
   radio: 'Habt ihr das auch? Dieses Gefühl, dass einem jemand hinterherfährt? Nein? Dann macht er es gut.',
   schritte: function (E) { return [
     irgendeinAuto(E, [['dorn', 'Schwarze Limousine, südliche Ringstraße. Du brauchst ein Auto, zu Fuß wird das peinlich.']]),
@@ -12115,31 +12135,31 @@ S.STORY = [
     B.sag(E, [['dorn', 'Hab es. Fahr nach Hause, als wär nichts gewesen. War ja auch nichts.']])]; } },
 
 { id: 'k8', name: 'Frischer Fisch', von: 'olga', ort: o('olga'), kurz: 'Ein Lieferwagen, den alle haben wollen', ruhig: 'anfangs', maxStern: 2, lohn: 3400, zeit: 230, waffe: 'handgranate', tz: 'tag',
-  text: ['Käpt’n Olga mustert dich über ihre Tasse hinweg. „Die Polizei hat meinen Lieferwagen beschlagnahmt. Da ist Fisch drin.“',
-    '„Gut, nicht nur Fisch. Hol ihn, schüttel die Blaulichter ab und bring ihn her. Dann habt ihr meinen Hafen auf eurer Seite.“'],
-  schluss: 'Olga öffnet die Hecktür: zwölf Kisten Neonröhren und ein einzelner Hering. „Siehste. Fisch.“',
+  text: ['Käpt\u2019n Olga mustert dich über ihre Tasse hinweg. \u201eDie Polizei hat meinen Lieferwagen beschlagnahmt. Da ist Fisch drin.\u201c',
+    '\u201eGut, nicht nur Fisch. Hol ihn, schüttel die Blaulichter ab und bring ihn her. Dann habt ihr meinen Hafen auf eurer Seite.\u201c'],
+  schluss: 'Olga öffnet die Hecktür: zwölf Kisten Neonröhren und ein einzelner Hering. \u201eSiehste. Fisch.\u201c',
   radio: 'Falls jemand einen Lieferwagen vermisst: Er hat jetzt eine andere Farbe und riecht woanders.',
   schritte: function (E) { return [
-    B.nimm(E, { key: 'liefer', p: function () { return E.luecke(1, 5, 'N', 6); }, ziel: 'Klau Olgas Lieferwagen zurück', sag: [['olga', 'Er steht im Süden, gleich beim Altbau. Leise geht nicht, also mach’s schnell.']] }),
+    B.nimm(E, { key: 'liefer', p: function () { return E.luecke(1, 5, 'N', 6); }, ziel: 'Klau Olgas Lieferwagen zurück', sag: [['olga', 'Er steht im Süden, gleich beim Altbau. Leise geht nicht, also mach\u2019s schnell.']] }),
     B.sterne(E, 2),
     B.abhaengen(E, { auto: true, sag: [['olga', 'Da sind sie ja schon! Ich kenn einen Lackierer, der fragt nichts. Halt kurz in seinem Ring.']] }),
     B.hin(E, { p: function () { return E.str(3, 0, 'S', -8); }, auto: 'mission', ziel: 'Bring den Wagen zu Olga', sag: [['olga', 'Sauber. Jetzt gemütlich zum Hafen. Der Hering ist empfindlich.']] })]; } },
 
 { id: 'k9', name: 'Auf Sendung', von: 'toni', ort: o('toni'), kurz: 'Unter Tonis Sendewagen tickt etwas', ruhig: true, lohn: 3600, zeit: 150, waffe: 'mp', tz: 'nacht',
-  text: ['Toni Mitternacht steht neben seinem Sendewagen und flüstert. Toni flüstert sonst nie. „Da klebt was drunter. Es hat eine Uhr.“',
-    '„Mascha sagt, es geht hoch, wenn der Wagen langsam wird. Also fährst du, sie sucht per Funk das richtige Kabel, und ich moderiere. Ich kann nichts anderes.“'],
-  schluss: 'Mascha hält den Zünder hoch. „Baumarktware. Sandmann spart.“ Toni hat die ganze Fahrt gesendet. Es war seine beste Quote.',
-  radio: 'Das war „Neunzig Sekunden Vollgas“ mit Toni Mitternacht. Die Wiederholung gibt es nie. Bitte nie.',
+  text: ['Toni Mitternacht steht neben seinem Sendewagen und flüstert. Toni flüstert sonst nie. \u201eDa klebt was drunter. Es hat eine Uhr.\u201c',
+    '\u201eMascha sagt, es geht hoch, wenn der Wagen langsam wird. Also fährst du, sie sucht per Funk das richtige Kabel, und ich moderiere. Ich kann nichts anderes.\u201c'],
+  schluss: 'Mascha hält den Zünder hoch. \u201eBaumarktware. Sandmann spart.\u201c Toni hat die ganze Fahrt gesendet. Es war seine beste Quote.',
+  radio: 'Das war \u201eNeunzig Sekunden Vollgas\u201c mit Toni Mitternacht. Die Wiederholung gibt es nie. Bitte nie.',
   schritte: function (E) { return [
     B.nimm(E, { key: 'liefer', p: function () { return E.luecke(2, 2, 'W', 6); }, ziel: 'Steig in Tonis Sendewagen', sag: [['toni', 'Ich sitz hinten am Mikro. Wenn ich schreie, ist das Absicht. Meistens.']] }),
-    N.tempo(E, { ab: 45, unter: 35, sek: 75, frist: 5, ziel: 'Bleib über 35 km/h!', sag: [['mascha', 'Ab 45 ist sie scharf. Danach nie unter 35, sonst hast du fünf Sekunden.'], ['toni', 'Guten Abend, Neon-City. Ich sitze in einem Auto mit Bombe. Macht bitte die Straßen frei. Musikwünsche?'], ['mascha', 'Der Schaltplan ist handgemalt. Blau oder grün … gib mir noch eine Minute.'], ['toni', 'Für alle, die gerade zuschalten: Wir fahren noch. Das ist die gute Nachricht.']] }),
+    N.tempo(E, { ab: 45, unter: 35, sek: 75, frist: 5, ziel: 'Bleib über 35 km/h!', sag: [['mascha', 'Ab 45 ist sie scharf. Danach nie unter 35, sonst hast du fünf Sekunden.'], ['toni', 'Guten Abend, Neon-City. Ich sitze in einem Auto mit Bombe. Macht bitte die Straßen frei. Musikwünsche?'], ['mascha', 'Der Schaltplan ist handgemalt. Blau oder grün \u2026 gib mir noch eine Minute.'], ['toni', 'Für alle, die gerade zuschalten: Wir fahren noch. Das ist die gute Nachricht.']] }),
     B.sag(E, [['mascha', 'Grün! Es war grün. Zünder ist aus. Ihr dürft bremsen. Toni, du darfst atmen.']]),
     B.hin(E, { p: function () { return E.str(2, 2, 'W', 0); }, auto: 'mission', ziel: 'Bring den Wagen zurück zum Sender' })]; } },
 
 { id: 'k10', name: 'Mascha ist weg', von: 'hotte', ort: o('kiosk'), kurz: 'Sie haben die Falsche mitgenommen', ruhig: true, lohn: 5000, zeit: 230, waffe: 'sturm', tz: 'nacht',
-  text: ['Hotte ist blass. „Die Werkstatt ist leer. Auf dem Boden liegt ihr Schraubenschlüssel. Den legt sie nie hin.“',
-    '„Sie halten sie am Bürohaus im Westen fest, gleich bei Kalle um die Ecke. Komisch, dass der nichts gesehen hat. Falk … hol sie da raus.“'],
-  schluss: '„Hat lang gedauert“, sagt Mascha. Dann umarmt sie dich so fest, dass eine Rippe knackt. „Sag’s keinem. Und woher wussten die, wann ich allein bin?“', danach: ['mascha'],
+  text: ['Hotte ist blass. \u201eDie Werkstatt ist leer. Auf dem Boden liegt ihr Schraubenschlüssel. Den legt sie nie hin.\u201c',
+    '\u201eSie halten sie am Bürohaus im Westen fest, gleich bei Kalle um die Ecke. Komisch, dass der nichts gesehen hat. Falk \u2026 hol sie da raus.\u201c'],
+  schluss: '\u201eHat lang gedauert\u201c, sagt Mascha. Dann umarmt sie dich so fest, dass eine Rippe knackt. \u201eSag\u2019s keinem. Und woher wussten die, wann ich allein bin?\u201c', danach: ['mascha'],
   radio: 'Eine Nachricht an Herrn S. im weißen Anzug: Das war ein Fehler.',
   schritte: function (E) { var p = E.weg(0, 3, 'S', 8); return [
     B.hin(E, { p: function () { return E.str(0, 3, 'S', 8); }, r: 26, ziel: 'Fahr zum Bürohaus im Westen', sag: [['hotte', 'Nimm mit, was du hast. Und bring sie mir heil wieder, hörst du?']] }),
@@ -12149,11 +12169,11 @@ S.STORY = [
     N.verfolger(E, 'gelaende', [E.str(0, 2, 'S', -20), E.str(1, 4, 'N', 26)]),
     B.hin(E, { p: function () { return E.str(5, 1, 'S', -6); }, r: 7, ziel: 'Bring Mascha zum Kiosk', sag: [['mascha', 'Zwei Geländewagen hinter uns! Fahr, fahr, fahr!'], ['mascha', 'Lass sie auflaufen oder häng sie ab. Hauptsache, Hotte hat Kaffee.']] })]; } },
 
-// ═════════ AKT 3 – DER MANN IM WEISSEN ANZUG ═════════
-{ id: 'k11', akt: 'Akt 3 – Der Mann im weißen Anzug', name: 'Zeugenschutz', von: 'dorn', ort: o('dorn'), kurz: 'Beschütze den Wagen mit dem Zeugen', ruhig: true, lohn: 4200, zeit: 190, waffe: 'autoflinte', tz: 'tag',
-  text: ['„Sandmanns Buchhalter will aussagen. Ich fahre ihn selbst ins Präsidium.“ Dorn zieht die Handschuhe an.',
-    '„Die Strecke hat mein Chef ausgesucht, Direktor Brandt. Die kennen nur er, ich und jetzt du. Fahr neben mir her und halt mir alles vom Blech, was rammen will.“'],
-  schluss: 'Der Buchhalter ist drin. Dorn sieht auf ihr zerbeultes Auto. „Drei Leute kannten die Strecke. Drei. Ich mag diese Rechnung nicht.“',
+// \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 AKT 3 \u2013 DER MANN IM WEISSEN ANZUG \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
+{ id: 'k11', akt: 'Akt 3 \u2013 Der Mann im weißen Anzug', name: 'Zeugenschutz', von: 'dorn', ort: o('dorn'), kurz: 'Beschütze den Wagen mit dem Zeugen', ruhig: true, lohn: 4200, zeit: 190, waffe: 'autoflinte', tz: 'tag',
+  text: ['\u201eSandmanns Buchhalter will aussagen. Ich fahre ihn selbst ins Präsidium.\u201c Dorn zieht die Handschuhe an.',
+    '\u201eDie Strecke hat mein Chef ausgesucht, Direktor Brandt. Die kennen nur er, ich und jetzt du. Fahr neben mir her und halt mir alles vom Blech, was rammen will.\u201c'],
+  schluss: 'Der Buchhalter ist drin. Dorn sieht auf ihr zerbeultes Auto. \u201eDrei Leute kannten die Strecke. Drei. Ich mag diese Rechnung nicht.\u201c',
   radio: 'Im Berufsverkehr wurde heute gedrängelt. Mit Geländewagen. Gegen die Polizei. Mutig. Oder bestellt.',
   schritte: function (E) { return [
     irgendeinAuto(E, [['dorn', 'Hol dir was Stabiles. Ein Kleinwagen ist heute keine gute Idee.']]),
@@ -12163,9 +12183,9 @@ S.STORY = [
     B.sag(E, [['dorn', 'Wir sind da. Die wussten genau, wo wir langfahren. Das gefällt mir gar nicht.']])]; } },
 
 { id: 'k12', name: 'Nachts am Kai', von: 'dorn', ort: o('dorn'), kurz: 'Hol die Rechnungsbücher, ohne dass es knallt', ruhig: true, lohn: 4400, zeit: 210, waffe: 'armbrust', tz: 'nacht',
-  text: ['„Ohne Durchsuchungsbefehl darf ich da nicht rein. Du brauchst keinen, du bist ja kein Polizist.“',
-    '„Am Lagerhaus am Hafen stehen zwei Kisten mit den Büchern der Nachtlicht AG. Geh leise rein. Wenn sie dich sehen, wird es laut, dann eben laut.“'],
-  schluss: 'Dorn blättert. „Jeden Monat geht die Hälfte raus. Als Spende. An die Krahl-Stiftung.“ Sie klappt das Buch zu. „Sandmann spendet. Das ist unheimlich.“',
+  text: ['\u201eOhne Durchsuchungsbefehl darf ich da nicht rein. Du brauchst keinen, du bist ja kein Polizist.\u201c',
+    '\u201eAm Lagerhaus am Hafen stehen zwei Kisten mit den Büchern der Nachtlicht AG. Geh leise rein. Wenn sie dich sehen, wird es laut, dann eben laut.\u201c'],
+  schluss: 'Dorn blättert. \u201eJeden Monat geht die Hälfte raus. Als Spende. An die Krahl-Stiftung.\u201c Sie klappt das Buch zu. \u201eSandmann spendet. Das ist unheimlich.\u201c',
   radio: 'Am Hafen war es heute Nacht ganz still. Das waren bestimmt nur Möwen. Sehr leise Möwen.',
   schritte: function (E) { return [
     B.hin(E, { p: function () { return E.str(1, 0, 'S', -4); }, r: 14, ziel: 'Fahr zum Lagerhaus am Hafen', sag: [['dorn', 'Park ein Stück weg und geh zu Fuß weiter. Vier Wachen, zwei laufen Streife.']] }),
@@ -12176,22 +12196,22 @@ S.STORY = [
     B.hin(E, { p: function () { return E.str(3, 4, 'S', 6); }, ziel: 'Bring Dorn die Bücher', sag: [['dorn', 'Hast du sie? Dann weg da! Jemand hat Alarm gegeben, zwei Geländewagen sind unterwegs zu dir.'], ['dorn', 'Und bring sie nicht mit. Ich hab nur Kaffee für zwei.']] })]; } },
 
 { id: 'k13', name: 'Dreißig Jahre Kiosk', von: 'hotte', ort: o('kiosk'), kurz: 'Fahr die Gäste mit dem Bus zur Feier', ruhig: true, lohn: 3800, zeit: 240, tz: 'abend',
-  text: ['„Dreißig Jahre Kiosk, Junge! Ich feier im Park, mit Rede. Die Rede ist lang, ich hab sie gekürzt, jetzt ist sie länger.“',
-    '„Hol die Gäste ab, ich hab einen Linienbus geliehen. Fahr sanft, Olga wird im Bus seekrank. Und pass auf, dass keiner meine Rede stört.“'],
+  text: ['\u201eDreißig Jahre Kiosk, Junge! Ich feier im Park, mit Rede. Die Rede ist lang, ich hab sie gekürzt, jetzt ist sie länger.\u201c',
+    '\u201eHol die Gäste ab, ich hab einen Linienbus geliehen. Fahr sanft, Olga wird im Bus seekrank. Und pass auf, dass keiner meine Rede stört.\u201c'],
   schluss: 'Hotte hat die Rede zu Ende gehalten, alle elf Seiten. Olga hat geklatscht, Kalle hat geweint, Toni hat mitgeschnitten. Mascha behauptet, sie war wach.',
   radio: 'Ich war heute auf einer Feier im Park. Es gab eine Rede. Wer wissen will, wie sie ausging: Ich auch.',
-  schritte: function (E) { var T = { olga: 'Ich steig in keinen Bus. Ich hab ein Schiff. … Na gut. Rück mal.', mascha: 'Die Kupplung rutscht. Ich sag nur, wie es ist. Fahr weiter.', toni: 'Ich nehm die letzte Reihe. Da ist der Hall am besten.' }; return [
+  schritte: function (E) { var T = { olga: 'Ich steig in keinen Bus. Ich hab ein Schiff. \u2026 Na gut. Rück mal.', mascha: 'Die Kupplung rutscht. Ich sag nur, wie es ist. Fahr weiter.', toni: 'Ich nehm die letzte Reihe. Da ist der Hall am besten.' }; return [
     B.nimm(E, { key: 'bus', p: function () { return E.luecke(5, 1, 'S', 11); }, ziel: 'Steig in den Linienbus', sag: [['hotte', 'Er ist breit und bremst wie ein Schrank. Also wie ich.'], ['kalle', 'Ich komm selbst! In einen Bus steig ich nicht. Mit DEM Lack!']] }),
     B.sammeln(E, { ziel: 'Hol die drei Gäste ab', auto: true, halt: true, r: 6.5, orte: function () { return [mitWem(E.str(3, 0, 'S', 12), 'olga'), mitWem(E.str(3, 2, 'O', 0), 'toni'), mitWem(E.str(4, 4, 'N', -14), 'mascha')]; },
       bei: function (m, n, p) { if (p && p.wer) E.sag(p.wer, T[p.wer]); } }),
     B.hin(E, { p: function () { return E.str(4, 2, 'S', 0); }, auto: 'mission', r: 7, ziel: 'Fahr alle zum Park' }),
     N.beschuetze(E, { fig: 'hotte', p: E.weg(4, 2, 'S', 0), hp: 100, ziel: 'Halt die Störer von Hotte fern', wellen: [[{ p: E.weg(4, 2, 'S', -19), n: 3, waffe: 'faust' }], [{ p: E.weg(4, 2, 'S', 19), n: 4, waffe: ['schlaeger', 'faust', 'faust', 'schlaeger'] }]],
-      sag: [['hotte', 'Liebe Freunde! Als ich vor dreißig Jahren … Moment, wer sind die denn?'], ['mascha', 'Geldeintreiber. Steig aus und halt sie auf, er hört nicht auf zu reden.'], ['hotte', '… und damals kostete die Tüte Gemischtes zehn Pfennig. Seite vier!']] })]; } },
+      sag: [['hotte', 'Liebe Freunde! Als ich vor dreißig Jahren \u2026 Moment, wer sind die denn?'], ['mascha', 'Geldeintreiber. Steig aus und halt sie auf, er hört nicht auf zu reden.'], ['hotte', '\u2026 und damals kostete die Tüte Gemischtes zehn Pfennig. Seite vier!']] })]; } },
 
 { id: 'k14', name: 'Von oben', von: 'olga', ort: o('olga'), kurz: 'Mit dem Hubschrauber gegen Sandmanns Notstrom', ruhig: true, lohn: 5500, zeit: 210, waffe: 'granatwerfer', tz: 'tag',
-  text: ['„Sandmanns Turm hat Notstrom“, brummt Olga. „Fünf Lastwagen mit Generatoren, alle gut versteckt. Von unten.“',
-    '„Aber ich hab einen Hubschrauber. Also, ich weiß, wo einer steht.“'],
-  schluss: 'Olga nickt. „Fünf weg. Jetzt ist im Turm um acht Uhr Schlafenszeit.“',
+  text: ['\u201eSandmanns Turm hat Notstrom\u201c, brummt Olga. \u201eFünf Lastwagen mit Generatoren, alle gut versteckt. Von unten.\u201c',
+    '\u201eAber ich hab einen Hubschrauber. Also, ich weiß, wo einer steht.\u201c'],
+  schluss: 'Olga nickt. \u201eFünf weg. Jetzt ist im Turm um acht Uhr Schlafenszeit.\u201c',
   radio: 'Kurze Durchsage an den Piloten: Meine Antenne ist kein Landeplatz.',
   schritte: function (E) { return [
     heli(E, [['olga', 'Weißes H auf der Karte. Er hebt von selbst ab und steigt von selbst über Häuser.']]),
@@ -12199,9 +12219,9 @@ S.STORY = [
       sag: [['olga', 'Raketen für die Wagen, Bordkanone für den Spaß. Nachschub gibt es über jedem Landeplatz.']] })]; } },
 
 { id: 'k15', name: 'Schweres Gerät', von: 'kalle', ort: o('kalle'), kurz: 'Der Turm ist verrammelt. Du hast einen Panzer.', ruhig: true, lohn: 6500, zeit: 220, waffe: 'magnum', tz: 'abend',
-  text: ['Chrom-Kalle poliert seine Sonnenbrille. „Sandmann hat alle Straßen um seinen Turm zugestellt. Acht Wagen, quer. Da kommt kein Auto durch.“',
-    '„Am Hafen steht was, das kommt da durch. Fährt sich wie ein Einkaufswagen. Ein sehr, sehr großer. Wo der herkommt? Ich frag so was nicht.“'],
-  schluss: 'Kalle zählt die Wracks. „Acht von acht. Und die Ampel. Die Ampel war nicht abgemacht.“',
+  text: ['Chrom-Kalle poliert seine Sonnenbrille. \u201eSandmann hat alle Straßen um seinen Turm zugestellt. Acht Wagen, quer. Da kommt kein Auto durch.\u201c',
+    '\u201eAm Hafen steht was, das kommt da durch. Fährt sich wie ein Einkaufswagen. Ein sehr, sehr großer. Wo der herkommt? Ich frag so was nicht.\u201c'],
+  schluss: 'Kalle zählt die Wracks. \u201eAcht von acht. Und die Ampel. Die Ampel war nicht abgemacht.\u201c',
   radio: 'Verkehrshinweis: Rund um den Turm ist wieder frei. Sehr frei.',
   schritte: function (E) { return [
     panzer(E, [['kalle', 'Panzer-Symbol auf der Karte, ganz oben am Wasser. Schlüssel steckt. Glaub ich.']]),
@@ -12211,26 +12231,26 @@ S.STORY = [
 
 { id: 'k16', name: 'Der weiße Anzug', von: 'mascha', ort: o('werkstatt'), kurz: 'Sandmanns letzte Nacht im Turm', ruhig: true, lohn: 9000, zeit: 260, waffe: 'raketen', tz: 'nacht',
   text: ['Alle sind da: Hotte mit Pizza, Olga mit einem Rohr, Dorn mit einem Haftbefehl, Kalle mit einer sehr sauberen Sonnenbrille.',
-    '„Heute Nacht holen wir ihn aus seinem Turm“, sagt Mascha. „Danach gehen überall die Schilder wieder an. Fahr hin. Wir sind über Funk bei dir.“'],
+    '\u201eHeute Nacht holen wir ihn aus seinem Turm\u201c, sagt Mascha. \u201eDanach gehen überall die Schilder wieder an. Fahr hin. Wir sind über Funk bei dir.\u201c'],
   schluss: function (m) { return (m.d.x === 'b' ? 'Der Koffer ist schwer. Sandmann ist weg.' : 'Dorn schließt die Handschellen. Direktor Brandt holt den Gefangenen persönlich ab.') + ' Und dann geht es aus. Erst der Turm, dann die Neonmeile, dann jedes Fenster bis zum Hafen. Neon-City ist schwarz. So war das nicht gedacht.'; },
-  radio: 'Hier ist Toni … hört mich noch wer? Ich sende mit einer Autobatterie. Bleibt drin. Macht Kerzen an. Ich bleib wach, versprochen.',
+  radio: 'Hier ist Toni \u2026 hört mich noch wer? Ich sende mit einer Autobatterie. Bleibt drin. Macht Kerzen an. Ich bleib wach, versprochen.',
   schritte: function (E) { return [
     B.hin(E, { p: function () { return E.str(3, 3, 'N', 0); }, r: 16, ziel: 'Fahr zu Sandmanns Turm', sag: [['mascha', 'Nimm mit, was knallt. Seine Leute wissen, dass du kommst.']] }),
     B.kampf(E, { ziel: 'Kämpf dich zum Turm durch', wellen: [[{ p: function () { return E.weg(3, 3, 'N', -12); }, n: 4, wach: true, waffe: ['pistole', 'mp', 'pistole', 'pumpgun'] }], [{ p: function () { return E.weg(3, 3, 'N', 14); }, n: 5, schrank: 2, waffe: ['pumpgun', 'mp', 'pistole', 'mp', 'pistole'] }]],
       beiWelle: function () { E.sag('sandmann', 'Falk. Sechs Jahre, und du klopfst immer noch nicht an.'); } }),
     B.sag(E, [['sandmann', 'Dann eben nicht. Fahrer! Wir gehen.'], ['mascha', 'Er haut ab! Weiße Limousine! Schnapp dir ein Auto!']]),
     B.jagen(E, { key: 'limo', max: 11, tempo: 18, ziel: 'Stopp Sandmanns Limousine', p: function () { return E.luecke(3, 3, 'O', 5.2); } }),
-    N.wahl(E, { fig: 'sandmann', feld: 'sandmann', titel: 'Sandmann gibt auf', text: '<p>Viktor Sandmann klettert aus dem Wagen. Der weiße Anzug ist nicht mehr weiß.</p><p>„Zwanzigtausend, Falk. In bar. Du lässt mich gehen. Und glaub mir: Du willst nicht, dass ich im Präsidium lande. Nicht bei dem Chef.“</p>',
+    N.wahl(E, { fig: 'sandmann', feld: 'sandmann', titel: 'Sandmann gibt auf', text: '<p>Viktor Sandmann klettert aus dem Wagen. Der weiße Anzug ist nicht mehr weiß.</p><p>\u201eZwanzigtausend, Falk. In bar. Du lässt mich gehen. Und glaub mir: Du willst nicht, dass ich im Präsidium lande. Nicht bei dem Chef.\u201c</p>',
       a: 'Dorn soll ihn festnehmen', b: 'Geld nehmen, Sandmann laufen lassen', dann: function (m, x) { m.d.x = x; if (x === 'b') m.geld += 20000; } }),
     N.dunkel(E, true),
-    B.sag(E, [['sandmann', 'Glückwunsch. Ich hab jeden Monat gezahlt, damit es hell bleibt. Rat mal, an wen.'], ['toni', 'Leute, bei mir ist gerade alles aus. Bei euch auch? … Oh.'], ['mascha', 'Falk? Hier ist es stockfinster. Überall. Was haben wir da gemacht?']]),
+    B.sag(E, [['sandmann', 'Glückwunsch. Ich hab jeden Monat gezahlt, damit es hell bleibt. Rat mal, an wen.'], ['toni', 'Leute, bei mir ist gerade alles aus. Bei euch auch? \u2026 Oh.'], ['mascha', 'Falk? Hier ist es stockfinster. Überall. Was haben wir da gemacht?']]),
     B.warte(E, 4, 'Die Stadt wird dunkel')]; } },
 
-// ═════════ AKT 4 – FINSTERNIS ═════════
-{ id: 'k17', akt: 'Akt 4 – Finsternis', name: 'Notstrom', von: 'toni', ort: o('toni'), kurz: 'Bring Strom dahin, wo er Leben rettet', ruhig: true, lohn: 5200, zeit: 200, dunkel: true, tz: 'nacht',
+// \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 AKT 4 \u2013 FINSTERNIS \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
+{ id: 'k17', akt: 'Akt 4 \u2013 Finsternis', name: 'Notstrom', von: 'toni', ort: o('toni'), kurz: 'Bring Strom dahin, wo er Leben rettet', ruhig: true, lohn: 5200, zeit: 200, dunkel: true, tz: 'nacht',
   text: ['Zweite Nacht ohne Licht. Direktor Brandt hat eine Ausgangssperre verhängt, die Krahl-Stiftung verteilt Kerzen und Kaufverträge. Toni sendet vom Dach, mit Fahrraddynamo.',
-    '„Die Klinik, das Altenheim und das Wasserwerk laufen auf Reserve. Die Feuerwehr hat einen Wagen mit Stromaggregat und keinen Fahrer. Drei Stationen, schnell.“'],
-  schluss: 'Drei Häuser haben wieder Strom für eine Nacht. Vor dem Sender wartet ein junger Mann, nicht mal außer Atem. „Jannik. Onkel Hotte schickt mich. Ich bin jetzt das Telefon.“', danach: ['neffe'],
+    '\u201eDie Klinik, das Altenheim und das Wasserwerk laufen auf Reserve. Die Feuerwehr hat einen Wagen mit Stromaggregat und keinen Fahrer. Drei Stationen, schnell.\u201c'],
+  schluss: 'Drei Häuser haben wieder Strom für eine Nacht. Vor dem Sender wartet ein junger Mann, nicht mal außer Atem. \u201eJannik. Onkel Hotte schickt mich. Ich bin jetzt das Telefon.\u201c', danach: ['neffe'],
   radio: 'Wer mich hört: Die Klinik hat Strom. Das Wasser läuft. Das Altenheim spielt Karten bei Licht. Mehr hab ich heute nicht. Das reicht aber.',
   schritte: function (E) { var T = { a: 'Klinik läuft! Die Schwester sagt Danke und du sollst die Stiefel abtreten.', b: 'Altenheim hat Licht. Die spielen sofort weiter Skat. Einer hat geschummelt.', c: 'Die Pumpen laufen. Die Stadt kann wieder Tee kochen. Zurück zu mir!' }; return [
     B.nimm(E, { key: 'feuer', p: function () { return E.luecke(2, 2, 'W', 8); }, ziel: 'Steig ins Feuerwehrauto', sag: [['toni', 'Blaulicht an, dann machen sogar Brandts Streifen Platz. Meistens.']] }),
@@ -12240,9 +12260,9 @@ S.STORY = [
     B.hin(E, { p: function () { return E.str(2, 2, 'W', 0); }, auto: 'mission', ziel: 'Zurück zum Sender', sag: [['toni', 'Hier wartet einer auf dich. Er ist hergelaufen. Aus dem Osten. In vier Minuten.']] })]; } },
 
 { id: 'k18', name: 'Die Schaltmeisterin', von: 'neffe', ort: o('kiosk'), kurz: 'Gerda Funke will sich die Schaltkästen ansehen', ruhig: true, lohn: 5800, zeit: 230, waffe: 'molotow', dunkel: true, tz: 'nacht',
-  text: ['Jannik federt auf den Zehen. „Onkel sagt: Hol die alte Funke aus Nummer zwölf. Die hat vierzig Jahre das Licht dieser Stadt geschaltet. Die weiß, wo der Schalter ist.“',
-    '„Sie will drei Schaltkästen sehen und Fotos davon. Und sie sagt, du sollst nicht rasen. Das hat sie zweimal gesagt.“'],
-  schluss: 'Funke tippt auf das Foto. „Zugeschweißt. Und das Messingschild ist die Plombe. Krahl-Stiftung. Sandmann hat nie den Schalter gehabt, Bub. Er hat nur Miete gezahlt.“', danach: ['funke'],
+  text: ['Jannik federt auf den Zehen. \u201eOnkel sagt: Hol die alte Funke aus Nummer zwölf. Die hat vierzig Jahre das Licht dieser Stadt geschaltet. Die weiß, wo der Schalter ist.\u201c',
+    '\u201eSie will drei Schaltkästen sehen und Fotos davon. Und sie sagt, du sollst nicht rasen. Das hat sie zweimal gesagt.\u201c'],
+  schluss: 'Funke tippt auf das Foto. \u201eZugeschweißt. Und das Messingschild ist die Plombe. Krahl-Stiftung. Sandmann hat nie den Schalter gehabt, Bub. Er hat nur Miete gezahlt.\u201c', danach: ['funke'],
   radio: 'Schon gesehen? An jeder Laterne hängt ein Messingschild. Ich hab die immer für Deko gehalten. Ich halte vieles für Deko.',
   schritte: function (E) { return [
     irgendeinAuto(E),
@@ -12254,25 +12274,25 @@ S.STORY = [
     B.hin(E, { p: function () { return E.str(4, 4, 'N', -14); }, ziel: 'Bring Funke zur Werkstatt', sag: [['funke', 'Jetzt darfst du rasen.']] })]; } },
 
 { id: 'k19', name: 'Fragen keine', von: 'mascha', ort: o('werkstatt'), kurz: 'Unter dem Klassiker klebt ein Sender', ruhig: true, lohn: 5000, zeit: 150, dunkel: true, tz: 'nacht',
-  text: ['Mascha liegt unter deinem Klassiker und kommt mit einem schwarzen Kästchen wieder raus. „Peilsender. Sauber verklebt. Und poliert. Wer poliert einen Peilsender?“',
-    '„Der Zeugentransport. Meine Entführung. Die wussten immer, wo wir sind. Fahr zu Kalle. Und Falk: Frag ihn was. Ausnahmsweise.“'],
-  schluss: function (m) { return (m.d.x === 'b' ? 'Kalle geht zu Fuß in die Dunkelheit. Seine Kasse steht jetzt bei Mascha. Sie fasst sie nicht an.' : 'Kalle sitzt auf der Bordsteinkante. „Ich arbeite das ab. Jedes Auto, das du brauchst.“ Mascha sagt nichts. Das ist bei ihr viel.') + ' Gekauft hat nicht Sandmann. Gekauft hat ein Polizist im grauen Mantel. Dorn kennt nur einen. Am Morgen ist sie beurlaubt.'; },
+  text: ['Mascha liegt unter deinem Klassiker und kommt mit einem schwarzen Kästchen wieder raus. \u201ePeilsender. Sauber verklebt. Und poliert. Wer poliert einen Peilsender?\u201c',
+    '\u201eDer Zeugentransport. Meine Entführung. Die wussten immer, wo wir sind. Fahr zu Kalle. Und Falk: Frag ihn was. Ausnahmsweise.\u201c'],
+  schluss: function (m) { return (m.d.x === 'b' ? 'Kalle geht zu Fuß in die Dunkelheit. Seine Kasse steht jetzt bei Mascha. Sie fasst sie nicht an.' : 'Kalle sitzt auf der Bordsteinkante. \u201eIch arbeite das ab. Jedes Auto, das du brauchst.\u201c Mascha sagt nichts. Das ist bei ihr viel.') + ' Gekauft hat nicht Sandmann. Gekauft hat ein Polizist im grauen Mantel. Dorn kennt nur einen. Am Morgen ist sie beurlaubt.'; },
   radio: 'Aus dem Präsidium: Kommissarin Dorn wurde heute beurlaubt, sagt Direktor Brandt. Er sagt auch, die Lage sei ruhig. Ich lese das nur vor.',
   schritte: function (E) { return [
     B.hin(E, { p: function () { return E.str(0, 3, 'O', 18); }, r: 18, ziel: 'Fahr zu Kalles Garage im Westen', sag: [['mascha', 'Nimm ein schnelles Auto. Wer ein reines Gewissen hat, bleibt stehen. Kalle hat einen Sportwagen.']] }),
-    B.sag(E, [['kalle', 'Falk! Schön, dass du … warum guckst du so? Ich muss los. Termin.']]),
+    B.sag(E, [['kalle', 'Falk! Schön, dass du \u2026 warum guckst du so? Ich muss los. Termin.']]),
     B.jagen(E, { key: 'sport', max: 6, tempo: 19, ziel: 'Stopp Kalles Sportwagen', p: function () { return E.luecke(0, 3, 'O', 5); }, sag: [['mascha', 'Er rennt. Mehr Antwort brauch ich eigentlich nicht. Hol ihn trotzdem.']] }),
-    N.wahl(E, { fig: 'kalle', feld: 'kalle', titel: 'Kalle redet', text: '<p>Kalle steigt aus, die Hände offen. „Ich verkauf alles und frag nie, an wen. Routen, Uhrzeiten, alles. Ich dachte, das geht an Sandmann. Geldeintreiber halt.“</p><p>„Gezahlt hat einer im grauen Mantel. Polizeimarke am Gürtel. Falk, ich hätte fragen sollen. Ein einziges Mal.“</p>',
+    N.wahl(E, { fig: 'kalle', feld: 'kalle', titel: 'Kalle redet', text: '<p>Kalle steigt aus, die Hände offen. \u201eIch verkauf alles und frag nie, an wen. Routen, Uhrzeiten, alles. Ich dachte, das geht an Sandmann. Geldeintreiber halt.\u201c</p><p>\u201eGezahlt hat einer im grauen Mantel. Polizeimarke am Gürtel. Falk, ich hätte fragen sollen. Ein einziges Mal.\u201c</p>',
       a: 'Zweite Chance: Er arbeitet es ab', b: 'Verschwinde. Deine Kasse bleibt hier', dann: function (m, x) { m.d.x = x; if (x === 'b') m.geld += 12000; } }),
     B.sag(E, [['dorn', 'Grauer Mantel, Marke am Gürtel. Das ist mein Chef. Das ist Brandt.'], ['dorn', 'Ich geh morgen früh zu ihm rein. Wenn ich mich nicht melde, wisst ihr, warum.']])]; } },
 
 { id: 'k20', name: 'Der Mann, der zahlte', von: 'olga', ort: o('olga'), kurz: 'Halte den Scheinwerfer auf dem Wagen', ruhig: true, lohn: 7000, zeit: 240, waffe: 'scharf', dunkel: true, tz: 'nacht',
-  text: ['Olga hat eine Sturmlaterne auf die Kaimauer gestellt. „Einer weiß, wie das mit Krahl und dem Strom läuft: Sandmann. Und der fährt heute Nacht durch die Stadt.“',
-    '„In der Finsternis verlieren wir jeden Wagen. Außer du hängst mit dem Hubschrauber drüber und leuchtest. Meine Leute warten am Kai.“'],
-  schluss: 'Sandmann trinkt Olgas Kaffee und verzieht das Gesicht. „Krahl hat mir die Stadt nie verkauft. Nur vermietet. Den Beweis gab es mal: das Schaltbuch. Weg seit sechs Jahren. Lag in einem Lieferwagen.“ Er sieht dich an. „Du warst der Fahrer.“', danach: ['sandmann'],
+  text: ['Olga hat eine Sturmlaterne auf die Kaimauer gestellt. \u201eEiner weiß, wie das mit Krahl und dem Strom läuft: Sandmann. Und der fährt heute Nacht durch die Stadt.\u201c',
+    '\u201eIn der Finsternis verlieren wir jeden Wagen. Außer du hängst mit dem Hubschrauber drüber und leuchtest. Meine Leute warten am Kai.\u201c'],
+  schluss: 'Sandmann trinkt Olgas Kaffee und verzieht das Gesicht. \u201eKrahl hat mir die Stadt nie verkauft. Nur vermietet. Den Beweis gab es mal: das Schaltbuch. Weg seit sechs Jahren. Lag in einem Lieferwagen.\u201c Er sieht dich an. \u201eDu warst der Fahrer.\u201c', danach: ['sandmann'],
   radio: 'Über der Stadt kreist ein Scheinwerfer. Ich weiß nicht, wem er gehört. Aber er ist das Hellste, was wir gerade haben.',
   schritte: function (E) { var a = W(E).sandmann !== 'b', ziel = E.weg(2, 0, 'S', 0); return [
-    heli(E, [a ? ['olga', 'Brandt lässt Sandmann „verlegen“. Nachts, ohne Papiere. Der kommt nirgends an.'] : ['olga', 'Sandmann ist auf der Flucht, Krahls Leute hinter ihm. Er hat MICH angerufen. So weit ist es.']]),
+    heli(E, [a ? ['olga', 'Brandt lässt Sandmann \u201everlegen\u201c. Nachts, ohne Papiere. Der kommt nirgends an.'] : ['olga', 'Sandmann ist auf der Flucht, Krahls Leute hinter ihm. Er hat MICH angerufen. So weit ist es.']]),
     N.licht(E, { key: a ? 'pol_bus' : 'limo', p: ab(E, 3, 2, 'W'), route: [[1, 2], [1, 4], [4, 4], [4, 1], [2, 1]], tempo: 12, sek: 45, ziel: a ? 'Bleib über dem Gefangenenbus' : 'Bleib über Sandmanns Limousine',
       sag: [['olga', 'Bleib genau drüber, dann bleibt der Lichtkegel drauf. Der Balken zeigt, wie lange noch.'], a ? ['olga', 'Sie fahren zum Hafen. Natürlich. Da hört man es nicht platschen.'] : ['sandmann', 'Falk? Du leuchtest für mich? Ich bin gerührt. Und sehr gut sichtbar.']] }),
     B.kampf(E, { ziel: a ? 'Lande und schalte die Bewacher aus' : 'Lande und stopp Krahls Leute', wellen: [[{ p: E.weg(2, 0, 'S', -10), n: 3, wach: true, waffe: ['mp', 'pistole', 'pumpgun'] }, { p: E.weg(2, 0, 'S', 14), n: 3, wach: true, waffe: ['pistole', 'mp', 'pistole'] }]],
@@ -12281,26 +12301,26 @@ S.STORY = [
     B.hin(E, { p: function () { return E.str(3, 0, 'S', -8); }, r: 9, ziel: 'Bring Sandmann zu Olga', sag: [['olga', 'Bring ihn her. Ich hab Kaffee aufgesetzt. Er wird ihn hassen.']] })]; } },
 
 { id: 'k21', name: 'Brandgeruch', von: 'neffe', ort: o('kiosk'), kurz: 'Erst der Kiosk. Dann die Werkstatt.', ruhig: true, lohn: 6000, zeit: 280, dunkel: true, tz: 'nacht',
-  text: ['Jannik ist zum ersten Mal außer Atem. „Dorn ist nicht aus dem Präsidium zurückgekommen. Und vor dem Kiosk stehen Männer mit Kanistern. Onkel Hotte geht nicht weg. Er sagt, er war zuerst da.“',
-    '„Mascha hat dir ein Gewehr mit Zielfernrohr mitgegeben. Such dir einen Platz mit freier Sicht und halt sie von ihm fern.“'],
+  text: ['Jannik ist zum ersten Mal außer Atem. \u201eDorn ist nicht aus dem Präsidium zurückgekommen. Und vor dem Kiosk stehen Männer mit Kanistern. Onkel Hotte geht nicht weg. Er sagt, er war zuerst da.\u201c',
+    '\u201eMascha hat dir ein Gewehr mit Zielfernrohr mitgegeben. Such dir einen Platz mit freier Sicht und halt sie von ihm fern.\u201c'],
   schluss: function (m) { return 'Die Werkstatt ist ein schwarzes Gerippe. Dein Klassiker steht mittendrin, ohne Lack, ohne Zierleisten. Mascha liegt in der Klinik, Dorn in einer Zelle, die Stadt im Dunkeln. ' + (m.d.x === 'b' ? 'Hotte steht auf dem Flur und du gehst an ihm vorbei. Schlimmer war es in sechs Jahren nie.' : 'Hotte sitzt neben dir auf dem Flur. Keiner sagt was. Immerhin sitzt er da.'); },
-  radio: 'In der Werkstattgasse hat es gebrannt. Ich … spiel jetzt einfach Musik. Wer eine Kerze hat, stellt sie ins Fenster. Für eine Freundin.',
+  radio: 'In der Werkstattgasse hat es gebrannt. Ich \u2026 spiel jetzt einfach Musik. Wer eine Kerze hat, stellt sie ins Fenster. Für eine Freundin.',
   schritte: function (E) { return [
     B.tun(E, function () { E.sp.V.geben('scharf', 30); E.sp.V.nimm('scharf'); }),
     N.beschuetze(E, { fig: 'hotte', p: ORT.kiosk(E), hp: 190, ziel: 'Beschütze Hotte vor den Brandstiftern', wellen: [[{ p: E.weg(4, 1, 'S', 6), n: 3, waffe: ['schlaeger', 'pistole', 'schlaeger'] }], [{ p: E.weg(5, 2, 'N', 18), n: 4, waffe: ['pistole', 'molotow', 'pistole', 'schlaeger'] }]],
       sag: [['hotte', 'Dreißig Jahre steh ich hier. Wegen ein paar Kanistern geh ich nicht rein.'], ['neffe', 'Die greifen ihn an, nicht dich. Bleib weg und schieß von weitem!']] }),
     B.hin(E, { p: function () { return E.str(4, 4, 'N', -14); }, r: 18, zeit: 90, ziel: 'Die Werkstatt brennt! Fahr hin', sag: [['neffe', 'Falk! Der Kiosk war die Ablenkung. Bei Mascha schlagen Flammen aus dem Dach!']] }),
-    B.kampf(E, { ziel: 'Vertreib Brandts Männer', wellen: [[{ p: E.weg(4, 4, 'N', 4), n: 5, wach: true, schrank: 1, waffe: ['pumpgun', 'mp', 'pistole', 'mp', 'pistole'] }]], sag: [['mascha', 'Falk … ich hab den Klassiker nicht mehr rausgekriegt. Tut mir leid.']] }),
+    B.kampf(E, { ziel: 'Vertreib Brandts Männer', wellen: [[{ p: E.weg(4, 4, 'N', 4), n: 5, wach: true, schrank: 1, waffe: ['pumpgun', 'mp', 'pistole', 'mp', 'pistole'] }]], sag: [['mascha', 'Falk \u2026 ich hab den Klassiker nicht mehr rausgekriegt. Tut mir leid.']] }),
     N.mit(E, { fig: 'mascha', p: E.weg(4, 4, 'N', -18), ziel: 'Hol Mascha mit einem Auto ab', sag: [['mascha', 'Mein Arm ist hin. Fahr vorsichtig. Bitte. Nur dieses eine Mal.']] }),
     B.hin(E, { p: function () { return E.str(5, 4, 'N', -8); }, auto: 'mission', max: 3, ziel: 'Bring Mascha sanft zur Klinik' }),
-    N.wahl(E, { fig: 'hotte', feld: 'hotte', titel: 'Hotte muss was sagen', text: '<p>Hotte steht auf dem Klinikflur und dreht die Mütze in den Händen. „Der Anruf vor sechs Jahren. Bei der Polizei. Das war ich, Junge.“</p><p>„Sandmann wollte den Fahrer nach der Tour verschwinden lassen. Im Gefängnis kam er nicht an dich ran. Ich hab jeden Tag überlegt, wie ich dir das sage.“</p>',
-      a: '„Du hast mir das Leben gerettet.“', b: '„Sechs Jahre, Hotte. Ich brauch Abstand.“', dann: function (m, x) { m.d.x = x; } })]; } },
+    N.wahl(E, { fig: 'hotte', feld: 'hotte', titel: 'Hotte muss was sagen', text: '<p>Hotte steht auf dem Klinikflur und dreht die Mütze in den Händen. \u201eDer Anruf vor sechs Jahren. Bei der Polizei. Das war ich, Junge.\u201c</p><p>\u201eSandmann wollte den Fahrer nach der Tour verschwinden lassen. Im Gefängnis kam er nicht an dich ran. Ich hab jeden Tag überlegt, wie ich dir das sage.\u201c</p>',
+      a: '\u201eDu hast mir das Leben gerettet.\u201c', b: '\u201eSechs Jahre, Hotte. Ich brauch Abstand.\u201c', dann: function (m, x) { m.d.x = x; } })]; } },
 
-// ═════════ AKT 5 – FUNKEN ═════════
-{ id: 'k22', akt: 'Akt 5 – Funken', name: 'Das gehört so', von: 'neffe', ort: o('klinik'), kurz: 'Hol Hottes Kleinwagen vom Verwahrhof', ruhig: 'anfangs', lohn: 6500, zeit: 230, waffe: 'doppelflinte', dunkel: true, tz: 'nacht',
-  text: ['Jannik wartet vor der Klinik. „Onkel Hotte lässt was ausrichten. Er hat geübt, es klang trotzdem komisch: Das Klappern gehört dir.“',
-    '„Sein Kleinwagen steht auf Brandts Verwahrhof am Hafen. Abgeschleppt, wegen der Ausgangssperre. Hol ihn. Und fahr damit zur alten Funke.“'],
-  schluss: function (m) { return 'Funke hebelt die Türverkleidung ab. Eine Blechdose. Darin ein graues Buch, vor sechs Jahren in einem Lieferwagen vergessen. „Das Schaltbuch. Angeordnet: E. Krahl. Ausgeführt: Sicherheitschef Brandt.“ ' + (m.d.h === 'b' ? 'Hotte hat es die ganze Zeit spazieren gefahren. Du solltest ihn anrufen. Bald.' : 'Hotte hat es sechs Jahre spazieren gefahren. „Ich dachte, das ist ein Fahrtenbuch“, sagt er am Telefon.'); }, danach: ['funke'],
+// \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 AKT 5 \u2013 FUNKEN \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
+{ id: 'k22', akt: 'Akt 5 \u2013 Funken', name: 'Das gehört so', von: 'neffe', ort: o('klinik'), kurz: 'Hol Hottes Kleinwagen vom Verwahrhof', ruhig: 'anfangs', lohn: 6500, zeit: 230, waffe: 'doppelflinte', dunkel: true, tz: 'nacht',
+  text: ['Jannik wartet vor der Klinik. \u201eOnkel Hotte lässt was ausrichten. Er hat geübt, es klang trotzdem komisch: Das Klappern gehört dir.\u201c',
+    '\u201eSein Kleinwagen steht auf Brandts Verwahrhof am Hafen. Abgeschleppt, wegen der Ausgangssperre. Hol ihn. Und fahr damit zur alten Funke.\u201c'],
+  schluss: function (m) { return 'Funke hebelt die Türverkleidung ab. Eine Blechdose. Darin ein graues Buch, vor sechs Jahren in einem Lieferwagen vergessen. \u201eDas Schaltbuch. Angeordnet: E. Krahl. Ausgeführt: Sicherheitschef Brandt.\u201c ' + (m.d.h === 'b' ? 'Hotte hat es die ganze Zeit spazieren gefahren. Du solltest ihn anrufen. Bald.' : 'Hotte hat es sechs Jahre spazieren gefahren. \u201eIch dachte, das ist ein Fahrtenbuch\u201c, sagt er am Telefon.'); }, danach: ['funke'],
   radio: 'Es gibt Gerüchte über ein Buch. Ich mag Bücher. Dieses hier soll sehr kurz sein und zwei Namen enthalten.',
   schritte: function (E, m) { m.d.h = W(E).hotte; var kp = E.luecke(4, 0, 'S', 4); return [
     stell(E, m, 'klein', kp, 0.5),
@@ -12313,9 +12333,9 @@ S.STORY = [
     B.hin(E, { p: function () { return E.str(1, 2, 'S', 0); }, auto: 'mission', ziel: 'Bring den Wagen zu Gerda Funke', sag: [['neffe', 'Bin da. Schon länger. Onkel Hotte wird fragen, warum sein Auto eine andere Farbe hat. Ich sag, das war die Sonne.']] })]; } },
 
 { id: 'k23', name: 'Dienstfahrt', von: 'sandmann', ort: o('versteck'), kurz: 'Hol Dorn aus dem Gefangenenbus', ruhig: 'anfangs', lohn: 7500, zeit: 240, waffe: 'mg', dunkel: true, tz: 'nacht',
-  text: ['Sandmann sitzt auf einer Fischkiste, im weißen Anzug. Es steht ihm nicht mehr. „Brandt lässt Dorn heute verlegen. Ich kenne das Verfahren. Ich hab es bezahlt.“',
-    '„Ein Bus, vier Mann, Ziel Hafenbecken. Halt den Bus an, bevor er ankommt. Ohne die Kommissarin glaubt eurem Buch kein Gericht der Welt.“'],
-  schluss: 'Dorn reibt sich die Handgelenke. „Du hast einen Gefangenentransport überfallen. Für mich. Das ist das Netteste und das Strafbarste, was je einer für mich getan hat.“', danach: ['dorn'],
+  text: ['Sandmann sitzt auf einer Fischkiste, im weißen Anzug. Es steht ihm nicht mehr. \u201eBrandt lässt Dorn heute verlegen. Ich kenne das Verfahren. Ich hab es bezahlt.\u201c',
+    '\u201eEin Bus, vier Mann, Ziel Hafenbecken. Halt den Bus an, bevor er ankommt. Ohne die Kommissarin glaubt eurem Buch kein Gericht der Welt.\u201c'],
+  schluss: 'Dorn reibt sich die Handgelenke. \u201eDu hast einen Gefangenentransport überfallen. Für mich. Das ist das Netteste und das Strafbarste, was je einer für mich getan hat.\u201c', danach: ['dorn'],
   radio: 'Ein Polizeibus hat heute sein Ziel nicht erreicht. Die Insassin schon. Mehr sage ich nicht, ich bin ja nicht lebensmüde. Doch, bin ich: Bravo.',
   schritte: function (E) { var k = W(E).kalle === 'a'; return [
     k ? B.nimm(E, { key: 'sport', p: function () { return E.luecke(1, 0, 'S', 5); }, ziel: 'Steig in Kalles Sportwagen', sag: [['kalle', 'Vollgetankt, frisch gewachst. Die Karte am Lenkrad ist eine Entschuldigung. Lies sie später.']] }) : irgendeinAuto(E, [['sandmann', 'Du brauchst etwas Schnelles. Früher hätte ich dir eins geliehen. Früher hatte ich welche.']]),
@@ -12327,9 +12347,9 @@ S.STORY = [
     B.hin(E, { p: function () { return E.str(1, 0, 'S', -10); }, auto: 'mission', ziel: 'Bring Dorn zum Versteck am Hafen' })]; } },
 
 { id: 'k24', name: 'Die alte Leitung', von: 'funke', ort: o('funke'), kurz: 'Funke fährt dreißig. Du räumst die Straße frei.', ruhig: true, lohn: 7000, zeit: 290, dunkel: true, tz: 'nacht',
-  text: ['Gerda Funke lädt Kabeltrommeln in einen Lieferwagen. „Es gibt eine alte Leitung vom Umspannwerk am Hafen. Steht in keinem Plan von Krahl. Ich hab sie selbst gelegt, da warst du noch nicht auf der Welt.“',
-    '„Ich fahr hin und klemm sie an. Ich fahr dreißig. Ich fahr immer dreißig. Du sorgst dafür, dass mich keiner von der Straße schiebt, und hältst mir am Werk den Rücken frei.“'],
-  schluss: 'Im Werk knackt es. Dann leuchtet am Hafen eine einzige Laterne. Funke betrachtet sie lange. „Eine. Von elftausend. Morgen kommt der große Schalter dran. Der sitzt im Turm.“',
+  text: ['Gerda Funke lädt Kabeltrommeln in einen Lieferwagen. \u201eEs gibt eine alte Leitung vom Umspannwerk am Hafen. Steht in keinem Plan von Krahl. Ich hab sie selbst gelegt, da warst du noch nicht auf der Welt.\u201c',
+    '\u201eIch fahr hin und klemm sie an. Ich fahr dreißig. Ich fahr immer dreißig. Du sorgst dafür, dass mich keiner von der Straße schiebt, und hältst mir am Werk den Rücken frei.\u201c'],
+  schluss: 'Im Werk knackt es. Dann leuchtet am Hafen eine einzige Laterne. Funke betrachtet sie lange. \u201eEine. Von elftausend. Morgen kommt der große Schalter dran. Der sitzt im Turm.\u201c',
   radio: 'Am Hafen brennt eine Laterne. Eine! Die Leute gehen hin und gucken sie an. Ich war auch da. Sie ist wunderschön.',
   schritte: function (E) { var w = ORT.werk(E); return [
     irgendeinAuto(E, [['funke', 'Nimm was Schweres. Und fahr nicht vor mir her, da seh ich nichts.']]),
@@ -12341,49 +12361,49 @@ S.STORY = [
     B.sag(E, [['funke', 'So. Jetzt guck mal nach oben.']])]; } },
 
 { id: 'k25', name: 'Sendeschluss', von: 'toni', ort: o('toni'), kurz: 'Am Sender ticken vier Sprengsätze', ruhig: true, lohn: 7500, zeit: 200, waffe: 'flammen', dunkel: true, tz: 'nacht',
-  text: ['Toni hält das Schaltbuch wie ein rohes Ei. „Ich les das vor. Heute Nacht, jede Seite, mit Namen. Dann weiß es die ganze Stadt, und das kriegt keiner mehr leise.“',
-    '„Kleines Problem: Jannik hat rund ums Haus vier Päckchen mit Uhr gefunden. Krahl will meinen Sender vom Dach holen. Du hast zwei Minuten, ich hab Lampenfieber.“'],
+  text: ['Toni hält das Schaltbuch wie ein rohes Ei. \u201eIch les das vor. Heute Nacht, jede Seite, mit Namen. Dann weiß es die ganze Stadt, und das kriegt keiner mehr leise.\u201c',
+    '\u201eKleines Problem: Jannik hat rund ums Haus vier Päckchen mit Uhr gefunden. Krahl will meinen Sender vom Dach holen. Du hast zwei Minuten, ich hab Lampenfieber.\u201c'],
   schluss: function (m) { return 'Toni liest. Seite für Seite, zwei Namen, sechs Jahre. In der dunklen Stadt gehen Fenster auf, damit man das Radio vom Nachbarn hört. ' + (m.d.h === 'b' ? 'Am Kiosk hört einer allein zu.' : 'Hotte hat den Kiosk aufgemacht und dreht voll auf.'); },
-  radio: 'Seite eins. „Abschaltung des Stadtnetzes, angeordnet: Edda Krahl.“ Ich wiederhole das gern. Ich wiederhole das die ganze Nacht.',
-  schritte: function (E, m) { m.d.h = W(E).hotte; var T = ['Eins ist aus. Ich übe solange die schwierigen Wörter. „Umspannwerk.“', 'Zwei. Du machst das, als hättest du Mascha am Ohr.', 'Drei! Noch eins, hinten am Mast.', 'Alle vier! Ich geh auf Sendung. Halt mir die Tür frei.']; return [
+  radio: 'Seite eins. \u201eAbschaltung des Stadtnetzes, angeordnet: Edda Krahl.\u201c Ich wiederhole das gern. Ich wiederhole das die ganze Nacht.',
+  schritte: function (E, m) { m.d.h = W(E).hotte; var T = ['Eins ist aus. Ich übe solange die schwierigen Wörter. \u201eUmspannwerk.\u201c', 'Zwei. Du machst das, als hättest du Mascha am Ohr.', 'Drei! Noch eins, hinten am Mast.', 'Alle vier! Ich geh auf Sendung. Halt mir die Tür frei.']; return [
     N.entschaerfen(E, { orte: [E.weg(2, 2, 'W', -17), E.weg(2, 2, 'W', 17), E.weg(2, 2, 'N', -10), E.weg(1, 2, 'O', 8)], zeit: 120, halten: 3, ziel: 'Entschärfe die vier Sprengsätze',
       bei: function (m2, n) { E.sag('toni', T[n - 1]); },
       sag: [['mascha', 'Ich bin aus der Klinik zugeschaltet. Stell dich drauf, bleib drei Sekunden stehen, fertig.'], ['mascha', 'Und diesmal ist es wirklich das grüne Kabel. Ich hab nachgesehen.']] }),
     B.kampf(E, { ziel: 'Halt Krahls Leute vom Sender fern', wellen: [[{ p: E.weg(2, 2, 'W', -19), n: 4, wach: true, waffe: ['mp', 'pistole', 'pumpgun', 'pistole'] }], [{ p: E.weg(1, 2, 'O', 16), n: 5, wach: true, schrank: 1, waffe: ['sturm', 'mp', 'mp', 'pistole', 'pumpgun'] }]],
-      sag: [['toni', 'Guten Abend, Neon-City. Heute lese ich euch was vor. Es ist kurz und es wird euch ärgern.']], beiWelle: function () { E.sag('toni', 'Seite drei … draußen wird geschossen, falls ihr euch wundert. Weiter im Text.'); } }),
+      sag: [['toni', 'Guten Abend, Neon-City. Heute lese ich euch was vor. Es ist kurz und es wird euch ärgern.']], beiWelle: function () { E.sag('toni', 'Seite drei \u2026 draußen wird geschossen, falls ihr euch wundert. Weiter im Text.'); } }),
     B.sag(E, [['toni', 'Letzte Seite. Unterschrift: Krahl. Gegengezeichnet: Brandt. Gute Nacht, ihr zwei.']])]; } },
 
 { id: 'k26', name: 'Stille Nacht', von: 'olga', ort: o('olga'), kurz: 'Bruno Stille will seinen Chef zurück', ruhig: true, lohn: 9000, zeit: 260, waffe: 'altsturm', dunkel: true, tz: 'nacht',
-  text: ['Olga zeigt mit der Tasse zur Hafeneinfahrt. Dort stehen vier Geländewagen quer. „Stille. Brandt hat ihm erzählt, wir halten Sandmann als Geisel. Der Mann glaubt das.“',
-    '„Sandmann kann ihn nicht anrufen, das Netz ist tot, und zuhören tut Stille erst, wenn er nicht mehr kann. Also sorg dafür, dass er nicht mehr kann. Aber lass ihn ganz.“'],
-  schluss: 'Sandmann tritt aus dem Schatten. „Bruno. Es reicht. Der Junge ist auf unserer Seite. Ich übrigens auch, das ist für uns beide neu.“ Stille sieht ihn an, dann dich. „Gut“, sagt er. Olga verschluckt sich am Kaffee.', danach: ['stille'],
+  text: ['Olga zeigt mit der Tasse zur Hafeneinfahrt. Dort stehen vier Geländewagen quer. \u201eStille. Brandt hat ihm erzählt, wir halten Sandmann als Geisel. Der Mann glaubt das.\u201c',
+    '\u201eSandmann kann ihn nicht anrufen, das Netz ist tot, und zuhören tut Stille erst, wenn er nicht mehr kann. Also sorg dafür, dass er nicht mehr kann. Aber lass ihn ganz.\u201c'],
+  schluss: 'Sandmann tritt aus dem Schatten. \u201eBruno. Es reicht. Der Junge ist auf unserer Seite. Ich übrigens auch, das ist für uns beide neu.\u201c Stille sieht ihn an, dann dich. \u201eGut\u201c, sagt er. Olga verschluckt sich am Kaffee.', danach: ['stille'],
   radio: 'Am Hafen soll ein Mann ein Wort gesagt haben. Ein ganzes. Zeugen sprechen von einem historischen Abend.',
   schritte: function (E) { return [
     irgendeinAuto(E, [['olga', 'Hol dir ein Auto, die kommen mit vier Wagen. Der Panzer steht nebenan, falls du es eilig hast.']]),
     N.autokampf(E, { key: 'gelaende', n: 4, max: 2, orte: [E.kreuz(2, 1), E.kreuz(4, 1), E.kreuz(3, 2), E.kreuz(5, 1)], ziel: 'Zerstöre Stilles vier Geländewagen', sag: [['olga', 'Sie rammen alles, was sich bewegt. Beweg dich schneller.']] }),
     N.boss(E, { fig: 'stille', p: E.weg(3, 0, 'S', 6), hp: 900, waffe: 'autoflinte', helfer: [{ bei: 0.7, n: 3, waffe: 'mp' }, { bei: 0.35, n: 4, waffe: ['pumpgun', 'mp', 'pistole', 'mp'] }], ziel: 'Zwing Bruno Stille in die Knie',
-      sag: [['stille', '…'], ['olga', 'Er wechselt die Deckung, sobald du triffst. Bleib dran und lass dich nicht einkreisen.'], ['sandmann', 'Bruno! Hör auf! … Er hört mich nicht. Er hat nie gut gehört.']] })]; } },
+      sag: [['stille', '\u2026'], ['olga', 'Er wechselt die Deckung, sobald du triffst. Bleib dran und lass dich nicht einkreisen.'], ['sandmann', 'Bruno! Hör auf! \u2026 Er hört mich nicht. Er hat nie gut gehört.']] })]; } },
 
-// ═════════ AKT 6 – LICHT AN ═════════
-{ id: 'k27', akt: 'Akt 6 – Licht an', name: 'Sammeltaxi', von: 'mascha', ort: o('klinik'), kurz: 'Alle einsammeln für den letzten Plan', ruhig: true, lohn: 4000, zeit: 200, dunkel: true, tz: 'abend',
-  text: ['Mascha kommt aus der Klinik, den Arm in der Schlinge. „Entlassen. Auf eigenen Wunsch und auf Wunsch der Stationsschwester.“',
-    '„Heute Abend ist Lagebesprechung am Kiosk. Hol die anderen ab. Ich fahr mit. Lenken kann ich mit einem Arm nicht. Meckern schon.“'],
-  schluss: function (m) { return (m.d.h === 'b' ? 'Hotte steht vor dem Kiosk und weiß nicht, wohin mit den Händen. Du gibst ihm deine. Mehr braucht es nicht. Dann erst gibt es Pizza.' : 'Hotte hat Pizza gemacht, für alle, mit extra Oliven.') + ' Der Plan passt auf einen Kartondeckel: Panzer, Turm, Schalter. Funke unterschreibt mit „Gelesen und für machbar befunden“.'; }, danach: ['hotte'],
+// \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550 AKT 6 \u2013 LICHT AN \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
+{ id: 'k27', akt: 'Akt 6 \u2013 Licht an', name: 'Sammeltaxi', von: 'mascha', ort: o('klinik'), kurz: 'Alle einsammeln für den letzten Plan', ruhig: true, lohn: 4000, zeit: 200, dunkel: true, tz: 'abend',
+  text: ['Mascha kommt aus der Klinik, den Arm in der Schlinge. \u201eEntlassen. Auf eigenen Wunsch und auf Wunsch der Stationsschwester.\u201c',
+    '\u201eHeute Abend ist Lagebesprechung am Kiosk. Hol die anderen ab. Ich fahr mit. Lenken kann ich mit einem Arm nicht. Meckern schon.\u201c'],
+  schluss: function (m) { return (m.d.h === 'b' ? 'Hotte steht vor dem Kiosk und weiß nicht, wohin mit den Händen. Du gibst ihm deine. Mehr braucht es nicht. Dann erst gibt es Pizza.' : 'Hotte hat Pizza gemacht, für alle, mit extra Oliven.') + ' Der Plan passt auf einen Kartondeckel: Panzer, Turm, Schalter. Funke unterschreibt mit \u201eGelesen und für machbar befunden\u201c.'; }, danach: ['hotte'],
   radio: 'Wer morgen Nacht nicht schlafen kann: Bleibt am Fenster. Ich verspreche nichts. Aber bleibt am Fenster.',
   schritte: function (E, m) { m.d.h = W(E).hotte; var k = W(E).kalle === 'a'; return [
     B.nimm(E, { key: 'klein', p: function () { return E.luecke(5, 4, 'N', 4); }, ziel: 'Steig in Hottes Kleinwagen', sag: [['mascha', 'Die Tür klappert nicht mehr. Ich vermisse es. Sag das keinem.']] }),
     N.mit(E, { fig: 'dorn', p: ORT.park(E), ziel: 'Hol Dorn am Park ab', sag: [['dorn', 'Ich bin beurlaubt, gesucht und sitze in einem Kleinwagen. Meine Mutter wäre stolz.']] }),
     N.mit(E, { fig: 'funke', p: ORT.funke(E), ziel: 'Hol Gerda Funke ab', sag: [['funke', 'Rutsch rüber, Kommissarin. Und du fährst dreißig.'], ['mascha', 'Er fährt keine dreißig. Er kann das gar nicht.']] }),
-    k ? N.mit(E, { fig: 'kalle', p: ORT.kalle(E), ziel: 'Hol Kalle ab', sag: [['kalle', 'Vier Leute in dem Ding? Ich frag … doch. Ich frag jetzt immer. Wo sitz ich?'], ['mascha', 'Im Kofferraum. War ein Scherz. Halb.']] })
-      : N.mit(E, { fig: 'stille', p: ORT.olga(E), ziel: 'Hol Bruno Stille am Hafen ab', sag: [['stille', '…'], ['mascha', 'Der Wagen hängt hinten jetzt zehn Zentimeter tiefer. Ich sag nur, wie es ist.']] }),
+    k ? N.mit(E, { fig: 'kalle', p: ORT.kalle(E), ziel: 'Hol Kalle ab', sag: [['kalle', 'Vier Leute in dem Ding? Ich frag \u2026 doch. Ich frag jetzt immer. Wo sitz ich?'], ['mascha', 'Im Kofferraum. War ein Scherz. Halb.']] })
+      : N.mit(E, { fig: 'stille', p: ORT.olga(E), ziel: 'Hol Bruno Stille am Hafen ab', sag: [['stille', '\u2026'], ['mascha', 'Der Wagen hängt hinten jetzt zehn Zentimeter tiefer. Ich sag nur, wie es ist.']] }),
     N.verfolger(E, 'limo', function () { return [null, null]; }),
     B.hin(E, { p: function () { return E.str(5, 1, 'S', -6); }, auto: 'mission', ziel: 'Fahr alle zum Kiosk', sag: [['mascha', 'Zwei Limousinen hinter uns, die Krahl schickt Grüße. Und wir sitzen zu viert in einem Kleinwagen. Gib Gas!'], ['dorn', 'Wenn wir angehalten werden: Ich kenne euch nicht. Ich kenne mich selbst kaum noch.']] })]; } },
 
 { id: 'k28', name: 'Kettenreaktion', von: 'olga', ort: o('olga'), kurz: 'Mit dem Panzer zum großen Schalter', ruhig: true, lohn: 12000, zeit: 300, waffe: 'raketen', dunkel: true, tz: 'nacht',
-  text: ['„Der große Schalter sitzt unten im Turm“, sagt Olga. „Brandt hat alles davorgestellt, was Blaulicht hat. Funke braucht dort anderthalb Minuten.“',
-    '„Du fährst den Panzer vor die Tür und bleibst da stehen, bis sie fertig ist. Danach darfst du aufräumen. Dorn hat übrigens eine Bitte.“'],
-  schluss: 'Erst flackert der Turm. Dann die Neonmeile, Schild für Schild, auch das falsch geschriebene. Dann jedes Fenster bis zum Hafen. Funke wischt sich die Hände ab. „Elftausend. Hab nachgezählt.“', danach: ['funke'],
-  radio: 'SEHT IHR DAS? Entschuldigung. Ich bin Profi. Meine Damen und Herren: In Neon-City ist das Licht an. Ich muss kurz … ich bin gleich wieder da.',
+  text: ['\u201eDer große Schalter sitzt unten im Turm\u201c, sagt Olga. \u201eBrandt hat alles davorgestellt, was Blaulicht hat. Funke braucht dort anderthalb Minuten.\u201c',
+    '\u201eDu fährst den Panzer vor die Tür und bleibst da stehen, bis sie fertig ist. Danach darfst du aufräumen. Dorn hat übrigens eine Bitte.\u201c'],
+  schluss: 'Erst flackert der Turm. Dann die Neonmeile, Schild für Schild, auch das falsch geschriebene. Dann jedes Fenster bis zum Hafen. Funke wischt sich die Hände ab. \u201eElftausend. Hab nachgezählt.\u201c', danach: ['funke'],
+  radio: 'SEHT IHR DAS? Entschuldigung. Ich bin Profi. Meine Damen und Herren: In Neon-City ist das Licht an. Ich muss kurz \u2026 ich bin gleich wieder da.',
   schritte: function (E) { var t = ORT.turm(E); return [
     panzer(E, [['dorn', 'Falk? Diesmal bitte MIT Raketenwerfer.'], ['olga', 'Der Panzer steht, wo er immer steht. Ich hab ihn volltanken lassen.']]),
     B.hin(E, { p: function () { return E.str(3, 3, 'N', 0); }, auto: 'mission', r: 12, ziel: 'Fahr den Panzer vor den Turm', sag: [['funke', 'Ich geh durch den Keller rein. Mach oben Lärm, damit unten keiner guckt.']] }),
@@ -12394,10 +12414,10 @@ S.STORY = [
     N.autokampf(E, { key: 'pol_sek', n: 6, max: 3, orte: [E.kreuz(3, 2), E.kreuz(5, 3), E.kreuz(2, 4), E.kreuz(4, 5), E.kreuz(1, 3), E.kreuz(4, 1)], ziel: 'Zerstöre Brandts sechs Einsatzwagen', sag: [['olga', 'Jetzt darfst du aufräumen. Mach ordentlich.']] })]; } },
 
 { id: 'k29', name: 'Die Stifterin', von: 'dorn', ort: o('turm'), kurz: 'Krahl flieht. Bleib mit dem Heli über ihr.', ruhig: true, lohn: 10000, zeit: 260, tz: 'nacht',
-  text: ['Dorn trägt wieder ihre Marke. Selbst angesteckt. „Krahl hat den Turm durch die Tiefgarage verlassen. Schwarze Limousine, drei Begleitwagen. Am Kai wartet ein Boot.“',
-    '„Meine letzten ehrlichen Kollegen sitzen in zwei Streifenwagen und sehen nichts, wenn du nicht leuchtest. Bleib über ihr. Am Kai machst du ihr die Begleitung weg.“'],
+  text: ['Dorn trägt wieder ihre Marke. Selbst angesteckt. \u201eKrahl hat den Turm durch die Tiefgarage verlassen. Schwarze Limousine, drei Begleitwagen. Am Kai wartet ein Boot.\u201c',
+    '\u201eMeine letzten ehrlichen Kollegen sitzen in zwei Streifenwagen und sehen nichts, wenn du nicht leuchtest. Bleib über ihr. Am Kai machst du ihr die Begleitung weg.\u201c'],
   schluss: 'Die Limousine steht am Kai, eingekeilt zwischen drei brennenden Geländewagen und dem Wasser. Hinten geht die Tür auf. Erst steigt Brandt aus, im grauen Mantel. Dann sie.',
-  radio: 'Die Krahl-Stiftung teilt mit, die Vorsitzende sei „auf Reisen“. Stimmt. Ein Hubschrauber begleitet sie. Sehr aufmerksam.',
+  radio: 'Die Krahl-Stiftung teilt mit, die Vorsitzende sei \u201eauf Reisen\u201c. Stimmt. Ein Hubschrauber begleitet sie. Sehr aufmerksam.',
   schritte: function (E) { return [
     heli(E, [['dorn', 'Der nächste Landeplatz ist auf der Karte. Beeil dich, sie fährt schon.']]),
     N.licht(E, { key: 'limo', p: ab(E, 3, 3, 'O'), route: [[5, 3], [5, 5], [2, 5], [2, 3], [1, 3], [1, 1], [4, 1]], tempo: 14, sek: 55, ziel: 'Bleib über Krahls Limousine',
@@ -12407,30 +12427,30 @@ S.STORY = [
 
 { id: 'k30', name: 'Licht an', von: 'mascha', ort: o('kai'), kurz: 'Brandt, Krahl und die Frage, wem das Licht gehört', ruhig: true, lohn: 25000, zeit: 320, waffe: 'minigun', tz: 'nacht',
   text: ['Der Kai ist taghell, zum ersten Mal seit sechs Jahren. Am Ende steht eine Limousine, davor Brandt mit allem, was ihm noch gehorcht.',
-    '„Das ist der Letzte“, sagt Mascha. „Danach reden wir mit ihr. Alle sind da, Falk. Diesmal wirklich alle.“'],
+    '\u201eDas ist der Letzte\u201c, sagt Mascha. \u201eDanach reden wir mit ihr. Alle sind da, Falk. Diesmal wirklich alle.\u201c'],
   schluss: function (m) { var w = m.d.wa || {}, t = m.d.x === 'b'
-      ? 'Krahl unterschreibt auf der Motorhaube. Die Nachtlicht AG gehört jetzt dir. Das Licht bleibt an, die erste Abrechnung kommt pünktlich. Mascha sieht dich lange an. „Dann mach es besser als die. Ich pass auf.“ Sie meint beides ernst.'
-      : 'Dorn schließt zweimal Handschellen. Das Schaltbuch geht ans Gericht, die Stadtwerke gehen zurück an die Stadt. Keiner zahlt mehr Lichtgebühr. Funke wird mit 71 Schaltmeisterin. „Übergangsweise“, sagt sie. Niemand glaubt ihr.';
+      ? 'Krahl unterschreibt auf der Motorhaube. Die Nachtlicht AG gehört jetzt dir. Das Licht bleibt an, die erste Abrechnung kommt pünktlich. Mascha sieht dich lange an. \u201eDann mach es besser als die. Ich pass auf.\u201c Sie meint beides ernst.'
+      : 'Dorn schließt zweimal Handschellen. Das Schaltbuch geht ans Gericht, die Stadtwerke gehen zurück an die Stadt. Keiner zahlt mehr Lichtgebühr. Funke wird mit 71 Schaltmeisterin. \u201eÜbergangsweise\u201c, sagt sie. Niemand glaubt ihr.';
     t += w.sandmann === 'b' ? ' Sandmann will seine zwanzigtausend zurück. Mit Zinsen. Er lächelt dabei, das ist neu.' : ' Sandmann sagt aus und kriegt dafür weniger. Hotte schickt ihm Pizza in die Zelle. Kalt, aus Prinzip.';
-    t += w.kalle === 'b' ? ' Von Kalle kommt eine Postkarte ohne Absender: „Ich frag jetzt immer.“' : ' Kalle baut dir den Klassiker neu auf. Er fragt bei jeder Schraube, wo sie hinkommt.';
-    return t + (w.hotte === 'b' ? ' Hotte bringt dir einen Autoschlüssel. „Der Kleine gehört dir. Das Klappern bau ich wieder ein.“ Diesmal umarmst du ihn.' : ' Hotte weint. Er sagt, es sind die Zwiebeln. Es gibt heute keine Zwiebeln.') + ' Über dem Hafen wird es hell. Diesmal ganz von selbst.'; },
+    t += w.kalle === 'b' ? ' Von Kalle kommt eine Postkarte ohne Absender: \u201eIch frag jetzt immer.\u201c' : ' Kalle baut dir den Klassiker neu auf. Er fragt bei jeder Schraube, wo sie hinkommt.';
+    return t + (w.hotte === 'b' ? ' Hotte bringt dir einen Autoschlüssel. \u201eDer Kleine gehört dir. Das Klappern bau ich wieder ein.\u201c Diesmal umarmst du ihn.' : ' Hotte weint. Er sagt, es sind die Zwiebeln. Es gibt heute keine Zwiebeln.') + ' Über dem Hafen wird es hell. Diesmal ganz von selbst.'; },
   danach: ['hotte'],
   radio: 'Hier ist Toni Mitternacht auf 97,7. Schaut mal aus dem Fenster. Seht ihr das? Das ist unsere Stadt. Gute Nacht, Falk. Und danke fürs Fahren.',
   schritte: function (E, m) { var w = W(E); m.d.wa = { sandmann: w.sandmann, kalle: w.kalle, hotte: w.hotte }; return [
     B.hin(E, { p: function () { return E.str(4, 0, 'S', -30); }, r: 16, ziel: 'Geh zum Ende des Kais', sag: [['mascha', 'Nimm alles mit, was du hast. Und zieh die Weste an. Heute musst du nichts aufheben.']] }),
     B.tun(E, function () { E.sp.G.leben = 100; E.sp.G.weste = 100; }),
     B.kampf(E, { ziel: 'Kämpf dich durch Brandts letzte Leute', wellen: [[{ p: E.weg(4, 0, 'S', -12), n: 5, wach: true, waffe: ['pistole', 'mp', 'pistole', 'pumpgun', 'pistole'] }], [{ p: E.weg(4, 0, 'S', 12), n: 6, wach: true, schrank: 1, waffe: ['pistole', 'mp', 'pumpgun', 'mp', 'sturm', 'pistole'] }], [{ p: E.weg(5, 0, 'S', -10), n: 5, wach: true, schrank: 1, waffe: ['sturm', 'pistole', 'mp', 'pumpgun', 'pistole'] }]],
-      sag: [['brandt', 'Falk. Sechs Jahre waren wohl zu wenig. Diesmal sorge ich selbst dafür.'], w.sandmann === 'b' ? ['sandmann', 'Bruno steht hinter dir und passt auf. Er hat „gern“ gesagt. Sein zweites Wort.'] : ['olga', 'Meine Leute halten die Einfahrt dicht. Von hinten kommt dir keiner.']],
+      sag: [['brandt', 'Falk. Sechs Jahre waren wohl zu wenig. Diesmal sorge ich selbst dafür.'], w.sandmann === 'b' ? ['sandmann', 'Bruno steht hinter dir und passt auf. Er hat \u201egern\u201c gesagt. Sein zweites Wort.'] : ['olga', 'Meine Leute halten die Einfahrt dicht. Von hinten kommt dir keiner.']],
       beiWelle: function (m2, n) { if (n === 2) { E.sp.G.leben = 100; if (w.hotte !== 'b') { E.sag('hotte', 'Pizza, Junge! Iss im Laufen. Macht wieder ganz, hat meine Mutter gesagt.'); } else E.sag('neffe', 'Onkel Hotte traut sich nicht her. Aber das Verbandszeug hier ist von ihm. Mit Schleife.'); } if (n === 3) { if (w.kalle === 'a') { E.sp.G.weste = 100; E.sag('kalle', 'Weste, fabrikneu! Fang! Frag nicht, woher. Doch, frag: aus Brandts Kofferraum.'); } else { E.sp.G.weste = Math.max(60, E.sp.G.weste || 0); E.sag('mascha', 'Nimm meine alte Weste. Kalle hätte jetzt was Dummes gesagt. Fehlt fast.'); } } } }),
     N.boss(E, { fig: 'brandt', p: ORT.kai(E), hp: 1300, waffe: 'sturm', helfer: [{ bei: 0.75, n: 2, waffe: 'mp' }, { bei: 0.5, n: 3, waffe: ['pumpgun', 'pistole', 'mp'] }, { bei: 0.25, n: 3, schrank: 1, waffe: ['mg', 'pistole', 'mp'] }], ziel: 'Besiege Polizeidirektor Brandt',
       sag: [['dorn', 'Das ist mein Chef. Gewesen. Tu mir den Gefallen und sei gründlich.'], ['brandt', 'Ich hab den Schalter damals umgelegt. Mit dieser Hand. Es war ganz leicht.']] }),
-    N.wahl(E, { fig: 'krahl', feld: 'ende', titel: 'Wem gehört das Licht?', text: '<p>Edda Krahl steigt aus der Limousine, als käme sie zu einem Empfang. „Sie können mich dieser Kommissarin geben. Dann streiten sich Gerichte zehn Jahre um mein Netz.“</p><p>„Oder ich überschreibe Ihnen die Nachtlicht AG. Jetzt, hier. Dann gehört das Licht Ihnen. Sie wären ein besserer Besitzer als Sandmann. Das sind Sie doch, oder?“</p>',
+    N.wahl(E, { fig: 'krahl', feld: 'ende', titel: 'Wem gehört das Licht?', text: '<p>Edda Krahl steigt aus der Limousine, als käme sie zu einem Empfang. \u201eSie können mich dieser Kommissarin geben. Dann streiten sich Gerichte zehn Jahre um mein Netz.\u201c</p><p>\u201eOder ich überschreibe Ihnen die Nachtlicht AG. Jetzt, hier. Dann gehört das Licht Ihnen. Sie wären ein besserer Besitzer als Sandmann. Das sind Sie doch, oder?\u201c</p>',
       a: 'Dorn nimmt sie fest. Das Licht gehört allen', b: 'Unterschreiben. Das Licht gehört jetzt mir', dann: function (m2, x) { m2.d.x = x; if (x === 'b') m2.geld += 60000; if (E.ST) E.ST.ende = x; } }),
     N.zeit(E, 'tag'),
     B.warte(E, 3, 'Über dem Hafen wird es hell')]; } }
 ].map(kap);
 
-// ───────────── Vier weitere Nebenjobs ─────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Vier weitere Nebenjobs \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 var GRUEN = '#7ddc6a', GELB = '#f2b84a', ROT = '#ff5a48';
 function ampel(k) { return k > 0.55 ? GRUEN : k > 0.28 ? GELB : ROT; }
 function tempo(E) { var a = E.sp.G.auto || E.sp.G.heli; return a ? Math.hypot(a.vx, a.vz) : 0; }
@@ -12456,7 +12476,7 @@ function marke(m) { return m.d.x === 'b' ? 'hosch' : 'doett'; }
 function bierkrieg(E) {
   var sp = E.sp, LADEN = 1.7;
   return { keinPunkt: true,
-    ziel: function (m) { return sp.G.auto !== m.auto ? 'Steig wieder in deinen Laster' : this.da ? 'Abladen …' : this.leer ? 'Keine heile Kiste mehr' : 'Beliefere die Kneipen vor ' + this.erN; },
+    ziel: function (m) { return sp.G.auto !== m.auto ? 'Steig wieder in deinen Laster' : this.da ? 'Abladen \u2026' : this.leer ? 'Keine heile Kiste mehr' : 'Beliefere die Kneipen vor ' + this.erN; },
     klein: function () { return 'Du ' + this.ich + ' : ' + this.er + ' ' + this.erN + ' · ' + this.k + ' Kisten heil'; },
     balken: function () { return this.da ? [this.da.k / LADEN, GRUEN] : [this.k / 56, ampel(this.k / 56)]; },
     start: function (m) {
@@ -12503,7 +12523,7 @@ BEFEHL[1].such = function (E, a) { var g = E.sp.G.auto; return naechster(E, E.sp
 var LOB = ['Geht doch.', 'Brav.', 'Hm. Nicht schlecht.', 'Du bist gut. Oder verzweifelt.', 'Weiter.', 'Das hat Spaß gemacht. Mir jedenfalls.', 'Hübsch.', 'Noch da? Gut.'];
 function telefon(E, m) {
   m.d.n = 0;
-  return { keinPunkt: true, ziel: function () { return this.pause > 0 ? 'Die Stimme überlegt …' : this.a ? (typeof this.a.b.ziel === 'function' ? this.a.b.ziel(this.a) : this.a.b.ziel) : 'Bleib dran'; },
+  return { keinPunkt: true, ziel: function () { return this.pause > 0 ? 'Die Stimme überlegt \u2026' : this.a ? (typeof this.a.b.ziel === 'function' ? this.a.b.ziel(this.a) : this.a.b.ziel) : 'Bleib dran'; },
     klein: function () { if (this.pause > 0 || !this.a) return m.d.n + ' erledigt'; var r = this.a.b.rest ? this.a.b.rest(this.a) : ''; return (r ? r + ' · ' : '') + 'noch ' + Math.ceil(Math.max(0, this.a.sek - this.a.u)) + ' s'; },
     balken: function () { if (!this.a || this.pause > 0) return null; var k = 1 - this.a.u / this.a.sek; return [k, ampel(k)]; },
     start: function () { this.pause = 4.5; this.letzte = []; this.a = null; E.sag('stimme', 'Leg nicht auf. Tu, was ich sage. Je schneller du bist, desto mehr zahle ich.'); },
@@ -12544,19 +12564,19 @@ function blitzer(E, m) {
   m.d.s = 0; m.d.n = 0; m.d.top = 0;
   return { keinPunkt: true, ziel: function () { return E.sp.G.auto ? 'Rase durch die Blitzer!' : 'Steig in ein schnelles Auto'; }, klein: function () { return m.d.n + ' von 8 · ' + Math.round(m.d.s) + ' km/h zusammen · ' + E.uhrT(Math.max(0, 120 - this.uhr)); }, balken: function () { var k = 1 - this.uhr / 120; return [k, ampel(k)]; },
     start: function () { var alle = []; for (var i = 0; i < 6; i++) for (var j = 1; j < 6; j++) alle.push([i, j]); this.l = []; var me = this; mische(alle).forEach(function (n) { if (me.l.length >= 8) return; var a = E.kreuz(n[0], n[1]), b = E.kreuz(n[0] + 1, n[1]), quer = Math.random() < 0.5 && n[1] < 6, p = quer ? { x: E.kreuz(n[1], n[0]).x, z: (E.kreuz(n[1], n[0]).z + E.kreuz(n[1], n[0] + 1).z) / 2 } : { x: (a.x + b.x) / 2, z: a.z }; if (me.l.some(function (q) { return Math.hypot(q.x - p.x, q.z - p.z) < 60; })) return; me.l.push(p); }); this.n = this.l.length; E.sag('toni', 'Acht Blitzer, zwei Minuten. Die Hörer wollen dein schnellstes Gesicht sehen!'); },
-    tick: function (m2, dt) { var G = E.sp.G, a = G.auto; if (a && S.freieBahn) S.freieBahn(E, this, a, dt); for (var i = this.l.length - 1; i >= 0; i--) { var p = this.l[i]; E.marke(p.x, p.z, 7, 'ziel', 6); E.punkt(p.x, p.z, 'ziel'); if (a && d2(E, p) < 7.5) { var v = Math.round(tempo(E) * 3.6); if (v < 30) continue; this.l.splice(i, 1); m2.d.n++; m2.d.s += v; m2.d.top = Math.max(m2.d.top, v); m2.geld = Math.round(m2.d.s * 5); E.blitz(); if (E.sp.Tn.klick) E.sp.Tn.klick(1); E.sp.meldung(v + ' km/h – ' + (v > 105 ? 'Führerschein? Welcher Führerschein?' : v > 85 ? 'schönes Foto!' : v > 60 ? 'geht schneller.' : 'das war ein Parkmanöver.'), 2); } } m2.zielP = naechster(E, this.l); return !this.l.length || this.uhr > 120; } };
+    tick: function (m2, dt) { var G = E.sp.G, a = G.auto; if (a && S.freieBahn) S.freieBahn(E, this, a, dt); for (var i = this.l.length - 1; i >= 0; i--) { var p = this.l[i]; E.marke(p.x, p.z, 7, 'ziel', 6); E.punkt(p.x, p.z, 'ziel'); if (a && d2(E, p) < 7.5) { var v = Math.round(tempo(E) * 3.6); if (v < 30) continue; this.l.splice(i, 1); m2.d.n++; m2.d.s += v; m2.d.top = Math.max(m2.d.top, v); m2.geld = Math.round(m2.d.s * 5); E.blitz(); if (E.sp.Tn.klick) E.sp.Tn.klick(1); E.sp.meldung(v + ' km/h \u2013 ' + (v > 105 ? 'Führerschein? Welcher Führerschein?' : v > 85 ? 'schönes Foto!' : v > 60 ? 'geht schneller.' : 'das war ein Parkmanöver.'), 2); } } m2.zielP = naechster(E, this.l); return !this.l.length || this.uhr > 120; } };
 }
 
 S.NEBEN.push(
-{ id: 'bier', name: 'Bierkrieg', von: 'hotte', ort: function (E) { return E.weg(4, 1, 'S', 8); }, kurz: 'Plörringer gegen Hosch: Wer beliefert mehr Kneipen?', ruhig: true, lohnText: 'je heile Kiste 60 bis 95 €, Sieg 1.500 €', text: ['„Sieben Kneipen sitzen auf dem Trockenen. Plörringer will liefern, Hosch will liefern, und beide suchen einen Fahrer.“', '„Such dir einen Laster aus. Den anderen fährt Kalle. Hinten steht Glas drin, also fahr nicht wie sonst.“'],
-  schluss: function (m) { return m.platz === 1 ? 'Du hast mehr Kneipen beliefert als Kalle. ' + (m.kisten || 0) + ' Kisten kamen heil an. Hotte macht eine auf und verzieht das Gesicht.' : 'Kalle war schneller. ' + (m.kisten || 0) + ' Kisten hast du trotzdem verkauft. „Übung macht den Bierkutscher“, sagt Hotte.'; }, wertung: function (m) { return m.platz === 1 ? (m.d.k <= 14 ? 3 : 2) : 1; }, rekord: function (m) { return m.kisten || 0; }, rekordText: function (n) { return n + ' Kisten'; },
-  schritte: function (E, m) { return [N.wahl(E, { fig: 'hotte', feld: 'bier', titel: 'Welcher Laster?', text: '<p><b>Plörringer:</b> rostig und lahm, aber die Flaschen überleben fast alles. 60 € je Kiste.</p><p><b>Hosch:</b> schnell und edel, dafür dünnes Glas. 95 € je Kiste.</p>', a: 'Plörringer, der hält was aus', b: 'Hosch, ich hab Geschmack', dann: function (m2, x) { m2.d.x = x; } }),
+{ id: 'bier', name: 'Bierkrieg', von: 'hotte', ort: function (E) { return E.weg(4, 1, 'S', 8); }, kurz: 'Plörringer gegen Hosch: Wer beliefert mehr Kneipen?', ruhig: true, lohnText: 'je heile Kiste 60 bis 95 \u20ac, Sieg 1.500 \u20ac', text: ['\u201eSieben Kneipen sitzen auf dem Trockenen. Plörringer will liefern, Hosch will liefern, und beide suchen einen Fahrer.\u201c', '\u201eSuch dir einen Laster aus. Den anderen fährt Kalle. Hinten steht Glas drin, also fahr nicht wie sonst.\u201c'],
+  schluss: function (m) { return m.platz === 1 ? 'Du hast mehr Kneipen beliefert als Kalle. ' + (m.kisten || 0) + ' Kisten kamen heil an. Hotte macht eine auf und verzieht das Gesicht.' : 'Kalle war schneller. ' + (m.kisten || 0) + ' Kisten hast du trotzdem verkauft. \u201eÜbung macht den Bierkutscher\u201c, sagt Hotte.'; }, wertung: function (m) { return m.platz === 1 ? (m.d.k <= 14 ? 3 : 2) : 1; }, rekord: function (m) { return m.kisten || 0; }, rekordText: function (n) { return n + ' Kisten'; },
+  schritte: function (E, m) { return [N.wahl(E, { fig: 'hotte', feld: 'bier', titel: 'Welcher Laster?', text: '<p><b>Plörringer:</b> rostig und lahm, aber die Flaschen überleben fast alles. 60 \u20ac je Kiste.</p><p><b>Hosch:</b> schnell und edel, dafür dünnes Glas. 95 \u20ac je Kiste.</p>', a: 'Plörringer, der hält was aus', b: 'Hosch, ich hab Geschmack', dann: function (m2, x) { m2.d.x = x; } }),
     B.nimm(E, { key: marke, p: function () { return E.luecke(4, 1, 'S', 8.5); }, ziel: 'Steig in den Bierlaster' }), bierkrieg(E)]; } },
-{ id: 'telefon', name: 'Das Telefon klingelt', von: 'stimme', ort: function (E) { return E.weg(3, 2, 'S', 8); }, kurz: 'Eine fremde Stimme gibt Befehle. Wie lange hältst du mit?', lohnText: 'mit jedem Befehl mehr', text: ['Die Telefonzelle klingelt. Es ist niemand da. Außer dir.', '„Heb ab“, sagt die Stimme, als du abhebst. „Ich sage dir, was du tust. Du tust es. Schnell.“'], schluss: function (m) { return m.d.n + (m.d.n === 1 ? ' Befehl' : ' Befehle') + ' ausgeführt. Dann ein Klicken in der Leitung. Im Rückgabefach liegt Geld.'; }, wertung: function (m) { return m.d.n >= 12 ? 3 : m.d.n >= 6 ? 2 : 1; }, rekord: function (m) { return m.d.n; }, rekordText: function (n) { return n + (n === 1 ? ' Befehl' : ' Befehle'); }, endlos: true,
+{ id: 'telefon', name: 'Das Telefon klingelt', von: 'stimme', ort: function (E) { return E.weg(3, 2, 'S', 8); }, kurz: 'Eine fremde Stimme gibt Befehle. Wie lange hältst du mit?', lohnText: 'mit jedem Befehl mehr', text: ['Die Telefonzelle klingelt. Es ist niemand da. Außer dir.', '\u201eHeb ab\u201c, sagt die Stimme, als du abhebst. \u201eIch sage dir, was du tust. Du tust es. Schnell.\u201c'], schluss: function (m) { return m.d.n + (m.d.n === 1 ? ' Befehl' : ' Befehle') + ' ausgeführt. Dann ein Klicken in der Leitung. Im Rückgabefach liegt Geld.'; }, wertung: function (m) { return m.d.n >= 12 ? 3 : m.d.n >= 6 ? 2 : 1; }, rekord: function (m) { return m.d.n; }, rekordText: function (n) { return n + (n === 1 ? ' Befehl' : ' Befehle'); }, endlos: true,
   schritte: function (E, m) { return [telefon(E, m)]; } },
-{ id: 'kopfgeld', name: 'Fahndungsliste', von: 'dorn', ort: function (E) { return E.weg(3, 4, 'S', -12); }, kurz: 'Zehn Ganoven, jeder mit einer eigenen Macke', ruhig: true, lohnText: 'je Fang mehr, ab 1.500 €', text: ['„Zehn Namen. Meine Kollegen haben Feierabend, Rücken oder Angst. Du hast nichts davon.“', '„Wir gehen die Liste von oben nach unten durch. Bring sie mir, dann reden wir über Geld.“'], schluss: function (m) { var g = LISTE[m.d.nr % 10]; return S.FIGUREN[g.fig].name + ' ist von der Liste. ' + (m.d.nr % 10 === 9 ? 'Das war der letzte Name. Dorn faltet das Papier zusammen. „Die nächste Liste druckt schon.“' : 'Als Nächstes: ' + S.FIGUREN[LISTE[(m.d.nr + 1) % 10].fig].name + '.'); }, wertung: function (m) { return m.neu ? 2 : 3; }, rekord: function (m) { return m.d.nr + 1; }, rekordText: function (n) { return n + ' von der Liste'; },
+{ id: 'kopfgeld', name: 'Fahndungsliste', von: 'dorn', ort: function (E) { return E.weg(3, 4, 'S', -12); }, kurz: 'Zehn Ganoven, jeder mit einer eigenen Macke', ruhig: true, lohnText: 'je Fang mehr, ab 1.500 \u20ac', text: ['\u201eZehn Namen. Meine Kollegen haben Feierabend, Rücken oder Angst. Du hast nichts davon.\u201c', '\u201eWir gehen die Liste von oben nach unten durch. Bring sie mir, dann reden wir über Geld.\u201c'], schluss: function (m) { var g = LISTE[m.d.nr % 10]; return S.FIGUREN[g.fig].name + ' ist von der Liste. ' + (m.d.nr % 10 === 9 ? 'Das war der letzte Name. Dorn faltet das Papier zusammen. \u201eDie nächste Liste druckt schon.\u201c' : 'Als Nächstes: ' + S.FIGUREN[LISTE[(m.d.nr + 1) % 10].fig].name + '.'); }, wertung: function (m) { return m.neu ? 2 : 3; }, rekord: function (m) { return m.d.nr + 1; }, rekordText: function (n) { return n + ' von der Liste'; },
   schritte: function (E, m) { var nr = m.d.nr = listeNr(E), r = Math.floor(nr / 10), g = LISTE[nr % 10], f = S.FIGUREN[g.fig]; return [B.sag(E, [['dorn', 'Nummer ' + (nr % 10 + 1) + ': ' + f.name + '. ' + g.t, 7]]), B.tun(E, function () { var V = E.sp.V, n = 0; V.liste.forEach(function (w) { var h = V.hat[w.k]; if (w.gr && h && h.an) n += h.mag + h.vorrat; }); if (n < 40) { V.geben('pistole', 60); E.sp.meldung('Dorn steckt dir Munition zu', 2.4); } })].concat(g.f(E, r), [B.tun(E, function (m2) { m2.geld = 1500 + 500 * Math.min(20, nr); })]); } },
-{ id: 'blitzer', name: 'Blitzmarathon', von: 'toni', ort: function (E) { return E.weg(2, 1, 'S', 4); }, kurz: 'Acht Blitzer: je schneller, desto mehr Geld', ruhig: true, lohnText: '5 € je km/h', text: ['„Die Stadt hat acht neue Blitzer aufgestellt. Die Hörer wetten, wer am schnellsten durchfährt.“', '„Ich hab dir einen Sportwagen besorgt. Lächeln nicht vergessen!“'], schluss: function (m) { return m.d.n + ' Fotos, zusammen ' + Math.round(m.d.s) + ' km/h, schnellstes Bild: ' + m.d.top + ' km/h. Toni hängt es ins Studio.'; }, wertung: function (m) { return m.d.s >= 640 ? 3 : m.d.s >= 420 ? 2 : 1; }, rekord: function (m) { return Math.round(m.d.s); }, rekordText: function (n) { return n + ' km/h zusammen'; },
+{ id: 'blitzer', name: 'Blitzmarathon', von: 'toni', ort: function (E) { return E.weg(2, 1, 'S', 4); }, kurz: 'Acht Blitzer: je schneller, desto mehr Geld', ruhig: true, lohnText: '5 \u20ac je km/h', text: ['\u201eDie Stadt hat acht neue Blitzer aufgestellt. Die Hörer wetten, wer am schnellsten durchfährt.\u201c', '\u201eIch hab dir einen Sportwagen besorgt. Lächeln nicht vergessen!\u201c'], schluss: function (m) { return m.d.n + ' Fotos, zusammen ' + Math.round(m.d.s) + ' km/h, schnellstes Bild: ' + m.d.top + ' km/h. Toni hängt es ins Studio.'; }, wertung: function (m) { return m.d.s >= 640 ? 3 : m.d.s >= 420 ? 2 : 1; }, rekord: function (m) { return Math.round(m.d.s); }, rekordText: function (n) { return n + ' km/h zusammen'; },
   schritte: function (E, m) { return [B.nimm(E, { key: 'sport', p: function () { return E.luecke(2, 1, 'S', 5); }, ziel: 'Steig in den Sportwagen' }), blitzer(E, m)]; } }
 );
 })();
@@ -12584,9 +12604,9 @@ function auto(k, dx, dz, h) { return function (m) { return park(S.landE, P(k, dx
 function erreichbar(E, von, w, richt) { var W = E.sp.W, best = von, bw = 0; for (var i = 0; i < 28; i++) { var a = (richt == null ? 0 : richt) + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.225, x = von.x, z = von.z, f = 0; for (var r = 1.5; r <= w; r += 1.5) { x = von.x + Math.cos(a) * r; z = von.z + Math.sin(a) * r; if (LD.abstand(x, z) < 1.6 || W.schieb(x, z, 0.8)) break; f = r; } if (f > bw) { bw = f; best = { x: von.x + Math.cos(a) * f, z: von.z + Math.sin(a) * f }; if (f >= w - 1.6) break; } } return best; }
 function frisch(E, m) { return E.sp.G.auto ? 1 : 0; }
 
-// ───────────── Figuren ─────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Figuren \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 Object.assign(S.FIGUREN, {
-  alois: { name: 'Wirt Alois', rolle: 'Gasthof „Zum Umfaller“, Hinterdupfing', alt: 0.62, dick: 1.28, a: { typ: 'm_shirt', haut: '#e3a98a', oben: '#e9e4d6', unten: '#4a3a28', schuh: '#2a2018', frisur: 'm_kranz', haar: '#8a7f74', bart: 0.9, bartNetz: 'zwirbel', dick: 1.35 } },
+  alois: { name: 'Wirt Alois', rolle: 'Gasthof \u201eZum Umfaller\u201c, Hinterdupfing', alt: 0.62, dick: 1.28, a: { typ: 'm_shirt', haut: '#e3a98a', oben: '#e9e4d6', unten: '#4a3a28', schuh: '#2a2018', frisur: 'm_kranz', haar: '#8a7f74', bart: 0.9, bartNetz: 'zwirbel', dick: 1.35 } },
   huber: { name: 'Bauer Huber', rolle: 'Acht Kühe, kein Zaun, ein Problem', alt: 0.7, a: { typ: 'm_arbeiter', haut: '#c98a68', oben: '#5a7a4a', unten: '#3a4a5e', schuh: '#2e2a22', frisur: 'm_kappe', haar: '#9a948a', hut: '#4a5a34', bart: 0.7, bartNetz: 'schnauzer' } },
   jochen: { name: 'Jäger Jochen', rolle: 'Zielt gut, trinkt besser', alt: 0.55, a: { typ: 'm_mantel', haut: '#d29a78', oben: '#3f4f34', unten: '#4a4436', schuh: '#2a2018', frisur: 'm_muetze', haar: '#6a4a30', hut: '#38452e', bart: 0.95, bartNetz: 'voll' } },
   fiete: { name: 'Fischer Fiete', rolle: 'Fährt raus, seit es das Meer gibt', alt: 0.9, a: { typ: 'm_mantel', haut: '#cf8f6e', oben: '#c9a227', unten: '#2b3a4a', schuh: '#1d2a24', frisur: 'm_muetze', haar: '#dcdad4', hut: '#23344a', bart: 1, bartNetz: 'lang' } },
@@ -12596,7 +12616,7 @@ Object.assign(S.FIGUREN, {
   rosi: { name: 'Schrott-Rosi', rolle: 'Chefin auf dem Schrottplatz', alt: 0.45, a: { typ: 'w_jacke', haut: '#c98f68', oben: '#a8552a', zweit: '#2a2c30', unten: '#33486b', schuh: '#2a2420', frisur: 'w_zopfseite', haar: '#8a2f1c', dick: 1.12 } },
   grollmann: { name: 'Sprengmeister Grollmann', rolle: 'Spricht laut, hört nichts', alt: 0.66, a: { typ: 'm_arbeiter', haut: '#b87a56', oben: '#d07a1e', unten: '#4a4a42', schuh: '#2a2420', frisur: 'm_zurueck', haar: '#5a5650', bart: 0.85, bartNetz: 'kurzvoll', dick: 1.15 } },
   nova: { name: 'Dr. Stella Nova', rolle: 'Sternwarte Nebelkopf, Nachtschicht', alt: 0.3, a: { typ: 'w_mantel', haut: '#8a5a3c', oben: '#e4e6ea', unten: '#2a3a57', schuh: '#1b1a1a', frisur: 'w_locken', haar: '#17120f' } },
-  dieter: { name: 'Platzwart Dieter', rolle: 'Camping „Zur feuchten Socke“', alt: 0.6, a: { typ: 'm_sport', haut: '#e8a98a', oben: '#2f6a8a', zweit: '#e4e0d8', unten: '#2f6a8a', schuh: '#d8d4c8', frisur: 'm_tolle', haar: '#b98a4a', bart: 0.7, bartNetz: 'schnauzer', dick: 1.25 } },
+  dieter: { name: 'Platzwart Dieter', rolle: 'Camping \u201eZur feuchten Socke\u201c', alt: 0.6, a: { typ: 'm_sport', haut: '#e8a98a', oben: '#2f6a8a', zweit: '#e4e0d8', unten: '#2f6a8a', schuh: '#d8d4c8', frisur: 'm_tolle', haar: '#b98a4a', bart: 0.7, bartNetz: 'schnauzer', dick: 1.25 } },
   chantal: { name: 'Chantalle', rolle: 'Grillkönigin vom Wohnpark Endstation', alt: 0.35, a: { typ: 'w_shirt', haut: '#dd9f78', oben: '#c83a7a', unten: '#3a5a8a', schuh: '#e4e0d8', frisur: 'w_hochsteck', haar: '#e8c46a', glanz: 0.7 } },
   blasius: { name: 'Pfarrer Blasius', rolle: 'Drei Dörfer, ein Führerschein. Weg.', alt: 0.55, a: { typ: 'm_mantel', haut: '#e2b494', oben: '#1c1c20', unten: '#1c1c20', schuh: '#141416', frisur: 'm_kranz', haar: '#5a4a3a', dick: 1.1 } },
   ronny: { name: 'Bademeister Ronny', rolle: 'Stadtstrand. Er kommt gleich.', alt: 0.2, a: { typ: 'm_shirt', haut: '#b06a40', oben: '#d0301e', unten: '#d0301e', schuh: '#e4e0d8', frisur: 'm_locken', haar: '#e0c070', bart: 0.3 } },
@@ -12609,7 +12629,7 @@ Object.assign(S.FIGUREN, {
   span: { name: 'Span junior', rolle: 'Sägewerk. Neun Finger, gute Laune.', alt: 0.25, a: { typ: 'm_arbeiter', haut: '#e0a884', oben: '#9a2f22', unten: '#4a3a28', schuh: '#3a2a1c', frisur: 'm_kurz', haar: '#c07a3a', bart: 0.8, bartNetz: 'kinn', dick: 1.15 } }
 });
 
-// ───────────── Eigene Bausteine ─────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Eigene Bausteine \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 // Zeitfahren über Landstraßen: Tore entlang der echten Strecke, am Ende zählt die Restzeit
 function strecke(E, o) {
   return { ziel: o.ziel, klein: function () { return 'Tor ' + Math.min(this.i + 1, this.l.length) + ' von ' + this.l.length + ' · noch ' + E.uhrT(this.max - this.uhr); }, balken: function () { var k = 1 - this.uhr / this.max; return [k, ampel(k)]; },
@@ -12643,56 +12663,56 @@ function runter(E, o) { return { probe: 'runter', mitte: o.mitte, ziel: 'In Deck
 S.landBausteine = { strecke: strecke, treiben: treiben, fangen: fangen, schiessen: schiessen, raetsel: raetsel, runter: runter };
 var merke = S.baueLandleben; S.baueLandleben = function (E) { S.landE = E; if (merke) merke(E); };
 
-// ───────────── Die Jobs ─────────────
+// \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Die Jobs \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 var JOBS = [
-{ id: 'l_kuh', name: 'Kuh-Alarm', von: 'huber', ort: am('hofa', 6, -4), kurz: 'Vier Kühe, eine Straße, kein Zaun', ruhig: true, lohnText: '900 €', text: ['„Das Gatter war zu. Dann war es auf. Dann waren die Damen weg.“', '„Geh hinter ihnen her, dann laufen sie. Und nicht hupen, die Berta hat’s am Herzen.“'], schluss: 'Alle Damen sind zu Hause. Berta schaut dich lange an. Das ist bei Kühen Liebe.', wertung: function (m) { return m.zeit < 150 ? 3 : m.zeit < 260 ? 2 : 1; },
+{ id: 'l_kuh', name: 'Kuh-Alarm', von: 'huber', ort: am('hofa', 6, -4), kurz: 'Vier Kühe, eine Straße, kein Zaun', ruhig: true, lohnText: '900 \u20ac', text: ['\u201eDas Gatter war zu. Dann war es auf. Dann waren die Damen weg.\u201c', '\u201eGeh hinter ihnen her, dann laufen sie. Und nicht hupen, die Berta hat\u2019s am Herzen.\u201c'], schluss: 'Alle Damen sind zu Hause. Berta schaut dich lange an. Das ist bei Kühen Liebe.', wertung: function (m) { return m.zeit < 150 ? 3 : m.zeit < 260 ? 2 : 1; },
   schritte: function (E, m) { m.geld = 900; var t = P('weidea', 0, -10), s = P('weidea', 0, 2); return [treiben(E, { art: 'kuh', ziel: 'Treib die Kühe zur Weide', orte: [weg('hofw', 0.45, 3), weg('hofw', 0.6, -7), P('hofa', -44, -14), P('hofa', 44, -24)], tor: t, stall: s, sag: [['huber', 'Von hinten rangehen! Die Kuh läuft immer weg von dir. Wie meine Ex.']], bei: function (m2, n) { if (n === 2) E.sag('huber', 'Zwei drin! Die dritte tut nur so, als wär sie ein Busch.'); } })]; } },
-{ id: 'l_fass', name: 'Das letzte Fass', von: 'alois', ort: am('wirt', 3, 4), kurz: 'Sechs Fässer sind vom Laster gerollt', ruhig: true, lohnText: '1.100 €', text: ['„Heut ist Feuerwehrfest und der Lehrling hat die Ladeklappe offen lassen. Sechs Fässer. Quer durchs Dorf.“', '„Wenn die trockene Feuerwehr merkt, dass sie trocken ist, brennt hier was.“'], schluss: 'Das Fest ist gerettet. Um halb neun fällt der erste Feuerwehrmann in den Brunnen.', wertung: function (m) { return m.zeit < 130 ? 3 : m.zeit < 185 ? 2 : 1; },
-  schritte: function (E, m) { m.geld = 1100; return [B.nimm(E, { key: 'pickup', p: auto('wirt', 14, 8), ziel: 'Nimm Alois’ Pritsche' }), B.sammeln(E, { ziel: 'Sammel die Fässer ein', auto: true, kiste: true, r: 6, zeit: 330, orte: [weg('dorf', 0.3, 0), weg('dorf', 0.75, 2), weg('strand', 0.35, 0), weg('strand', 0.8, -2), weg('hofo', 0.2, 1), weg('hofw', 0.15, 1)], bei: function (m2, n) { if (n === 3) E.sag('alois', 'Drei! Schüttel sie nicht, sonst duscht der Bürgermeister. Wieder.'); } }), B.hin(E, { p: P('wirt', 23, 11), auto: 'mission', r: 7, ziel: 'Bring die Fässer zum Umfaller' })]; } },
-{ id: 'l_trauung', name: 'Drei Hochzeiten', von: 'blasius', ort: am('pfarrer', 3, 3), kurz: 'Ein Pfarrer, drei Paare, sechs Minuten', ruhig: true, lohnText: 'bis 2.200 €', text: ['„Ich habe mich im Kalender vertan. Drei Trauungen. Alle jetzt.“', '„Fahr, mein Sohn. Der Herr schaut weg, die Blitzer hoffentlich auch.“'], schluss: 'Drei Ehen in sechs Minuten. Eine davon hält sogar bis zum Kuchen.', wertung: function (m) { return m.d.rest > 60 ? 3 : m.d.rest > 20 ? 2 : 1; },
+{ id: 'l_fass', name: 'Das letzte Fass', von: 'alois', ort: am('wirt', 3, 4), kurz: 'Sechs Fässer sind vom Laster gerollt', ruhig: true, lohnText: '1.100 \u20ac', text: ['\u201eHeut ist Feuerwehrfest und der Lehrling hat die Ladeklappe offen lassen. Sechs Fässer. Quer durchs Dorf.\u201c', '\u201eWenn die trockene Feuerwehr merkt, dass sie trocken ist, brennt hier was.\u201c'], schluss: 'Das Fest ist gerettet. Um halb neun fällt der erste Feuerwehrmann in den Brunnen.', wertung: function (m) { return m.zeit < 130 ? 3 : m.zeit < 185 ? 2 : 1; },
+  schritte: function (E, m) { m.geld = 1100; return [B.nimm(E, { key: 'pickup', p: auto('wirt', 14, 8), ziel: 'Nimm Alois\u2019 Pritsche' }), B.sammeln(E, { ziel: 'Sammel die Fässer ein', auto: true, kiste: true, r: 6, zeit: 330, orte: [weg('dorf', 0.3, 0), weg('dorf', 0.75, 2), weg('strand', 0.35, 0), weg('strand', 0.8, -2), weg('hofo', 0.2, 1), weg('hofw', 0.15, 1)], bei: function (m2, n) { if (n === 3) E.sag('alois', 'Drei! Schüttel sie nicht, sonst duscht der Bürgermeister. Wieder.'); } }), B.hin(E, { p: P('wirt', 23, 11), auto: 'mission', r: 7, ziel: 'Bring die Fässer zum Umfaller' })]; } },
+{ id: 'l_trauung', name: 'Drei Hochzeiten', von: 'blasius', ort: am('pfarrer', 3, 3), kurz: 'Ein Pfarrer, drei Paare, sechs Minuten', ruhig: true, lohnText: 'bis 2.200 \u20ac', text: ['\u201eIch habe mich im Kalender vertan. Drei Trauungen. Alle jetzt.\u201c', '\u201eFahr, mein Sohn. Der Herr schaut weg, die Blitzer hoffentlich auch.\u201c'], schluss: 'Drei Ehen in sechs Minuten. Eine davon hält sogar bis zum Kuchen.', wertung: function (m) { return m.d.rest > 60 ? 3 : m.d.rest > 20 ? 2 : 1; },
   schritte: function (E, m) { m.d.uhr = 0; m.d.rest = 0; function uhr(m2, dt) { m2.d.uhr += dt; if (m2.d.uhr > 400) { E.aus('Die dritte Braut hat den Trauzeugen genommen.'); return false; } } function halt(p, ziel, sag) { return B.hin(E, { p: p, auto: 'egal', r: 9, ziel: ziel, neben: uhr, sag: sag }); } return [B.mit(E, { fig: 'blasius', p: P('pfarrer', 3, 3), ziel: 'Lass den Pfarrer einsteigen', sag: [['blasius', 'Bei Rot nur im Notfall. Das hier ist einer.']] }), halt(P('hofb', -20, 10), 'Trauung 1: Hof Sommer', [['blasius', 'Zuerst die Sommers. Barfuß, alles bio, sogar die Ringe.']]), B.sag(E, [['blasius', 'Willst du? Ja! Willst du? Ja! Kuss! Weiter!']]), halt(P('strand', 0, -6), 'Trauung 2: Sonnenstrand', [['blasius', 'Jetzt der Strand. Er ist Bademeister. Er kommt gleich.']]), B.sag(E, [['blasius', 'Ja? Ja! Amen! Sand ist kein Hindernis vor Gott!']]), halt(P('hofa', 12, 22), 'Trauung 3: Hof Huber', [['blasius', 'Und nun Huber junior. Die Kuh ist Trauzeugin.']]), B.tun(E, function (m2) { m2.d.rest = 400 - m2.d.uhr; m2.geld = 1000 + Math.min(1200, Math.round(m2.d.rest * 8)); E.sag('blasius', 'Bis dass der TÜV euch scheidet! Danke, mein Sohn.'); })]; } },
-{ id: 'l_kreis', name: 'Kornkreis-Künstler', von: 'rudi', ort: am('ufo', -8, 9), kurz: 'Die Außerirdischen brauchen Starthilfe', ruhig: true, lohnText: 'bis 1.800 €', text: ['„SIE kommen nicht mehr. Weil die Menschen nicht mehr glauben. Also helfen wir nach.“', '„Fahr mir einen Kornkreis. Schön rund! Da gucken Millionen drauf. Oder ein Rentner mit Drohne.“'], schluss: 'Drei Reporter, zwei Reisebusse und ein Mann im Alu-Anzug. Rudi weint vor Glück.', wertung: function (m) { return m.d.kz < 45 ? 3 : m.d.kz < 65 ? 2 : 1; },
-  schritte: function (E, m) { var c = { x: 135, z: 487 }, l = [], i; for (i = 0; i < 14; i++) l.push({ x: c.x + Math.cos(i / 14 * 6.283) * 24, z: c.z + Math.sin(i / 14 * 6.283) * 24 }); return [B.nimm(E, { key: 'gelaende', p: auto('ufo', -14, 14), ziel: 'Nimm Rudis Geländewagen', sag: [['rudi', 'Der Aufkleber hinten ist Tarnung. Der vorne auch.']] }), B.hin(E, { p: { x: c.x, z: c.z - 40 }, auto: 'mission', r: 10, ziel: 'Fahr zum Kornfeld im Bauernland', sag: [['rudi', 'Unauffällig! Also … so unauffällig, wie ein Kornkreis halt ist.']] }), B.sammeln(E, { ziel: 'Fahr den Kreis ab', auto: true, r: 6, zeit: 90, orte: l, sag: [['rudi', 'Und jetzt rund! RUND! Nicht so eine Kartoffel wie letztes Jahr!']] }), B.tun(E, function (m2) { m2.d.kz = E.letzteUhr || 90; m2.geld = Math.round(1800 - m2.d.kz * 12); }), B.foto(E, { ziel: 'Mach ein Beweisfoto vom Kreis', orte: [c], nah: 8, fern: 34, sek: 2, sag: [['rudi', 'Perfekt. Foto! Bisschen unscharf, sonst glaubt’s keiner.']] }), { ziel: 'So sieht es von oben aus', start: function () { this.uhr = 0; var G = E.sp.G, k = 0; G.kino = function (kam, dt) { k = Math.min(1, k + dt * 0.75); var e = k * k * (3 - 2 * k), LD = window.Stadt.LAND, y0 = window.Stadt.hoehe(c.x, c.z) - (LD.hy || 0), tan = Math.tan(kam.fov * Math.PI / 360), ho = Math.max(64 / (2 * tan), 60 / (2 * tan * kam.aspect)); kam.position.lerp({ x: c.x, y: y0 + ho, z: c.z + ho * 0.3 }, e); kam.lookAt(c.x, y0, c.z + (1 - e) * 8); return true; }; }, tick: function () { return this.uhr > 5.5; }, ende: function () { E.sp.G.kino = null; } }]; } },
-{ id: 'l_pudel', name: 'Prinz ist weg', von: 'graefin', ort: am('kaptor', 6, 8), kurz: 'Der Pudel der Gräfin ist entlaufen', ruhig: true, lohnText: '2.500 €', text: ['„Mein Pudel! Prinz! Er ist seit gestern in dieser … Landschaft.“', '„Er ist etwas scheu, ungefähr so hoch und hört auf Champagner.“'], schluss: 'Prinz schläft jetzt in einem Himmelbett. Er heult nachts den Mond an. Die Gräfin nennt es Oper.', wertung: function (m) { return m.zeit < 110 ? 3 : m.zeit < 200 ? 2 : 1; },
-  schritte: function (E, m) { m.geld = 2500; return [fangen(E, { art: 'kojote', p: function () { return erreichbar(E, E.freiePunkt(P('kaptor', 6, 8), 0.8), 46, 0.9); }, ziel: 'Fang Prinz ein (zu Fuß)', sag: [['graefin', 'Da vorne! Prinz! Er sieht so … wild aus. Hat er abgenommen?']] }), B.sag(E, [['graefin', 'Sie haben ihn! Komm zu Mama! Langsam, er ist sensibel.']]), B.hin(E, { p: P('kaptor', 6, 8), auto: 'fuss', r: 3.4, ziel: 'Bring Prinz zur Gräfin', neben: function (m2) { var t = m2.d2tier; if (t) { E.marke(t.x, t.z, 1, 'freund'); if (d2(E, t) > 24) m2.zielP = t; } } }), B.tun(E, function (m2) { if (m2.d2tier) E.tierWeg(m2.d2tier); E.sag('graefin', 'Prinz! Mein Schatz! … Seit wann haben Pudel so einen Schwanz?'); })]; } },
-{ id: 'l_dosen', name: 'Dosen-Rosi', von: 'rosi', ort: am('schrott', -4, 3), kurz: 'Riesendosen vom Himmel holen', ruhig: true, lohnText: '40 € je Treffer', text: ['„Ich hab hier Dosen, so groß wie mein Ex. Und genauso leer.“', '„Eine Minute. Was du triffst, zahl ich. Was du nicht triffst, lacht dich aus.“'], schluss: function (m) { return m.d.tref + ' Dosen. ' + (m.d.tref > 34 ? 'Rosi will dich heiraten. Oder einstellen.' : m.d.tref > 20 ? 'Rosi nickt. Das ist viel bei Rosi.' : 'Rosi sagt, der Hund trifft besser.'); }, rekord: function (m) { return m.d.tref; }, rekordText: function (n) { return n + ' Dosen'; }, wertung: function (m) { return m.d.tref > 32 ? 3 : m.d.tref > 18 ? 2 : 1; },
-  schritte: function (E, m) { return [B.tun(E, function () { E.sp.V.geben('pistole', 150); if (E.sp.G.auto) E.sp.aussteigen(true); }), schiessen(E, { ziel: 'Schieß die Dosen ab', zeit: 60, mitte: P('schrott', -4, 3), richtung: Math.PI * 0.75, sag: [['rosi', 'Drei, zwei, eins … Blech!']] }), B.tun(E, function (m2) { m2.geld = m2.d.tref * 40; })]; } },
-{ id: 'l_presse', name: 'Presse frei!', von: 'rosi', ort: am('presse', 6, -5), kurz: 'Bring Autos, bekomm Würfel', ruhig: true, endlos: true, lohnText: 'je Auto 300 bis 1.500 €', text: ['„Die Presse hat Hunger. Fünf Minuten, so viele Autos, wie du ranschaffst.“', '„Je teurer, desto Geld. Woher? Will ich nicht wissen. Quittung? Haha.“'], schluss: function (m) { return m.d.n + ' Autos, jetzt handlich und stapelbar.'; }, rekord: function (m) { return Math.round(m.geld); }, rekordText: function (n) { return S.taler(n); }, wertung: function (m) { return m.d.n >= 5 ? 3 : m.d.n >= 3 ? 2 : 1; },
+{ id: 'l_kreis', name: 'Kornkreis-Künstler', von: 'rudi', ort: am('ufo', -8, 9), kurz: 'Die Außerirdischen brauchen Starthilfe', ruhig: true, lohnText: 'bis 1.800 \u20ac', text: ['\u201eSIE kommen nicht mehr. Weil die Menschen nicht mehr glauben. Also helfen wir nach.\u201c', '\u201eFahr mir einen Kornkreis. Schön rund! Da gucken Millionen drauf. Oder ein Rentner mit Drohne.\u201c'], schluss: 'Drei Reporter, zwei Reisebusse und ein Mann im Alu-Anzug. Rudi weint vor Glück.', wertung: function (m) { return m.d.kz < 45 ? 3 : m.d.kz < 65 ? 2 : 1; },
+  schritte: function (E, m) { var c = { x: 135, z: 487 }, l = [], i; for (i = 0; i < 14; i++) l.push({ x: c.x + Math.cos(i / 14 * 6.283) * 24, z: c.z + Math.sin(i / 14 * 6.283) * 24 }); return [B.nimm(E, { key: 'gelaende', p: auto('ufo', -14, 14), ziel: 'Nimm Rudis Geländewagen', sag: [['rudi', 'Der Aufkleber hinten ist Tarnung. Der vorne auch.']] }), B.hin(E, { p: { x: c.x, z: c.z - 40 }, auto: 'mission', r: 10, ziel: 'Fahr zum Kornfeld im Bauernland', sag: [['rudi', 'Unauffällig! Also \u2026 so unauffällig, wie ein Kornkreis halt ist.']] }), B.sammeln(E, { ziel: 'Fahr den Kreis ab', auto: true, r: 6, zeit: 90, orte: l, sag: [['rudi', 'Und jetzt rund! RUND! Nicht so eine Kartoffel wie letztes Jahr!']] }), B.tun(E, function (m2) { m2.d.kz = E.letzteUhr || 90; m2.geld = Math.round(1800 - m2.d.kz * 12); }), B.foto(E, { ziel: 'Mach ein Beweisfoto vom Kreis', orte: [c], nah: 8, fern: 34, sek: 2, sag: [['rudi', 'Perfekt. Foto! Bisschen unscharf, sonst glaubt\u2019s keiner.']] }), { ziel: 'So sieht es von oben aus', start: function () { this.uhr = 0; var G = E.sp.G, k = 0; G.kino = function (kam, dt) { k = Math.min(1, k + dt * 0.75); var e = k * k * (3 - 2 * k), LD = window.Stadt.LAND, y0 = window.Stadt.hoehe(c.x, c.z) - (LD.hy || 0), tan = Math.tan(kam.fov * Math.PI / 360), ho = Math.max(64 / (2 * tan), 60 / (2 * tan * kam.aspect)); kam.position.lerp({ x: c.x, y: y0 + ho, z: c.z + ho * 0.3 }, e); kam.lookAt(c.x, y0, c.z + (1 - e) * 8); return true; }; }, tick: function () { return this.uhr > 5.5; }, ende: function () { E.sp.G.kino = null; } }]; } },
+{ id: 'l_pudel', name: 'Prinz ist weg', von: 'graefin', ort: am('kaptor', 6, 8), kurz: 'Der Pudel der Gräfin ist entlaufen', ruhig: true, lohnText: '2.500 \u20ac', text: ['\u201eMein Pudel! Prinz! Er ist seit gestern in dieser \u2026 Landschaft.\u201c', '\u201eEr ist etwas scheu, ungefähr so hoch und hört auf Champagner.\u201c'], schluss: 'Prinz schläft jetzt in einem Himmelbett. Er heult nachts den Mond an. Die Gräfin nennt es Oper.', wertung: function (m) { return m.zeit < 110 ? 3 : m.zeit < 200 ? 2 : 1; },
+  schritte: function (E, m) { m.geld = 2500; return [fangen(E, { art: 'kojote', p: function () { return erreichbar(E, E.freiePunkt(P('kaptor', 6, 8), 0.8), 46, 0.9); }, ziel: 'Fang Prinz ein (zu Fuß)', sag: [['graefin', 'Da vorne! Prinz! Er sieht so \u2026 wild aus. Hat er abgenommen?']] }), B.sag(E, [['graefin', 'Sie haben ihn! Komm zu Mama! Langsam, er ist sensibel.']]), B.hin(E, { p: P('kaptor', 6, 8), auto: 'fuss', r: 3.4, ziel: 'Bring Prinz zur Gräfin', neben: function (m2) { var t = m2.d2tier; if (t) { E.marke(t.x, t.z, 1, 'freund'); if (d2(E, t) > 24) m2.zielP = t; } } }), B.tun(E, function (m2) { if (m2.d2tier) E.tierWeg(m2.d2tier); E.sag('graefin', 'Prinz! Mein Schatz! \u2026 Seit wann haben Pudel so einen Schwanz?'); })]; } },
+{ id: 'l_dosen', name: 'Dosen-Rosi', von: 'rosi', ort: am('schrott', -4, 3), kurz: 'Riesendosen vom Himmel holen', ruhig: true, lohnText: '40 \u20ac je Treffer', text: ['\u201eIch hab hier Dosen, so groß wie mein Ex. Und genauso leer.\u201c', '\u201eEine Minute. Was du triffst, zahl ich. Was du nicht triffst, lacht dich aus.\u201c'], schluss: function (m) { return m.d.tref + ' Dosen. ' + (m.d.tref > 34 ? 'Rosi will dich heiraten. Oder einstellen.' : m.d.tref > 20 ? 'Rosi nickt. Das ist viel bei Rosi.' : 'Rosi sagt, der Hund trifft besser.'); }, rekord: function (m) { return m.d.tref; }, rekordText: function (n) { return n + ' Dosen'; }, wertung: function (m) { return m.d.tref > 32 ? 3 : m.d.tref > 18 ? 2 : 1; },
+  schritte: function (E, m) { return [B.tun(E, function () { E.sp.V.geben('pistole', 150); if (E.sp.G.auto) E.sp.aussteigen(true); }), schiessen(E, { ziel: 'Schieß die Dosen ab', zeit: 60, mitte: P('schrott', -4, 3), richtung: Math.PI * 0.75, sag: [['rosi', 'Drei, zwei, eins \u2026 Blech!']] }), B.tun(E, function (m2) { m2.geld = m2.d.tref * 40; })]; } },
+{ id: 'l_presse', name: 'Presse frei!', von: 'rosi', ort: am('presse', 6, -5), kurz: 'Bring Autos, bekomm Würfel', ruhig: true, endlos: true, lohnText: 'je Auto 300 bis 1.500 \u20ac', text: ['\u201eDie Presse hat Hunger. Fünf Minuten, so viele Autos, wie du ranschaffst.\u201c', '\u201eJe teurer, desto Geld. Woher? Will ich nicht wissen. Quittung? Haha.\u201c'], schluss: function (m) { return m.d.n + ' Autos, jetzt handlich und stapelbar.'; }, rekord: function (m) { return Math.round(m.geld); }, rekordText: function (n) { return S.taler(n); }, wertung: function (m) { return m.d.n >= 5 ? 3 : m.d.n >= 3 ? 2 : 1; },
   schritte: function (E, m) { m.d.n = 0; m.geld = 0; var WERT = { klein: 300, eckig: 380, limo: 450, kombi: 450, van: 500, pickup: 600, gelaende: 650, klassiker: 800, liefer: 600, sport: 1100, cabrio: 950, luxus: 1300, super: 1500, lkw: 1200, bus: 1500, taxi: 500, polizei: 1400 }, p = P('presse', 0, 0); return [B.tun(E, function () { [['klein', 24, 22], ['eckig', -30, 30], ['kombi', 40, -14]].forEach(function (q) { E.auto(q[0], park(E, P('presse', q[1], q[2]), rnd() * 6)); }); }), { probe: 'presse', p: p, ziel: function () { return E.sp.G.auto ? 'Fahr in die Presse' : 'Hol das nächste Auto'; }, klein: function () { return m.d.n + ' gepresst · ' + S.taler(m.geld) + ' · noch ' + E.uhrT(300 - this.uhr); }, balken: function () { var k = 1 - this.uhr / 300; return [k, ampel(k)]; }, tick: function (m2) { var G = E.sp.G, a = G.auto; E.marke(p.x, p.z, 6, 'ziel', 5); m2.zielP = a ? p : null; if (a && d2(E, p) < 6.5 && v2(E) < 2.4) { var w = WERT[a.typ.key] || 450; E.sp.aussteigen(true); a.story = false; a.weg = true; var i = E.sp.A.liste.indexOf(a); if (i >= 0) E.sp.A.liste.splice(i, 1); if (E.sp.Tn.krach) { E.sp.Tn.krach(12, 0); setTimeout(function () { E.sp.Tn.krach(9, 0); }, 420); } if (E.U.fx) { E.U.fx.rauch(p.x, 1, p.z, 8, false, 1); E.U.fx.funken(p.x, 1, p.z, 14, 5); } m2.geld += w; m2.d.n++; E.sp.meldung('Gepresst: +' + S.taler(w), 2.2); if (m2.d.n === 1) E.sag('rosi', 'Schön flach. Wie die Witze von meinem Bruder. Nächster!'); if (m2.d.n === 4) E.sag('rosi', 'Vier! Die Presse schnurrt. Hörst du das?'); } if (this.uhr > 300) return true; return false; } }]; } },
-{ id: 'l_spreng', name: 'Feierabend-Sprengung', von: 'grollmann', ort: am('bruch', 4, 6), kurz: 'Fünf Ladungen, ein sehr lauter Feierabend', ruhig: true, lohnText: '1.600 €', text: ['„WAS? JA, FÜNF LADUNGEN! LEG SIE HIN UND LAUF!“', '„WENN ES PIEPT, IST ES NICHT DAS HANDY!“'], schluss: '„HAST DU MEIN AUTO GESEHEN?“ Du hast es gesehen. Kurz. Von unten.', wertung: function (m) { return m.zeit < 75 ? 3 : m.zeit < 110 ? 2 : 1; },
-  schritte: function (E, m) { m.geld = 1600; var c = P('spreng', 0, 0), o = [[-7, -4], [6, -7], [10, 5], [-4, 9], [1, 0]].map(function (q) { return E.freiePunkt({ x: c.x + q[0], z: c.z + q[1] }, 0.6); }); return [B.entschaerfen(E, { ziel: 'Leg die fünf Ladungen', orte: o, zeit: 120, halten: 1.6, r: 2, sag: [['grollmann', 'UND NICHT ANZÜNDEN! DAS MACHT DER KNOPF!']], bei: function (m2, n) { if (n === 4) E.sag('grollmann', 'NOCH EINE! DANN LAUF, ALS WÄR DIE STEUER HINTER DIR!'); } }), B.tun(E, function () { E.auto('kombi', park(E, { x: c.x + 3, z: c.z + 3 }, 1)); E.sag('grollmann', 'LAUF! ICH ZÄHLE! ZEHN, NEUN, SIEBEN …'); }), runter(E, { mitte: c, weit: 34, zeit: 16, orte: o, gross: 12 })]; } },
-{ id: 'l_abfahrt', name: 'Bergab ohne Bremse', von: 'nova', ort: am('sternblick', 3, 6), kurz: 'Vom Gipfel bis zur Stadtbrücke', ruhig: true, lohnText: 'bis 2.400 €', text: ['„In vier Minuten geht ein Komet auf, und mein Objektiv liegt beim Optiker in der Stadt.“', '„Die Straße hat elf Kurven. Mein letzter Assistent kannte nur zehn.“'], schluss: 'Der Komet war eine Straßenlaterne. Aber eine sehr schöne.', rekord: function (m) { return Math.round((m.d.rest || 0) * 10); }, rekordText: function (n) { return (n / 10).toFixed(1).replace('.', ',') + ' s Restzeit'; }, wertung: function (m) { return m.d.restK > 0.22 ? 3 : m.d.restK > 0.1 ? 2 : 1; },
+{ id: 'l_spreng', name: 'Feierabend-Sprengung', von: 'grollmann', ort: am('bruch', 4, 6), kurz: 'Fünf Ladungen, ein sehr lauter Feierabend', ruhig: true, lohnText: '1.600 \u20ac', text: ['\u201eWAS? JA, FÜNF LADUNGEN! LEG SIE HIN UND LAUF!\u201c', '\u201eWENN ES PIEPT, IST ES NICHT DAS HANDY!\u201c'], schluss: '\u201eHAST DU MEIN AUTO GESEHEN?\u201c Du hast es gesehen. Kurz. Von unten.', wertung: function (m) { return m.zeit < 75 ? 3 : m.zeit < 110 ? 2 : 1; },
+  schritte: function (E, m) { m.geld = 1600; var c = P('spreng', 0, 0), o = [[-7, -4], [6, -7], [10, 5], [-4, 9], [1, 0]].map(function (q) { return E.freiePunkt({ x: c.x + q[0], z: c.z + q[1] }, 0.6); }); return [B.entschaerfen(E, { ziel: 'Leg die fünf Ladungen', orte: o, zeit: 120, halten: 1.6, r: 2, sag: [['grollmann', 'UND NICHT ANZÜNDEN! DAS MACHT DER KNOPF!']], bei: function (m2, n) { if (n === 4) E.sag('grollmann', 'NOCH EINE! DANN LAUF, ALS WÄR DIE STEUER HINTER DIR!'); } }), B.tun(E, function () { E.auto('kombi', park(E, { x: c.x + 3, z: c.z + 3 }, 1)); E.sag('grollmann', 'LAUF! ICH ZÄHLE! ZEHN, NEUN, SIEBEN \u2026'); }), runter(E, { mitte: c, weit: 34, zeit: 16, orte: o, gross: 12 })]; } },
+{ id: 'l_abfahrt', name: 'Bergab ohne Bremse', von: 'nova', ort: am('sternblick', 3, 6), kurz: 'Vom Gipfel bis zur Stadtbrücke', ruhig: true, lohnText: 'bis 2.400 \u20ac', text: ['\u201eIn vier Minuten geht ein Komet auf, und mein Objektiv liegt beim Optiker in der Stadt.\u201c', '\u201eDie Straße hat elf Kurven. Mein letzter Assistent kannte nur zehn.\u201c'], schluss: 'Der Komet war eine Straßenlaterne. Aber eine sehr schöne.', rekord: function (m) { return Math.round((m.d.rest || 0) * 10); }, rekordText: function (n) { return (n / 10).toFixed(1).replace('.', ',') + ' s Restzeit'; }, wertung: function (m) { return m.d.restK > 0.22 ? 3 : m.d.restK > 0.1 ? 2 : 1; },
   schritte: function (E, m) { return [B.nimm(E, { key: 'sport', p: auto('sternblick', -8, 4), ziel: 'Nimm Dr. Novas Sportwagen' }), strecke(E, { ziel: 'Rase ins Tal!', ueber: [P('sternblick', 0, 6), { x: 20, z: -560 }, { x: 0, z: -250 }], tempo: 16.5, puffer: 16, sag: [['nova', 'Die Bremse ist Geschmackssache. Los!']], bei: function (m2, i) { if (i === 4) E.sag('nova', 'Ich seh dich durchs Teleskop! Du bist sehr schnell und sehr nah am Abgrund!'); } }), B.tun(E, function (m2) { m2.geld = Math.round(1000 + m2.d.restK * 4500); })]; } },
-{ id: 'l_sau', name: 'Sauerei im Kiefernwald', von: 'jochen', ort: am('huette', 5, 6), kurz: 'Wildschweine haben den Schnaps gefunden', ruhig: true, lohnText: '1.500 €', text: ['„Die Sauen haben meine Brennerei gefunden. Jetzt sind sie betrunken UND bewaffnet. Also mit Zähnen.“', '„Fünf Stück. Und wenn du was Größeres siehst: Das ist dann der Chef.“'], schluss: 'Der Wald ist sicher, der Schnaps ist weg, und Jochen schweigt eine Minute. Um den Schnaps.', wertung: function (m) { return m.d.schaden < 40 ? 3 : m.d.schaden < 110 ? 2 : 1; },
+{ id: 'l_sau', name: 'Sauerei im Kiefernwald', von: 'jochen', ort: am('huette', 5, 6), kurz: 'Wildschweine haben den Schnaps gefunden', ruhig: true, lohnText: '1.500 \u20ac', text: ['\u201eDie Sauen haben meine Brennerei gefunden. Jetzt sind sie betrunken UND bewaffnet. Also mit Zähnen.\u201c', '\u201eFünf Stück. Und wenn du was Größeres siehst: Das ist dann der Chef.\u201c'], schluss: 'Der Wald ist sicher, der Schnaps ist weg, und Jochen schweigt eine Minute. Um den Schnaps.', wertung: function (m) { return m.d.schaden < 40 ? 3 : m.d.schaden < 110 ? 2 : 1; },
   schritte: function (E, m) { m.geld = 1500; m.d.schaden = 0; m.d.hp = null; function jagd(art, orte, ziel, sag) { return { probe: 'jagd', ziel: ziel, klein: function () { return 'noch ' + this.l.filter(function (t) { return t.haltung !== 'tot'; }).length; }, start: function () { this.l = orte.map(function (p) { var q = E.freiePunkt(p, 1.2), t = E.tier(art, q.x, q.z, { immer: true, fest: true, wild: 0 }); if (t) { t.beiTod = function () { if (E.sp.Tn.nimm) E.sp.Tn.nimm(); }; } return t; }).filter(Boolean); (sag || []).forEach(function (s) { E.sag(s[0], s[1]); }); }, tick: function (m2) { var l = this.l, nah = null, bd = 1e9; if (m2.d.hp != null && E.sp.G.leben < m2.d.hp) m2.d.schaden += m2.d.hp - E.sp.G.leben; m2.d.hp = E.sp.G.leben; l.forEach(function (t) { if (t.haltung === 'tot') return; var d = d2(E, t); if (d < 20) t.wild = 8; E.punkt(t.x, t.z, 'feind'); E.marke(t.x, t.z, 1.2, 'feind'); if (d < bd) { bd = d; nah = t; } }); m2.zielP = nah; return !nah; }, ende: function () { (this.l || []).forEach(function (t) { t.immer = t.fest = false; t.beiTod = null; if (t.haltung !== 'tot') E.tierWeg(t); }); } }; } return [B.tun(E, function () { E.sp.V.geben('pumpgun', 40); E.sp.V.nimm('pumpgun'); }), jagd('wildschwein', [[40, 0.7], [44, 0.3], [48, 1.1], [54, 0.6], [58, 0.9]].map(function (q) { return erreichbar(E, E.freiePunkt(P('huette', 5, 6), 0.8), q[0], q[1]); }), 'Erleg die fünf Wildschweine', [['jochen', 'Sie torkeln. Das macht sie unberechenbar. Mich auch.']]), B.sag(E, [['jochen', 'Das waren alle. Moment. Was brummt da?']]), jagd('baer', [erreichbar(E, E.freiePunkt(P('huette', 5, 6), 0.8), 66, 0.8)], 'Der Chef ist da. Er ist ein Bär.', [['jochen', 'Der ist aus dem Zoo! Oder vom Finanzamt! SCHIESS!']])]; } },
-{ id: 'l_bus', name: 'Kaffeefahrt', von: 'dieter', ort: am('camp', 5, -5), kurz: 'Zwanzig Rentner, vier Ausblicke, eine Blase', ruhig: true, lohnText: 'bis 2.600 €', text: ['„Der Busfahrer ist mit einer Heizdecke durchgebrannt. Zwanzig Rentner warten.“', '„Vier Aussichtspunkte. Fahr sanft, sonst rutschen die Gebisse.“'], schluss: 'Keiner verletzt, zwei verlobt, eine Heizdecke verkauft. Dieter nennt dich „mein Sohn“.', wertung: function (m) { var s = m.auto ? m.auto.schaden : 9; return s < 1.2 ? 3 : s < 3 ? 2 : 1; },
+{ id: 'l_bus', name: 'Kaffeefahrt', von: 'dieter', ort: am('camp', 5, -5), kurz: 'Zwanzig Rentner, vier Ausblicke, eine Blase', ruhig: true, lohnText: 'bis 2.600 \u20ac', text: ['\u201eDer Busfahrer ist mit einer Heizdecke durchgebrannt. Zwanzig Rentner warten.\u201c', '\u201eVier Aussichtspunkte. Fahr sanft, sonst rutschen die Gebisse.\u201c'], schluss: 'Keiner verletzt, zwei verlobt, eine Heizdecke verkauft. Dieter nennt dich \u201emein Sohn\u201c.', wertung: function (m) { var s = m.auto ? m.auto.schaden : 9; return s < 1.2 ? 3 : s < 3 ? 2 : 1; },
   schritte: function (E, m) { m.geld = 2600; function h(k, dx, dz, n, sag) { return B.hin(E, { p: P(k, dx, dz), auto: 'mission', max: 7, r: 14, ziel: n, sag: sag }); } return [B.nimm(E, { key: 'bus', p: auto('camp', 20, 6), ziel: 'Steig in den Reisebus' }), h('camp', 91, 64, 'Halt 1: Blick auf den Hechtsee', [['dieter', 'Erna sitzt vorn. Erna sagt dir, wie man fährt. Erna hat keinen Führerschein.']]), B.sag(E, [['dieter', 'Erna sagt, der See war früher nasser.']]), h('huette', 12, 10, 'Halt 2: Jagdhütte', null), B.sag(E, [['dieter', 'Alfred muss mal. Alfred muss immer mal.']]), h('fiete', 26, 0, 'Halt 3: Krabbenbüttel', null), B.sag(E, [['dieter', 'Alle haben jetzt Fischbrötchen. Lüften wär schön.']]), h('saege', 6, 14, 'Halt 4: Sägewerk Span & Sohn', [['dieter', 'Zum Schluss Romantik: das Sägewerk. Erna hat es sich gewünscht.']])]; } },
-{ id: 'l_fisch', name: 'Frisch. Noch.', von: 'fiete', ort: am('fiete', 3, 3), kurz: 'Fisch in die Stadt, bevor er von allein läuft', ruhig: true, lohnText: 'bis 2.000 €', text: ['„Zweihundert Kilo Hering, frisch von heute Morgen. Vom heutigen Morgen vor vier Tagen.“', '„Fischmarkt, Speicherviertel. Fenster auf. Nicht für den Fisch. Für dich.“'], schluss: 'Verkauft als „gereift“. Zwölf Euro das Kilo. Fiete lacht drei Tage.', wertung: function (m) { return m.d.r > 0.35 ? 3 : m.d.r > 0.15 ? 2 : 1; },
+{ id: 'l_fisch', name: 'Frisch. Noch.', von: 'fiete', ort: am('fiete', 3, 3), kurz: 'Fisch in die Stadt, bevor er von allein läuft', ruhig: true, lohnText: 'bis 2.000 \u20ac', text: ['\u201eZweihundert Kilo Hering, frisch von heute Morgen. Vom heutigen Morgen vor vier Tagen.\u201c', '\u201eFischmarkt, Speicherviertel. Fenster auf. Nicht für den Fisch. Für dich.\u201c'], schluss: 'Verkauft als \u201egereift\u201c. Zwölf Euro das Kilo. Fiete lacht drei Tage.', wertung: function (m) { return m.d.r > 0.35 ? 3 : m.d.r > 0.15 ? 2 : 1; },
   schritte: function (E, m) { var z = P('fischmarkt', 0, 8), s = { x: LD.stelle.fiete[0], z: LD.stelle.fiete[1] }, r = LD.route(s.x, s.z, z.x, z.z), l = 0, i; for (i = 1; i < r.length; i++) l += Math.hypot(r[i][0] - r[i - 1][0], r[i][1] - r[i - 1][1]); var max = l / 12.5 + 25; return [B.nimm(E, { key: 'liefer', p: auto('fiete', 24, 6), ziel: 'Steig in Fietes Kühlwagen', sag: [['fiete', 'Die Kühlung ist kaputt. Drum heißt er jetzt Wagen.']] }), Object.assign(B.hin(E, { p: z, auto: 'mission', zeit: max, r: 9, ziel: 'Bring den Fisch zum Fischmarkt', sag: [['fiete', 'Wenn die Möwen dich überholen, bist du zu langsam.']] }), { ende: function (m2) { m2.d.r = Math.max(0, 1 - this.uhr / max); m2.geld = Math.round(900 + m2.d.r * 2200); } })]; } },
-{ id: 'l_wett', name: 'Wettangeln', von: 'fiete', ort: am('hafen', 4, -6), kurz: 'Vier Minuten, wer zieht am meisten?', ruhig: true, lohnText: '60 € je Kilo', text: ['„Jeden Dienstag Wettangeln. Heute ist nicht Dienstag. Egal.“', '„Vier Minuten. Mein Rekord sind 40 Kilo. War aber ein Fahrrad dabei.“'], schluss: function (m) { return m.d.kg.toFixed(1).replace('.', ',') + ' Kilo. ' + (m.d.kg > 25 ? 'Fiete zieht die Mütze. Darunter: noch eine Mütze.' : m.d.kg > 8 ? 'Ordentlich. Die Katze ist zufrieden.' : 'Fiete klopft dir auf die Schulter. Sehr langsam.'); }, rekord: function (m) { return Math.round(m.d.kg * 10); }, rekordText: function (n) { return (n / 10).toFixed(1).replace('.', ',') + ' kg'; }, wertung: function (m) { return m.d.kg > 22 ? 3 : m.d.kg > 7 ? 2 : 1; },
+{ id: 'l_wett', name: 'Wettangeln', von: 'fiete', ort: am('hafen', 4, -6), kurz: 'Vier Minuten, wer zieht am meisten?', ruhig: true, lohnText: '60 \u20ac je Kilo', text: ['\u201eJeden Dienstag Wettangeln. Heute ist nicht Dienstag. Egal.\u201c', '\u201eVier Minuten. Mein Rekord sind 40 Kilo. War aber ein Fahrrad dabei.\u201c'], schluss: function (m) { return m.d.kg.toFixed(1).replace('.', ',') + ' Kilo. ' + (m.d.kg > 25 ? 'Fiete zieht die Mütze. Darunter: noch eine Mütze.' : m.d.kg > 8 ? 'Ordentlich. Die Katze ist zufrieden.' : 'Fiete klopft dir auf die Schulter. Sehr langsam.'); }, rekord: function (m) { return Math.round(m.d.kg * 10); }, rekordText: function (n) { return (n / 10).toFixed(1).replace('.', ',') + ' kg'; }, wertung: function (m) { return m.d.kg > 22 ? 3 : m.d.kg > 7 ? 2 : 1; },
   schritte: function (E, m) { m.d.kg = 0; m.d.angel = true; return [B.hin(E, { p: E.angelBei(P('mole', 0, 0)), auto: 'fuss', r: 2.2, ziel: 'Geh ans Ende vom Steg' }), { probe: 'angeln', ziel: 'Fang so viel Fisch, wie du kannst', klein: function () { return m.d.kg.toFixed(1).replace('.', ',') + ' kg · noch ' + E.uhrT(240 - this.uhr); }, balken: function () { var k = 1 - this.uhr / 240; return [k, ampel(k)]; }, start: function (m2) { E.sag('fiete', 'Auf die Haken, fertig, los!'); E.beiFang = function (f) { if (f) { m2.d.kg += f.kg; if (f.kg > 15) E.sag('fiete', 'Alter Schwede! Der hat einen eigenen Ausweis!'); } else E.sag('fiete', 'Das ist kein Fisch. Aber es ist deins.'); }; }, tick: function (m2) { var ap = m2.d.ap = m2.d.ap || E.angelBei(P('mole', 0, 0)); m2.zielP = d2(E, ap) > 2.8 ? ap : null; m2.geld = Math.round(m2.d.kg * 60); return this.uhr > 240; }, ende: function () { E.beiFang = null; } }]; } },
-{ id: 'l_schatz', name: 'Käpt’n Holzaugs Schatz', von: 'fiete', ort: am('leuchtturm', 6, 7), kurz: 'Eine Karte, vier Rätsel, kein Pfeil', lohnText: '8.000 € und Ärger', text: ['„Die Karte hab ich beim Kartenspiel gewonnen. Käpt’n Holzaug hat hier seinen Schatz versteckt.“', '„Ich kann sie nicht lesen. Meine Brille liegt beim Schatz.“'], schluss: 'Achttausend in alten Scheinen. Und Fietes Brille. Er sieht dich jetzt zum ersten Mal. „Ach, SO siehst du aus.“', wertung: function (m) { return m.zeit < 420 ? 3 : m.zeit < 700 ? 2 : 1; },
-  schritte: function (E, m) { m.geld = 8000; var z = P('schatz', 0, 0); return [raetsel(E, { fig: 'fiete', p: P('maibaum', 0, 0), text: '„Such den bunten Mast, an dem noch nie ein Segel hing.“', hilfe: 'im Dorf im Süden', tipp: 60 }), B.sag(E, [['fiete', 'Der Maibaum! Unten eingeritzt steht … „Elke war hier“. Und das nächste Rätsel.']]), raetsel(E, { fig: 'fiete', p: P('riesenrad', 0, 2), text: '„Wo ein Rad sich dreht und keiner ankommt.“', hilfe: 'am Kai im Osten der Stadt', tipp: 60 }), raetsel(E, { fig: 'fiete', p: P('zollturm', 0, 3), text: '„Wo man früher für alles zahlte und heute fürs Parken.“', hilfe: 'ein Turm in der Altstadt', tipp: 60 }), raetsel(E, { fig: 'fiete', p: z, text: '„Zuletzt dorthin, wo Vögel schreien und Brötchen sterben.“', hilfe: 'eine Insel im Südwesten', tipp: 60 }), B.sag(E, [['fiete', 'Du hast Besuch! Holzaugs Enkel! Die haben auch keinen Humor!']]), B.kampf(E, { ziel: 'Halt dir die Enkel vom Leib', wellen: [[{ p: { x: z.x + 16, z: z.z + 6 }, n: 3, waffe: 'pistole', wach: true }], [{ p: { x: z.x + 8, z: z.z + 18 }, n: 3, waffe: ['schlaeger', 'kurzmp', 'pistole'], wach: true }]] }), B.entschaerfen(E, { ziel: 'Grab den Schatz aus', orte: [z], zeit: 90, halten: 4, r: 2.2 })]; } },
-{ id: 'l_eis', name: 'Eis am Stil', von: 'ronny', ort: am('stadtstrand', 6, -4), kurz: 'Sieben Eis, neunzig Sekunden, dreißig Grad', ruhig: true, lohnText: 'bis 900 €', text: ['„Ich kann den Turm nicht verlassen. Vorschrift. Und mir ist warm.“', '„Sieben Leute wollen Eis. Lauf, bevor es Soße ist.“'], schluss: 'Sieben Eis, sieben Lächeln, ein Hirnfrost.', wertung: function (m) { return m.d.r > 0.4 ? 3 : m.d.r > 0.18 ? 2 : 1; },
-  schritte: function (E, m) { var c = P('stadtstrand', 0, 0), o = [[-14, -30], [10, 26], [-20, 14], [22, -14], [4, -44], [-8, 40], [26, 20]].map(function (q) { return E.freiePunkt({ x: c.x + q[0], z: c.z + q[1] }, 0.6); }), SPR = ['„Ich wollte Vanille.“ Das WAR Vanille.', '„Haben Sie auch vegan?“ Du rennst weiter.', '„Oh, Suppe!“', '„Mein Enkel sieht genauso aus wie du. Nur nett.“', '„Behalten Sie die drei Cent.“', '„Endlich! Ich lieg hier seit Mai.“', '„Ist das Erdbeere oder Sonnenbrand?“']; return [B.tun(E, function () { o.forEach(function (p) { E.passant({ x: p.x + 0.9, z: p.z }, { typ: ['m_shirt', 'w_kleid', 'w_shirt'] }); }); }), B.sammeln(E, { ziel: 'Verteil das Eis', orte: o, r: 2.2, zeit: 90, sag: [['ronny', 'Es tropft schon! RENN!']], bei: function (m2, n) { E.sp.meldung(SPR[(n - 1) % SPR.length], 2.4); } }), B.tun(E, function (m2) { m2.d.r = Math.max(0, 1 - (E.letzteUhr || 90) / 90); m2.geld = Math.round(400 + m2.d.r * 1000); })]; } },
-{ id: 'l_knolle', name: 'Knöllchen-König', von: 'klemm', ort: am('markt', -6, 7), kurz: 'Acht Falschparker, ein Block, keine Gnade', ruhig: 'anfangs', lohnText: '1.400 €', text: ['„Mein Kollege ist im Urlaub. Seit 2019.“', '„Acht Falschparker. Zettel dran, freundlich gucken, nicht diskutieren.“'], schluss: 'Frau Klemm lächelt. Es ist 14:03 Uhr. Das steht jetzt in der Akte.', wertung: function (m) { return m.zeit < 130 ? 3 : m.zeit < 200 ? 2 : 1; },
-  schritte: function (E, m) { m.geld = 1400; var kn = ['alt1', 'alt2', 'alt3'], l = []; kn.forEach(function (k, i) { [0.2, 0.5, 0.8].forEach(function (t, j) { if (l.length < 8) l.push(weg(k, t, (i + j) % 2 ? 4.4 : -4.4)); }); }); return [B.tun(E, function (m2) { var TY = ['luxus', 'klein', 'sport', 'van', 'cabrio', 'gelaende', 'limo', 'super']; m2.d.ok = 1; l.forEach(function (p, i) { E.auto(TY[i % 8], p); }); }), B.sammeln(E, { ziel: 'Steck die Zettel dran', orte: l, r: 3.6, zeit: 260, halt: true, sag: [['klemm', 'Und immer schön sagen: „Ich mach die Regeln nicht.“ Doch. Machen wir.']], bei: function (m2, n) { if (n === 3) E.sag('klemm', 'Der Weiße gehört dem Bürgermeister. Zwei Zettel.'); if (n === 6) E.sp.meldung('„ICH WAR NUR KURZ BRÖTCHEN HOLEN!“', 2.6); } }), B.kampf(E, { ziel: 'Drei Falschparker wollen diskutieren', wellen: [[{ p: P('markt', 8, 12), n: 3, waffe: 'schlaeger', wach: true }]], sag: [['klemm', 'Drei Herren möchten Widerspruch einlegen. Mündlich. Mit Schlägern.']] })]; } },
-{ id: 'l_jacht', name: 'Versicherungsfall', von: 'thorben', ort: am('jachtclub', 6, 5), kurz: 'Eine Jacht muss leider, leider sinken', ruhig: 'anfangs', lohnText: '4.000 €', text: ['„Also rein theoretisch: Wenn die ‚Papas Liebling‘ explodiert … wär das total traurig.“', '„Vier Päckchen auf den Steg, dann weg. Ich weine schon mal vor.“'], schluss: '„Papa hat eine größere gekauft“, schreibt Thorben. Mit Herzchen.', wertung: function (m) { return m.zeit < 110 ? 3 : m.zeit < 190 ? 2 : 1; },
-  schritte: function (E, m) { m.geld = 4000; var c = P('jacht', 0, -14), o = [[0, -9], [0, 0], [0, 8], [0, 14]].map(function (q) { return { x: 264, z: c.z + q[1] }; }); return [B.entschaerfen(E, { ziel: 'Leg die Päckchen auf den Steg', orte: o, zeit: 110, halten: 1.6, r: 2.2, sag: [['thorben', 'Und nicht auf den Teak treten! Ach. Egal.']] }), runter(E, { mitte: { x: 264, z: c.z + 3 }, weit: 44, zeit: 18, orte: o.concat([{ x: 270, z: c.z }, { x: 258, z: c.z + 6 }]), gross: 10 }), B.sag(E, [['thorben', 'OH NEIN! MEINE JACHT! … War das überzeugend? Da kommt Polizei. Tschüss!']]), B.sterne(E, 2), B.abhaengen(E, { ziel: 'Häng die Polizei ab' })]; } },
-{ id: 'l_zwerg', name: 'Krieg der Zwerge', von: 'moni', ort: am('kiefernau', 5, 5), kurz: 'Sechs Zwerge wechseln heimlich den Garten', ruhig: true, lohnText: '1.200 €', text: ['„Der Krause hat sechs Zwerge. Ich hab null. Vorher waren das meine.“', '„Hol sie zurück. Er geht um zehn ins Bett und steht um drei nach zehn wieder am Fenster.“'], schluss: 'Moni hat sechs Zwerge. Krause hat eine Anzeige geschrieben. An sich selbst, aus Versehen.', wertung: function (m) { return m.d.r > 0.4 ? 3 : m.d.r > 0.18 ? 2 : 1; },
-  schritte: function (E, m) { m.geld = 1200; var o = [['wvn', 0.45, 11], ['wvn', 0.65, -11], ['wvs', 0.25, 11], ['wvs', 0.45, -11], ['wvn', 0.25, 11], ['wvs', 0.65, 11]].map(function (q) { return E.freiePunkt(weg(q[0], q[1], q[2]), 0.6); }); return [B.zeit(E, 'nacht'), B.sammeln(E, { ziel: 'Klau die Zwerge zurück', orte: o, r: 2, zeit: 150, kiste: true, sag: [['moni', 'Pssst! Und lauf nicht durch die Beete. Doch. Lauf durch die Beete.']], bei: function (m2, n) { if (n === 4) E.sp.meldung('„WER IST DA DRAUSSEN? ICH HAB EINEN RASENSPRENGER!“', 2.8); } }), B.tun(E, function (m2) { m2.d.r = Math.max(0, 1 - (E.letzteUhr || 150) / 150); }), B.hin(E, { p: P('kiefernau', 5, 5), auto: 'egal', r: 5, ziel: 'Bring die Zwerge zu Moni' })]; } },
-{ id: 'l_motel', name: 'Zimmer sieben', von: 'wanda', ort: am('motel', 14, 9), kurz: 'Beweisfotos von einem heiklen Treffen', ruhig: true, lohnText: '1.800 €', text: ['„Mein Kunde sagt, seine Frau trifft jeden Mittwoch einen Mann. Im Motel. Zwei Stunden.“', '„Drei Fotos. Nicht zu nah, sonst schämt sich die Kamera.“'], schluss: 'Sie spielen Schach. Seit elf Jahren. Der Kunde ist erschüttert: Er dachte, sie kann kein Schach.', wertung: function (m) { return m.zeit < 70 ? 3 : m.zeit < 120 ? 2 : 1; },
-  schritte: function (E, m) { m.geld = 1800; var o = [E.freiePunkt(P('pool', 8, -7), 0.8), E.freiePunkt(P('motel', -14, 12), 0.8), E.freiePunkt(P('tanke', -6, 12), 0.8)]; return [B.tun(E, function () { o.forEach(function (p, i) { E.passant({ x: p.x - 0.7, z: p.z }, { h: 0, typ: ['w_kleid', 'w_mantel'] }); E.passant({ x: p.x + 0.7, z: p.z }, { h: Math.PI, typ: ['m_anzug', 'm_mantel'] }); void i; }); }), B.foto(E, { ziel: 'Fotografier die beiden', orte: o, nah: 7, fern: 22, sek: 1.8, sag: [['wanda', 'Da sind sie. Sieht nach was Ernstem aus.']], bei: function (m2, n) { if (n === 1) E.sag('wanda', 'Sie schaut ihn an. Er schaut auf den Tisch. Sie sagt … „Schach“?'); if (n === 2) E.sag('wanda', 'Er schiebt ihr was zu. Einen Umschlag? Nein. Einen Turm.'); } })]; } },
-{ id: 'l_grill', name: 'Endstation Grill', von: 'chantal', ort: am('endstation', 5, 5), kurz: 'Fleisch, Kohle, Bier und eine Meinung', ruhig: true, lohnText: 'bis 1.700 €', text: ['„Heut ist Grillabend und wir ham: einen Grill. Sonst nix.“', '„Fleisch vom Schrottplatz. Frag nicht. Kohle von der Tanke, Bier vom Flugplatz.“'], schluss: 'Das Fleisch war ein Kotflügel. Hat keiner gemerkt. Chantalle ist die Königin.', wertung: function (m) { return m.d.r > 0.35 ? 3 : m.d.r > 0.15 ? 2 : 1; },
-  schritte: function (E, m) { return [B.nimm(E, { key: 'klassiker', p: auto('endstation', -14, 10), ziel: 'Nimm Chantalles Straßenkreuzer' }), B.sammeln(E, { ziel: 'Hol Fleisch, Kohle und Bier', auto: true, halt: true, kiste: true, r: 7, zeit: 210, orte: [weg('schrott', 0.85, 3), weg('canyon', 0.75, 4), weg('flug', 0.8, 4)], bei: function (m2, n) { E.sp.meldung(['Eingeladen. Es riecht … interessant.', 'Eingeladen. Es tropft … interessant.', 'Alles an Bord. Es riecht UND tropft.'][n - 1], 2.6); if (n === 3) E.sag('chantal', 'Komm heim, der Grill ist an! Also, der Wohnwagen auch, aber der Grill ist an!'); } }), B.tun(E, function (m2) { m2.d.r = Math.max(0, 1 - (E.letzteUhr || 210) / 210); m2.geld = Math.round(900 + m2.d.r * 1400); }), B.hin(E, { p: P('endstation', 0, 0), auto: 'mission', r: 9, ziel: 'Zurück zum Wohnpark' })]; } },
-{ id: 'l_laut', name: 'Zu laut am Ostufer', von: 'karin', ort: am('ostufer', 5, 5), kurz: 'Vier Boxen, ein Nachbar, null Schlaf', ruhig: 'anfangs', lohnText: '1.500 €', text: ['„Der Nachbar hört seit Dienstag denselben Schlager. Denselben!“', '„Vier Boxen stehen in den Gärten. Zieh den Stecker. Oder zieh dem Nachbarn den Stecker.“'], schluss: 'Stille. Ein Vogel. Karin weint. Der Vogel pfeift den Schlager.', wertung: function (m) { return m.zeit < 100 ? 3 : m.zeit < 160 ? 2 : 1; },
-  schritte: function (E, m) { m.geld = 1500; var o = [['ovn', 0.3, 12], ['ovn', 0.6, -12], ['ovs', 0.3, 12], ['ovs', 0.6, -12]].map(function (q) { return E.freiePunkt(weg(q[0], q[1], q[2]), 0.7); }), e = E.freiePunkt(weg('ovs', 0.45, 9), 0.8); return [B.entschaerfen(E, { ziel: 'Zieh die vier Stecker', orte: o, zeit: 200, halten: 1.4, r: 2.4, sag: [['karin', 'Hörst du das? „Er gehört zu mir wie mein Name an der Tür.“ SEIT DIENSTAG!']], bei: function (m2, n) { if (n === 3) E.sag('karin', 'Noch eine! Ich hör schon fast meine Gedanken. Die sind auch genervt.'); } }), B.kampf(E, { ziel: 'Der Nachbar und seine Fans sind da', wellen: [[{ p: e, n: 4, waffe: ['schlaeger', 'faust', 'schlaeger', 'brechstange'], wach: true }]], sag: [['karin', 'Oh. Er hat einen Fanclub.']] })]; } },
-{ id: 'l_wurst', name: 'Wurst-Notruf', von: 'kemal', ort: am('wurst', 2, 6), kurz: 'Fünf Bestellungen quer durch die Viertel', ruhig: true, lohnText: 'bis 1.900 €', text: ['„Mein Lieferfahrer ist Riesenrad gefahren und will nicht mehr runter.“', '„Fünf Würste. Heiß raus, heiß an. Kalte Wurst ist nur ein Finger.“'], schluss: 'Fünf Würste, fünf Sterne. Einer schreibt: „Fahrer sah gefährlich aus. Senf perfekt.“', wertung: function (m) { return m.d.r > 0.35 ? 3 : m.d.r > 0.15 ? 2 : 1; },
-  schritte: function (E, m) { return [B.nimm(E, { key: 'klein', p: auto('rummel', -16, -12), ziel: 'Nimm Kemals Flitzer' }), B.sammeln(E, { ziel: 'Liefer die Würste aus', auto: true, halt: true, r: 7, zeit: 260, orte: [weg('alt1', 0.5, 0), weg('spei', 0.5, 0), weg('mar', 0.5, 0), weg('park', 0.5, 0), weg('ovs', 0.4, 0)], sag: [['kemal', 'Senf ist im Handschuhfach. Handschuhe sind im Senf. Lange Geschichte.']], bei: function (m2, n) { E.sp.meldung(['„Mit alles? Ich hab gesagt ohne alles!“', '„Du bist nicht Mehmet.“', '„Endlich! Der Hund hat schon angefangen.“', '„Stimmt so.“ Es stimmte nicht.', '„Kann ich mit Muscheln zahlen?“'][n - 1], 2.6); } }), B.tun(E, function (m2) { m2.d.r = Math.max(0, 1 - (E.letzteUhr || 260) / 260); m2.geld = Math.round(1000 + m2.d.r * 1500); })]; } },
-{ id: 'l_mafia', name: 'Die Zwergen-Mafia', von: 'pfennig', ort: am('garten', 4, 4), kurz: 'Wer entführt unschuldige Gartenzwerge?', ruhig: 'anfangs', lohnText: '5.000 €', text: ['„Vierundzwanzig Zwerge in einer Nacht. Das war kein Marder. Das war organisiert.“', '„Eine Spur führt zu den Alten Docks. Geh hin. Und trau keinem unter einem Meter.“'], schluss: 'Vierhundert Zwerge in einem Container, alle mit gefälschten Pässen. Unsere 24 sind schon verteilt – such sie auf der ganzen Karte!', wertung: function (m) { return m.zeit < 240 ? 3 : m.zeit < 380 ? 2 : 1; },
-  schritte: function (E, m) { m.geld = 5000; var d = P('docks', 0, 0); return [B.hin(E, { p: P('docks', -4, 22), auto: 'egal', r: 9, ziel: 'Fahr zu den Alten Docks', sag: [['pfennig', 'Mein Heinz-Günther stand seit 1987 an derselben Stelle! AN DERSELBEN STELLE!']] }), B.kampf(E, { ziel: 'Räum die Zwergen-Mafia ab', wellen: [[{ p: { x: d.x - 10, z: d.z + 4 }, n: 3, waffe: 'pistole' }, { p: { x: d.x + 14, z: d.z + 6 }, n: 2, waffe: 'kurzmp' }], [{ p: { x: d.x + 4, z: d.z + 14 }, n: 4, waffe: ['pumpgun', 'pistole', 'mp', 'pistole'], wach: true }]], sag: [['pfennig', 'Da! Der eine hat eine Zipfelmütze in der Tasche! MÖRDER!']] }), B.entschaerfen(E, { ziel: 'Brich die drei Kisten auf', orte: [[-8, 3], [6, 2], [16, 8]].map(function (q) { return E.freiePunkt({ x: d.x + q[0], z: d.z + q[1] }, 0.8); }), zeit: 90, halten: 2, r: 2.2, bei: function (m2, n) { E.sp.meldung(['Kiste 1: Zwerge.', 'Kiste 2: Mehr Zwerge. Sie schauen dich an.', 'Kiste 3: Mützen. Nur Mützen. Schrecklich.'][n - 1], 2.8); } }), B.sag(E, [['pfennig', 'Vierhundert Stück … Aber unsere vierundzwanzig haben sie schon versteckt. Halt die Augen offen!']])]; } },
-{ id: 'l_holz', name: 'Holz vor der Hütte', von: 'span', ort: am('saege', 4, 5), kurz: 'Zwölf Tonnen Kiefer, eine enge Straße', ruhig: true, lohnText: 'bis 1.900 €', text: ['„Zwölf Tonnen Kiefer zum Motel. Die bauen an. Oder heizen damit. Oder beides.“', '„Ich würd selber fahren, aber mein Kupplungsfinger … na ja.“'], schluss: 'Alles da, nur ein Baum fehlt. Der steht jetzt wieder. Falsch rum.', wertung: function (m) { return m.d.restK > 0.25 ? 3 : m.d.restK > 0.1 ? 2 : 1; },
-  schritte: function (E, m) { return [B.nimm(E, { key: 'lkw', p: auto('saege', 14, 12), ziel: 'Steig in den Holzlaster' }), strecke(E, { ziel: 'Bring das Holz nach Norden zum Steinbruch', ueber: [P('saege', 14, 12), { x: -620, z: -260 }, { x: -260, z: -605 }, P('bruch', 0, 6)], tempo: 11.5, puffer: 22, abstand: 95, sag: [['span', 'Planänderung! Grollmann braucht’s dringender. Er hat keine Tür mehr. Und keine Wand.']] }), B.tun(E, function (m2) { m2.geld = Math.round(1000 + m2.d.restK * 3000); })]; } }
+{ id: 'l_schatz', name: 'Käpt\u2019n Holzaugs Schatz', von: 'fiete', ort: am('leuchtturm', 6, 7), kurz: 'Eine Karte, vier Rätsel, kein Pfeil', lohnText: '8.000 \u20ac und Ärger', text: ['\u201eDie Karte hab ich beim Kartenspiel gewonnen. Käpt\u2019n Holzaug hat hier seinen Schatz versteckt.\u201c', '\u201eIch kann sie nicht lesen. Meine Brille liegt beim Schatz.\u201c'], schluss: 'Achttausend in alten Scheinen. Und Fietes Brille. Er sieht dich jetzt zum ersten Mal. \u201eAch, SO siehst du aus.\u201c', wertung: function (m) { return m.zeit < 420 ? 3 : m.zeit < 700 ? 2 : 1; },
+  schritte: function (E, m) { m.geld = 8000; var z = P('schatz', 0, 0); return [raetsel(E, { fig: 'fiete', p: P('maibaum', 0, 0), text: '\u201eSuch den bunten Mast, an dem noch nie ein Segel hing.\u201c', hilfe: 'im Dorf im Süden', tipp: 60 }), B.sag(E, [['fiete', 'Der Maibaum! Unten eingeritzt steht \u2026 \u201eElke war hier\u201c. Und das nächste Rätsel.']]), raetsel(E, { fig: 'fiete', p: P('riesenrad', 0, 2), text: '\u201eWo ein Rad sich dreht und keiner ankommt.\u201c', hilfe: 'am Kai im Osten der Stadt', tipp: 60 }), raetsel(E, { fig: 'fiete', p: P('zollturm', 0, 3), text: '\u201eWo man früher für alles zahlte und heute fürs Parken.\u201c', hilfe: 'ein Turm in der Altstadt', tipp: 60 }), raetsel(E, { fig: 'fiete', p: z, text: '\u201eZuletzt dorthin, wo Vögel schreien und Brötchen sterben.\u201c', hilfe: 'eine Insel im Südwesten', tipp: 60 }), B.sag(E, [['fiete', 'Du hast Besuch! Holzaugs Enkel! Die haben auch keinen Humor!']]), B.kampf(E, { ziel: 'Halt dir die Enkel vom Leib', wellen: [[{ p: { x: z.x + 16, z: z.z + 6 }, n: 3, waffe: 'pistole', wach: true }], [{ p: { x: z.x + 8, z: z.z + 18 }, n: 3, waffe: ['schlaeger', 'kurzmp', 'pistole'], wach: true }]] }), B.entschaerfen(E, { ziel: 'Grab den Schatz aus', orte: [z], zeit: 90, halten: 4, r: 2.2 })]; } },
+{ id: 'l_eis', name: 'Eis am Stil', von: 'ronny', ort: am('stadtstrand', 6, -4), kurz: 'Sieben Eis, neunzig Sekunden, dreißig Grad', ruhig: true, lohnText: 'bis 900 \u20ac', text: ['\u201eIch kann den Turm nicht verlassen. Vorschrift. Und mir ist warm.\u201c', '\u201eSieben Leute wollen Eis. Lauf, bevor es Soße ist.\u201c'], schluss: 'Sieben Eis, sieben Lächeln, ein Hirnfrost.', wertung: function (m) { return m.d.r > 0.4 ? 3 : m.d.r > 0.18 ? 2 : 1; },
+  schritte: function (E, m) { var c = P('stadtstrand', 0, 0), o = [[-14, -30], [10, 26], [-20, 14], [22, -14], [4, -44], [-8, 40], [26, 20]].map(function (q) { return E.freiePunkt({ x: c.x + q[0], z: c.z + q[1] }, 0.6); }), SPR = ['\u201eIch wollte Vanille.\u201c Das WAR Vanille.', '\u201eHaben Sie auch vegan?\u201c Du rennst weiter.', '\u201eOh, Suppe!\u201c', '\u201eMein Enkel sieht genauso aus wie du. Nur nett.\u201c', '\u201eBehalten Sie die drei Cent.\u201c', '\u201eEndlich! Ich lieg hier seit Mai.\u201c', '\u201eIst das Erdbeere oder Sonnenbrand?\u201c']; return [B.tun(E, function () { o.forEach(function (p) { E.passant({ x: p.x + 0.9, z: p.z }, { typ: ['m_shirt', 'w_kleid', 'w_shirt'] }); }); }), B.sammeln(E, { ziel: 'Verteil das Eis', orte: o, r: 2.2, zeit: 90, sag: [['ronny', 'Es tropft schon! RENN!']], bei: function (m2, n) { E.sp.meldung(SPR[(n - 1) % SPR.length], 2.4); } }), B.tun(E, function (m2) { m2.d.r = Math.max(0, 1 - (E.letzteUhr || 90) / 90); m2.geld = Math.round(400 + m2.d.r * 1000); })]; } },
+{ id: 'l_knolle', name: 'Knöllchen-König', von: 'klemm', ort: am('markt', -6, 7), kurz: 'Acht Falschparker, ein Block, keine Gnade', ruhig: 'anfangs', lohnText: '1.400 \u20ac', text: ['\u201eMein Kollege ist im Urlaub. Seit 2019.\u201c', '\u201eAcht Falschparker. Zettel dran, freundlich gucken, nicht diskutieren.\u201c'], schluss: 'Frau Klemm lächelt. Es ist 14:03 Uhr. Das steht jetzt in der Akte.', wertung: function (m) { return m.zeit < 130 ? 3 : m.zeit < 200 ? 2 : 1; },
+  schritte: function (E, m) { m.geld = 1400; var kn = ['alt1', 'alt2', 'alt3'], l = []; kn.forEach(function (k, i) { [0.2, 0.5, 0.8].forEach(function (t, j) { if (l.length < 8) l.push(weg(k, t, (i + j) % 2 ? 4.4 : -4.4)); }); }); return [B.tun(E, function (m2) { var TY = ['luxus', 'klein', 'sport', 'van', 'cabrio', 'gelaende', 'limo', 'super']; m2.d.ok = 1; l.forEach(function (p, i) { E.auto(TY[i % 8], p); }); }), B.sammeln(E, { ziel: 'Steck die Zettel dran', orte: l, r: 3.6, zeit: 260, halt: true, sag: [['klemm', 'Und immer schön sagen: \u201eIch mach die Regeln nicht.\u201c Doch. Machen wir.']], bei: function (m2, n) { if (n === 3) E.sag('klemm', 'Der Weiße gehört dem Bürgermeister. Zwei Zettel.'); if (n === 6) E.sp.meldung('\u201eICH WAR NUR KURZ BRÖTCHEN HOLEN!\u201c', 2.6); } }), B.kampf(E, { ziel: 'Drei Falschparker wollen diskutieren', wellen: [[{ p: P('markt', 8, 12), n: 3, waffe: 'schlaeger', wach: true }]], sag: [['klemm', 'Drei Herren möchten Widerspruch einlegen. Mündlich. Mit Schlägern.']] })]; } },
+{ id: 'l_jacht', name: 'Versicherungsfall', von: 'thorben', ort: am('jachtclub', 6, 5), kurz: 'Eine Jacht muss leider, leider sinken', ruhig: 'anfangs', lohnText: '4.000 \u20ac', text: ['\u201eAlso rein theoretisch: Wenn die \u201aPapas Liebling\u2018 explodiert \u2026 wär das total traurig.\u201c', '\u201eVier Päckchen auf den Steg, dann weg. Ich weine schon mal vor.\u201c'], schluss: '\u201ePapa hat eine größere gekauft\u201c, schreibt Thorben. Mit Herzchen.', wertung: function (m) { return m.zeit < 110 ? 3 : m.zeit < 190 ? 2 : 1; },
+  schritte: function (E, m) { m.geld = 4000; var c = P('jacht', 0, -14), o = [[0, -9], [0, 0], [0, 8], [0, 14]].map(function (q) { return { x: 264, z: c.z + q[1] }; }); return [B.entschaerfen(E, { ziel: 'Leg die Päckchen auf den Steg', orte: o, zeit: 110, halten: 1.6, r: 2.2, sag: [['thorben', 'Und nicht auf den Teak treten! Ach. Egal.']] }), runter(E, { mitte: { x: 264, z: c.z + 3 }, weit: 44, zeit: 18, orte: o.concat([{ x: 270, z: c.z }, { x: 258, z: c.z + 6 }]), gross: 10 }), B.sag(E, [['thorben', 'OH NEIN! MEINE JACHT! \u2026 War das überzeugend? Da kommt Polizei. Tschüss!']]), B.sterne(E, 2), B.abhaengen(E, { ziel: 'Häng die Polizei ab' })]; } },
+{ id: 'l_zwerg', name: 'Krieg der Zwerge', von: 'moni', ort: am('kiefernau', 5, 5), kurz: 'Sechs Zwerge wechseln heimlich den Garten', ruhig: true, lohnText: '1.200 \u20ac', text: ['\u201eDer Krause hat sechs Zwerge. Ich hab null. Vorher waren das meine.\u201c', '\u201eHol sie zurück. Er geht um zehn ins Bett und steht um drei nach zehn wieder am Fenster.\u201c'], schluss: 'Moni hat sechs Zwerge. Krause hat eine Anzeige geschrieben. An sich selbst, aus Versehen.', wertung: function (m) { return m.d.r > 0.4 ? 3 : m.d.r > 0.18 ? 2 : 1; },
+  schritte: function (E, m) { m.geld = 1200; var o = [['wvn', 0.45, 11], ['wvn', 0.65, -11], ['wvs', 0.25, 11], ['wvs', 0.45, -11], ['wvn', 0.25, 11], ['wvs', 0.65, 11]].map(function (q) { return E.freiePunkt(weg(q[0], q[1], q[2]), 0.6); }); return [B.zeit(E, 'nacht'), B.sammeln(E, { ziel: 'Klau die Zwerge zurück', orte: o, r: 2, zeit: 150, kiste: true, sag: [['moni', 'Pssst! Und lauf nicht durch die Beete. Doch. Lauf durch die Beete.']], bei: function (m2, n) { if (n === 4) E.sp.meldung('\u201eWER IST DA DRAUSSEN? ICH HAB EINEN RASENSPRENGER!\u201c', 2.8); } }), B.tun(E, function (m2) { m2.d.r = Math.max(0, 1 - (E.letzteUhr || 150) / 150); }), B.hin(E, { p: P('kiefernau', 5, 5), auto: 'egal', r: 5, ziel: 'Bring die Zwerge zu Moni' })]; } },
+{ id: 'l_motel', name: 'Zimmer sieben', von: 'wanda', ort: am('motel', 14, 9), kurz: 'Beweisfotos von einem heiklen Treffen', ruhig: true, lohnText: '1.800 \u20ac', text: ['\u201eMein Kunde sagt, seine Frau trifft jeden Mittwoch einen Mann. Im Motel. Zwei Stunden.\u201c', '\u201eDrei Fotos. Nicht zu nah, sonst schämt sich die Kamera.\u201c'], schluss: 'Sie spielen Schach. Seit elf Jahren. Der Kunde ist erschüttert: Er dachte, sie kann kein Schach.', wertung: function (m) { return m.zeit < 70 ? 3 : m.zeit < 120 ? 2 : 1; },
+  schritte: function (E, m) { m.geld = 1800; var o = [E.freiePunkt(P('pool', 8, -7), 0.8), E.freiePunkt(P('motel', -14, 12), 0.8), E.freiePunkt(P('tanke', -6, 12), 0.8)]; return [B.tun(E, function () { o.forEach(function (p, i) { E.passant({ x: p.x - 0.7, z: p.z }, { h: 0, typ: ['w_kleid', 'w_mantel'] }); E.passant({ x: p.x + 0.7, z: p.z }, { h: Math.PI, typ: ['m_anzug', 'm_mantel'] }); void i; }); }), B.foto(E, { ziel: 'Fotografier die beiden', orte: o, nah: 7, fern: 22, sek: 1.8, sag: [['wanda', 'Da sind sie. Sieht nach was Ernstem aus.']], bei: function (m2, n) { if (n === 1) E.sag('wanda', 'Sie schaut ihn an. Er schaut auf den Tisch. Sie sagt \u2026 \u201eSchach\u201c?'); if (n === 2) E.sag('wanda', 'Er schiebt ihr was zu. Einen Umschlag? Nein. Einen Turm.'); } })]; } },
+{ id: 'l_grill', name: 'Endstation Grill', von: 'chantal', ort: am('endstation', 5, 5), kurz: 'Fleisch, Kohle, Bier und eine Meinung', ruhig: true, lohnText: 'bis 1.700 \u20ac', text: ['\u201eHeut ist Grillabend und wir ham: einen Grill. Sonst nix.\u201c', '\u201eFleisch vom Schrottplatz. Frag nicht. Kohle von der Tanke, Bier vom Flugplatz.\u201c'], schluss: 'Das Fleisch war ein Kotflügel. Hat keiner gemerkt. Chantalle ist die Königin.', wertung: function (m) { return m.d.r > 0.35 ? 3 : m.d.r > 0.15 ? 2 : 1; },
+  schritte: function (E, m) { return [B.nimm(E, { key: 'klassiker', p: auto('endstation', -14, 10), ziel: 'Nimm Chantalles Straßenkreuzer' }), B.sammeln(E, { ziel: 'Hol Fleisch, Kohle und Bier', auto: true, halt: true, kiste: true, r: 7, zeit: 210, orte: [weg('schrott', 0.85, 3), weg('canyon', 0.75, 4), weg('flug', 0.8, 4)], bei: function (m2, n) { E.sp.meldung(['Eingeladen. Es riecht \u2026 interessant.', 'Eingeladen. Es tropft \u2026 interessant.', 'Alles an Bord. Es riecht UND tropft.'][n - 1], 2.6); if (n === 3) E.sag('chantal', 'Komm heim, der Grill ist an! Also, der Wohnwagen auch, aber der Grill ist an!'); } }), B.tun(E, function (m2) { m2.d.r = Math.max(0, 1 - (E.letzteUhr || 210) / 210); m2.geld = Math.round(900 + m2.d.r * 1400); }), B.hin(E, { p: P('endstation', 0, 0), auto: 'mission', r: 9, ziel: 'Zurück zum Wohnpark' })]; } },
+{ id: 'l_laut', name: 'Zu laut am Ostufer', von: 'karin', ort: am('ostufer', 5, 5), kurz: 'Vier Boxen, ein Nachbar, null Schlaf', ruhig: 'anfangs', lohnText: '1.500 \u20ac', text: ['\u201eDer Nachbar hört seit Dienstag denselben Schlager. Denselben!\u201c', '\u201eVier Boxen stehen in den Gärten. Zieh den Stecker. Oder zieh dem Nachbarn den Stecker.\u201c'], schluss: 'Stille. Ein Vogel. Karin weint. Der Vogel pfeift den Schlager.', wertung: function (m) { return m.zeit < 100 ? 3 : m.zeit < 160 ? 2 : 1; },
+  schritte: function (E, m) { m.geld = 1500; var o = [['ovn', 0.3, 12], ['ovn', 0.6, -12], ['ovs', 0.3, 12], ['ovs', 0.6, -12]].map(function (q) { return E.freiePunkt(weg(q[0], q[1], q[2]), 0.7); }), e = E.freiePunkt(weg('ovs', 0.45, 9), 0.8); return [B.entschaerfen(E, { ziel: 'Zieh die vier Stecker', orte: o, zeit: 200, halten: 1.4, r: 2.4, sag: [['karin', 'Hörst du das? \u201eEr gehört zu mir wie mein Name an der Tür.\u201c SEIT DIENSTAG!']], bei: function (m2, n) { if (n === 3) E.sag('karin', 'Noch eine! Ich hör schon fast meine Gedanken. Die sind auch genervt.'); } }), B.kampf(E, { ziel: 'Der Nachbar und seine Fans sind da', wellen: [[{ p: e, n: 4, waffe: ['schlaeger', 'faust', 'schlaeger', 'brechstange'], wach: true }]], sag: [['karin', 'Oh. Er hat einen Fanclub.']] })]; } },
+{ id: 'l_wurst', name: 'Wurst-Notruf', von: 'kemal', ort: am('wurst', 2, 6), kurz: 'Fünf Bestellungen quer durch die Viertel', ruhig: true, lohnText: 'bis 1.900 \u20ac', text: ['\u201eMein Lieferfahrer ist Riesenrad gefahren und will nicht mehr runter.\u201c', '\u201eFünf Würste. Heiß raus, heiß an. Kalte Wurst ist nur ein Finger.\u201c'], schluss: 'Fünf Würste, fünf Sterne. Einer schreibt: \u201eFahrer sah gefährlich aus. Senf perfekt.\u201c', wertung: function (m) { return m.d.r > 0.35 ? 3 : m.d.r > 0.15 ? 2 : 1; },
+  schritte: function (E, m) { return [B.nimm(E, { key: 'klein', p: auto('rummel', -16, -12), ziel: 'Nimm Kemals Flitzer' }), B.sammeln(E, { ziel: 'Liefer die Würste aus', auto: true, halt: true, r: 7, zeit: 260, orte: [weg('alt1', 0.5, 0), weg('spei', 0.5, 0), weg('mar', 0.5, 0), weg('park', 0.5, 0), weg('ovs', 0.4, 0)], sag: [['kemal', 'Senf ist im Handschuhfach. Handschuhe sind im Senf. Lange Geschichte.']], bei: function (m2, n) { E.sp.meldung(['\u201eMit alles? Ich hab gesagt ohne alles!\u201c', '\u201eDu bist nicht Mehmet.\u201c', '\u201eEndlich! Der Hund hat schon angefangen.\u201c', '\u201eStimmt so.\u201c Es stimmte nicht.', '\u201eKann ich mit Muscheln zahlen?\u201c'][n - 1], 2.6); } }), B.tun(E, function (m2) { m2.d.r = Math.max(0, 1 - (E.letzteUhr || 260) / 260); m2.geld = Math.round(1000 + m2.d.r * 1500); })]; } },
+{ id: 'l_mafia', name: 'Die Zwergen-Mafia', von: 'pfennig', ort: am('garten', 4, 4), kurz: 'Wer entführt unschuldige Gartenzwerge?', ruhig: 'anfangs', lohnText: '5.000 \u20ac', text: ['\u201eVierundzwanzig Zwerge in einer Nacht. Das war kein Marder. Das war organisiert.\u201c', '\u201eEine Spur führt zu den Alten Docks. Geh hin. Und trau keinem unter einem Meter.\u201c'], schluss: 'Vierhundert Zwerge in einem Container, alle mit gefälschten Pässen. Unsere 24 sind schon verteilt \u2013 such sie auf der ganzen Karte!', wertung: function (m) { return m.zeit < 240 ? 3 : m.zeit < 380 ? 2 : 1; },
+  schritte: function (E, m) { m.geld = 5000; var d = P('docks', 0, 0); return [B.hin(E, { p: P('docks', -4, 22), auto: 'egal', r: 9, ziel: 'Fahr zu den Alten Docks', sag: [['pfennig', 'Mein Heinz-Günther stand seit 1987 an derselben Stelle! AN DERSELBEN STELLE!']] }), B.kampf(E, { ziel: 'Räum die Zwergen-Mafia ab', wellen: [[{ p: { x: d.x - 10, z: d.z + 4 }, n: 3, waffe: 'pistole' }, { p: { x: d.x + 14, z: d.z + 6 }, n: 2, waffe: 'kurzmp' }], [{ p: { x: d.x + 4, z: d.z + 14 }, n: 4, waffe: ['pumpgun', 'pistole', 'mp', 'pistole'], wach: true }]], sag: [['pfennig', 'Da! Der eine hat eine Zipfelmütze in der Tasche! MÖRDER!']] }), B.entschaerfen(E, { ziel: 'Brich die drei Kisten auf', orte: [[-8, 3], [6, 2], [16, 8]].map(function (q) { return E.freiePunkt({ x: d.x + q[0], z: d.z + q[1] }, 0.8); }), zeit: 90, halten: 2, r: 2.2, bei: function (m2, n) { E.sp.meldung(['Kiste 1: Zwerge.', 'Kiste 2: Mehr Zwerge. Sie schauen dich an.', 'Kiste 3: Mützen. Nur Mützen. Schrecklich.'][n - 1], 2.8); } }), B.sag(E, [['pfennig', 'Vierhundert Stück \u2026 Aber unsere vierundzwanzig haben sie schon versteckt. Halt die Augen offen!']])]; } },
+{ id: 'l_holz', name: 'Holz vor der Hütte', von: 'span', ort: am('saege', 4, 5), kurz: 'Zwölf Tonnen Kiefer, eine enge Straße', ruhig: true, lohnText: 'bis 1.900 \u20ac', text: ['\u201eZwölf Tonnen Kiefer zum Motel. Die bauen an. Oder heizen damit. Oder beides.\u201c', '\u201eIch würd selber fahren, aber mein Kupplungsfinger \u2026 na ja.\u201c'], schluss: 'Alles da, nur ein Baum fehlt. Der steht jetzt wieder. Falsch rum.', wertung: function (m) { return m.d.restK > 0.25 ? 3 : m.d.restK > 0.1 ? 2 : 1; },
+  schritte: function (E, m) { return [B.nimm(E, { key: 'lkw', p: auto('saege', 14, 12), ziel: 'Steig in den Holzlaster' }), strecke(E, { ziel: 'Bring das Holz nach Norden zum Steinbruch', ueber: [P('saege', 14, 12), { x: -620, z: -260 }, { x: -260, z: -605 }, P('bruch', 0, 6)], tempo: 11.5, puffer: 22, abstand: 95, sag: [['span', 'Planänderung! Grollmann braucht\u2019s dringender. Er hat keine Tür mehr. Und keine Wand.']] }), B.tun(E, function (m2) { m2.geld = Math.round(1000 + m2.d.restK * 3000); })]; } }
 ];
 // Reihenfolge wie auf einer Rundreise; doppelte Kennungen (Neuladen) vermeiden
 JOBS.forEach(function (j) { if (!S.NEBEN.some(function (q) { return q.id === j.id; })) { j.land = true; S.NEBEN.push(j); } });
@@ -12719,19 +12739,19 @@ Object.assign(S.FIGUREN, {
   b_gerste: { name: 'Frau Gerste', rolle: 'Unterwegs mit Huhn Helga', alt: 0.5, a: { typ: 'w_jacke', haut: '#d9a07e', oben: '#5a7a4a', zweit: '#c9b48a', unten: '#3a4a5e', schuh: '#3a3428', frisur: 'w_zopfseite', haar: '#8a5a34', dick: 1.15 } },
   b_toni: { name: 'Taschen-Toni', rolle: 'Nett. Zu nett.', a: { typ: 'm_anzug', haut: '#c98f68', oben: '#3a4660', unten: '#2b3346', schuh: '#17130f', frisur: 'm_zurueck', haar: '#17120f', bart: 0.35 } },
   b_willi: { name: 'Wett-Willi', rolle: 'Wettet auf alles, sogar auf sich', alt: 0.55, a: { typ: 'm_anzug', haut: '#e0a98a', oben: '#8a2f3a', unten: '#3a3c42', schuh: '#2a1c14', frisur: 'm_kappe', haar: '#7a6a50', hut: '#4a4038', bart: 0.7, bartNetz: 'schnauzer', dick: 1.2 } },
-  b_kolben: { name: 'Herr Kolbenfresser', rolle: 'Hatte „nur kurz“ ein Geräusch', alt: 0.5, a: { typ: 'm_shirt', haut: '#e3b092', oben: '#4a6a8a', unten: '#4a4038', schuh: '#2a2420', frisur: 'm_scheitel', haar: '#6b5138', bart: 0.3 } },
+  b_kolben: { name: 'Herr Kolbenfresser', rolle: 'Hatte \u201enur kurz\u201c ein Geräusch', alt: 0.5, a: { typ: 'm_shirt', haut: '#e3b092', oben: '#4a6a8a', unten: '#4a4038', schuh: '#2a2420', frisur: 'm_scheitel', haar: '#6b5138', bart: 0.3 } },
   b_klimper: { name: 'Frau Klimper', rolle: 'Vermisst ihre Handtasche', alt: 0.7, a: { typ: 'w_mantel', haut: '#e8bd9b', oben: '#b8372c', unten: '#2b2f3a', schuh: '#1b1a1a', frisur: 'w_bob', haar: '#b5aec2' } },
   b_flink: { name: 'Flinker Finn', rolle: 'Findet Dinge, bevor sie weg sind', a: { typ: 'm_hoodie', haut: '#dba883', oben: '#2b2e34', zweit: '#4a4e56', unten: '#33373e', schuh: '#e2e0da', frisur: 'm_kurz', haar: '#8a4a26' } }
 });
 
-// Wohin wollen die Leute? (Ort, „nach …“)
+// Wohin wollen die Leute? (Ort, \u201enach \u2026\u201c)
 var WOHIN = [['camp', 'zum Campingplatz'], ['saege', 'zum Sägewerk'], ['motel', 'zum Motel'], ['flug', 'zum alten Flugplatz'], ['schrott', 'zum Schrottplatz'], ['dorf', 'nach Hinterdupfing'], ['strand', 'zum Sonnenstrand'], ['hafen', 'nach Krabbenbüttel'], ['kap', 'zum Kap Geldsack'], ['end', 'zum Wohnpark Endstation'], ['west', 'nach Kiefernau'], ['ost', 'zum Ostufer'], ['alt', 'in die Altstadt'], ['stadtstrand', 'zum Stadtstrand'], ['marina', 'zum Jachthafen'], ['docks', 'zu den Alten Docks']];
 
 // Mitfahrer: ein = beim Einsteigen, mit = unterwegs, gut/mies = am Ziel; regel(B, dt, v, sag) verändert B.laune (0..1) und B.extra
 var MIT = {
   hilde: { fig: 'b_hilde', ein: 'Einmal {wohin}, junger Mensch. Und gib Gas, ich bin 86.', wunsch: 'Fahr schnell!', start: 0.45, mit: ['Mein Rollator hat mehr Zug.', 'Bremsen ist was für Leute mit Zukunft.', 'Huch. Das Gebiss ist noch drin. Weiter!'], gut: 'Das war besser als jede Kur. Hier, vom Bingo.', mies: 'Zu Fuß wär ich schneller gewesen. Mit der Hüfte.', regel: function (B, dt, v) { B.laune += (v > 19 ? 0.05 : v < 9 ? -0.025 : 0.008) * dt; } },
   braut: { fig: 'b_braut', ein: 'Schnell, {wohin}! Er steht noch am Altar. Der Pfarrer auch.', wunsch: 'Schnell weg, bevor sie es merken!', start: 1, mit: ['Mein Kleid hängt in der Tür. Fahr trotzdem.', 'Er heißt Detlef. Mehr musst du nicht wissen.', 'Die Torte war vierstöckig. Um die tut es mir leid.'], gut: 'Frei! Hier, das war für die Band.', mies: 'Meine Schwiegermutter hat uns zu Fuß überholt.', regel: function (B, dt) { B.laune -= dt / (40 + B.weit / 9); } },
-  stumm: { fig: 'b_stumm', ein: '…', wunsch: 'Er zeigt {wohin}. Glaubst du.', start: 0.8, mit: ['… (Er zieht an einem unsichtbaren Seil.)', '… (Er sitzt jetzt in einer unsichtbaren Kiste. In deinem Auto.)', '… (Er kurbelt ein Fenster herunter, das es nicht gibt.)'], gut: '… (Er bezahlt mit unsichtbarem Geld.)', mies: '… (Das war sehr laut für einen Pantomimen.)', ende: 'Im Fußraum lag zum Glück auch echtes: ', regel: function (B, dt, v, k) { if (k.bums) B.laune -= 0.15; } },
+  stumm: { fig: 'b_stumm', ein: '\u2026', wunsch: 'Er zeigt {wohin}. Glaubst du.', start: 0.8, mit: ['\u2026 (Er zieht an einem unsichtbaren Seil.)', '\u2026 (Er sitzt jetzt in einer unsichtbaren Kiste. In deinem Auto.)', '\u2026 (Er kurbelt ein Fenster herunter, das es nicht gibt.)'], gut: '\u2026 (Er bezahlt mit unsichtbarem Geld.)', mies: '\u2026 (Das war sehr laut für einen Pantomimen.)', ende: 'Im Fußraum lag zum Glück auch echtes: ', regel: function (B, dt, v, k) { if (k.bums) B.laune -= 0.15; } },
   kevin: { fig: 'b_kevin', ein: 'Leute, ich sitz bei einem ECHTEN Gangster! Er fährt mich {wohin}!', wunsch: 'Mach was fürs Video: rammen, springen, rasen!', start: 0.2, mit: ['Der Chat will, dass du was rammst. Ich sag nur, was der Chat sagt.', 'Zwölf Zuschauer! Einer davon ist nicht meine Mutter!', 'Mach mal einen Drift. Für Mandy aus Bielefeld.'], gut: 'Neunzehn Zuschauer! Ich bin berühmt! Hier, dein Anteil.', mies: 'Vier haben abgeschaltet. Einer davon war ich.', regel: function (B, dt, v, k) { B.laune -= 0.006 * dt; if (k.bums) B.laune += 0.2; if (k.luft) B.laune += 0.5 * dt; if (v > 27) B.laune += 0.03 * dt; } },
   eilig: { fig: 'b_eilig', ein: '{wohin}. Keine Fragen. Die Tasche ist vom Yoga.', wunsch: 'Er wird gesucht. Du jetzt auch.', start: 1, mal: 3.2, mit: ['Die Blauen? Die wollen bestimmt zu dir.', 'Das in der Tasche ist eine Yogamatte. Eine sehr eckige.', 'Links. Oder rechts. Hauptsache weg.'], gut: 'Für Yoga zahlt man nie genug. Du hast mich nie gesehen.', mies: 'Mein Bewährungshelfer fährt besser.', los: function (E, U) { if (U.P && U.P.plus) { U.P.plus(); U.P.plus(); } }, regel: function (B, dt, v, k) { if (k.bums) B.laune -= 0.06; } },
   klaus: { fig: 'b_klaus', ein: '{wohin}. Anschnallen, Spiegel, Schulterblick. Und höchstens 70!', wunsch: 'Höchstens 70 km/h, nichts anfahren', start: 1, mit: ['Zehn und zwei. Die Hände auf zehn und zwei.', 'Schön vorausschauend. Mir kommen gleich die Tränen.', 'In 41 Jahren hat bei mir keiner bestanden. Keiner!'], gut: 'Bestanden! Nach 41 Jahren der Erste. Ich muss mich setzen.', mies: 'Durchgefallen. Wie alle.', regel: function (B, dt, v, k) { if (k.bums) { B.laune -= 0.18; k.ruf(['Das war ein Poller. Der hatte Vorfahrt.', 'Fuß! Vom! Gas!', 'Sechs, setzen. Du sitzt ja schon.']); } if (v > 20.5) { B.laune -= 0.05 * dt; k.ruf(['Zu schnell! Im Herzen ist immer Dreißiger-Zone!', 'Ich hab hier auch eine Bremse! Hab ich nicht? Hab ich nicht!']); } } },
@@ -12739,16 +12759,16 @@ var MIT = {
   toni: { fig: 'b_toni', ein: 'Sehr freundlich! {wohin}, bitte. Schöne Jacke. Tiefe Taschen.', wunsch: 'Er ist wirklich sehr nett', start: 1, mit: ['Hübsche Uhr. Also: hattest du nicht mal eine?', 'Ich mach was mit Menschen. Meistens von hinten.', 'Lehn dich ruhig zurück. Noch ein Stück. Danke.'], gut: 'Danke fürs Mitnehmen. Und fürs Mitnehmenlassen!', mies: 'Danke! Für alles. Wirklich alles.', regel: function () {} }
 };
 var KOFFER = {
-  geld: { t: 'Im Koffer: 400 € und ein Zettel: „Nicht wieder liegen lassen, Dieter.“', g: 400 },
-  gebiss: { t: 'Im Koffer: 43 Gebisse. Alle lächeln. Ein Zahnarzt zahlt dir 180 €.', g: 180 },
+  geld: { t: 'Im Koffer: 400 \u20ac und ein Zettel: \u201eNicht wieder liegen lassen, Dieter.\u201c', g: 400 },
+  gebiss: { t: 'Im Koffer: 43 Gebisse. Alle lächeln. Ein Zahnarzt zahlt dir 180 \u20ac.', g: 180 },
   bowle: { t: 'Im Koffer: vier Molotow-Cocktails und ein Rezept für Bowle.', w: 'molotow', n: 4 },
-  katze: { t: 'Im Koffer: eine Katze. Sie guckt dich an, legt 50 € hin und geht.', g: 50 },
-  tick: { t: 'Tick … tick … tick …' }
+  katze: { t: 'Im Koffer: eine Katze. Sie guckt dich an, legt 50 \u20ac hin und geht.', g: 50 },
+  tick: { t: 'Tick \u2026 tick \u2026 tick \u2026' }
 };
 var WETTE = {
-  tempo: { frage: function (B) { return 'Ich setz 500 €, dass deine Kiste in 16 Sekunden keine ' + B.soll + ' km/h schafft. Verlierst du, krieg ich 200 €.'; }, ziel: function (B) { return 'Fahr ' + B.soll + ' km/h'; }, zeit: 16 },
-  zurueck: { frage: function () { return 'Vorwärts kann jeder. 500 €, dass du in 20 Sekunden keine 70 Meter rückwärts schaffst. Sonst krieg ich 200 €.'; }, ziel: function (B) { return 'Fahr rückwärts: noch ' + Math.max(0, Math.ceil(70 - B.wert)) + ' m'; }, zeit: 20 },
-  kreisel: { frage: function () { return '500 €, dass du dich in 15 Sekunden nicht dreimal im Kreis drehen kannst, ohne dass dir schlecht wird. Sonst krieg ich 200 €.'; }, ziel: function (B) { return 'Dreh Kreise: ' + Math.min(3, Math.floor(B.wert / 6.283)) + ' von 3'; }, zeit: 15 }
+  tempo: { frage: function (B) { return 'Ich setz 500 \u20ac, dass deine Kiste in 16 Sekunden keine ' + B.soll + ' km/h schafft. Verlierst du, krieg ich 200 \u20ac.'; }, ziel: function (B) { return 'Fahr ' + B.soll + ' km/h'; }, zeit: 16 },
+  zurueck: { frage: function () { return 'Vorwärts kann jeder. 500 \u20ac, dass du in 20 Sekunden keine 70 Meter rückwärts schaffst. Sonst krieg ich 200 \u20ac.'; }, ziel: function (B) { return 'Fahr rückwärts: noch ' + Math.max(0, Math.ceil(70 - B.wert)) + ' m'; }, zeit: 20 },
+  kreisel: { frage: function () { return '500 \u20ac, dass du dich in 15 Sekunden nicht dreimal im Kreis drehen kannst, ohne dass dir schlecht wird. Sonst krieg ich 200 \u20ac.'; }, ziel: function (B) { return 'Dreh Kreise: ' + Math.min(3, Math.floor(B.wert / 6.283)) + ' von 3'; }, zeit: 15 }
 };
 var BEUTE = ['Drin waren: ein Ziegelstein, drei Bonbons und die Mordwaffe von 1987.', 'Drin waren: 40 Rabattmarken und ein lebender Krebs.', 'Drin war noch eine Handtasche. Und darin noch eine.', 'Drin war Pfefferspray. Er hätte nur sprühen müssen.'];
 
@@ -12759,18 +12779,18 @@ S.baueBegegnungen = function (E) {
   function st() { return E.ST.begeg || (E.ST.begeg = {}); }
   function anzahl() { var s = st(); return alleK.filter(function (k) { return s[k]; }).length; }
   function geld(n) { E.ST.geld = Math.max(0, E.ST.geld + n); E.merken(); }
-  function zaehle() { var s = st(), vor = anzahl(); s[B.id] = (s[B.id] || 0) + 1; var n = anzahl(); if (n > vor && n === 10) { geld(1000); return ' · Abzeichen „Menschenkenner“ · +1.000 €'; } if (n > vor && n === alleK.length) { geld(5000); return ' · Abzeichen „Kennt jeden“ · +5.000 €'; } E.merken(); return ''; }
+  function zaehle() { var s = st(), vor = anzahl(); s[B.id] = (s[B.id] || 0) + 1; var n = anzahl(); if (n > vor && n === 10) { geld(1000); return ' · Abzeichen \u201eMenschenkenner\u201c · +1.000 \u20ac'; } if (n > vor && n === alleK.length) { geld(5000); return ' · Abzeichen \u201eKennt jeden\u201c · +5.000 \u20ac'; } E.merken(); return ''; }
   function sag(k, t) { E.sag(k, t); }
   function meld(t, s) { E.sp.meldung(t, s || 4); }
 
-  // ── kleine Tafel oben links (wie bei Aufträgen) ──
+  // \u2500\u2500 kleine Tafel oben links (wie bei Aufträgen) \u2500\u2500
   var tafel = document.createElement('div'), root = document.querySelector('.st'), stapel = root && root.querySelector('.st-stapel'); tafel.className = 'sa-ziel sa-bg st-glas'; tafel.innerHTML = '<b></b><span></span><small></small><div class="sa-balken" style="display:none"><i></i></div>';
   if (stapel) stapel.insertBefore(tafel, stapel.firstChild); else if (root) root.appendChild(tafel);
   var tB = tafel.children[0], tS = tafel.children[1], tK = tafel.children[2], tL = tafel.children[3], tI = tL.firstChild;
   function zeig(titel, text, klein, k) { tafel.classList.add('sa-zeig'); [[tB, titel], [tS, text], [tK, klein || '']].forEach(function (q) { var t = q[1]; if (q[0].dataset.t !== t) { q[0].dataset.t = t; q[0].textContent = t; q[0].style.display = t ? '' : 'none'; } }); tL.style.display = k == null ? 'none' : 'block'; if (k != null) { tI.style.width = Math.round(klemm(k, 0, 1) * 100) + '%'; tI.style.background = k > 0.55 ? '#7ddc6a' : k > 0.28 ? '#f2b84a' : '#ff5a48'; } }
   function zeigWeg() { tafel.classList.remove('sa-zeig'); }
 
-  // ── Pappschild der Mitfahrer ──
+  // \u2500\u2500 Pappschild der Mitfahrer \u2500\u2500
   var schild = null, sC = null, sX = null, sT = null;
   function schildAn(x, z, text) {
     if (!schild) { sC = document.createElement('canvas'); sC.width = 256; sC.height = 128; sX = sC.getContext('2d'); sT = new T.CanvasTexture(sC); sT.colorSpace = T.SRGBColorSpace; sT.anisotropy = 4; schild = new T.Group(); var br = new T.Mesh(new T.BoxGeometry(1.3, 0.66, 0.035), new T.MeshStandardMaterial({ map: sT, roughness: 0.95 })), st0 = new T.Mesh(new T.CylinderGeometry(0.022, 0.022, 1.0, 6), new T.MeshStandardMaterial({ color: 0x8a6a42, roughness: 0.9 })); br.position.set(0, 0.92, 0.03); br.rotation.x = -0.5; st0.position.y = 0.5; br.castShadow = st0.castShadow = true; schild.add(st0, br); W.szene.add(schild); }
@@ -12778,7 +12798,7 @@ S.baueBegegnungen = function (E) {
   }
   function schildWeg() { if (schild) schild.visible = false; }
 
-  // ── Wo? Am Straßenrand, außer Sicht, möglichst in Fahrtrichtung ──
+  // \u2500\u2500 Wo? Am Straßenrand, außer Sicht, möglichst in Fahrtrichtung \u2500\u2500
   function imBild(x, z) { var FE = W.fenster && W.fenster.stand && W.fenster.stand()[W.fenster.stand().length - 1]; if (!FE || FE.vx == null) return Math.hypot(x - SP.x, z - SP.z) < 55; return Math.abs(x - FE.vx) < FE.hx + 3 && Math.abs(z - FE.vz) < FE.hz + 3; }
   function platz(min, max, aufStrasse) {
     var c = G.auto, v = c ? Math.hypot(c.vx, c.vz) : 0;
@@ -12797,7 +12817,7 @@ S.baueBegegnungen = function (E) {
   function reiseziel() { var l = WOHIN.slice(), b = null; while (l.length) { var i = rnd() * l.length | 0, q = l.splice(i, 1)[0], o = LD.orte.filter(function (a) { return a.k === q[0]; })[0]; if (!o) continue; var d = Math.hypot(o.x - SP.x, o.z - SP.z); if (d < 230 || d > 760) continue; var p = strPunkt(o.x, o.z); if (!p) continue; b = { x: p.x, z: p.z, n: o.n, wohin: q[1], d: d }; break; } return b; }
   function kmh(v) { return Math.round(v * 3.6); }
 
-  // ── Anfang und Ende ──
+  // \u2500\u2500 Anfang und Ende \u2500\u2500
   function neu() {
     var auto = G.auto && !G.auto.wrack && !G.auto.typ.kette, s = st(), l = alleK.filter(function (k) { var t = k.split(':')[0]; return auto ? true : t === 'dieb' || t === 'koffer'; }).filter(function (k) { return k !== letzte && k.split(':')[0] !== letzte.split(':')[0]; }), min = Math.min.apply(null, l.map(function (k) { return s[k] || 0; }));
     l = l.filter(function (k) { return (s[k] || 0) <= min + (rnd() < 0.2 ? 1 : 0); }); if (!l.length) return false; return leg(wahl(l));
@@ -12805,7 +12825,7 @@ S.baueBegegnungen = function (E) {
   function leg(id, wo) {
     var t = id.split(':'), typ = t[0], k = t[1], p = wo || platz(typ === 'dieb' || typ === 'koffer' ? 42 : 60, typ === 'dieb' || typ === 'koffer' ? 85 : 125, typ === 'panne'); if (!p) return false;
     B = { id: id, typ: typ, k: k, x: p.x, z: p.z, t: 0, ph: 'wartet' };
-    if (typ === 'mit') { var f = MIT[k]; B.f = f; B.q = E.gast(f.fig, p, -Math.PI / 2); if (!B.q) { B = null; return false; } B.q.ruhe = true; schildAn(p.x + (rnd() < 0.5 ? 1.05 : -1.05), p.z + 0.15, k === 'stumm' ? '…' : k === 'braut' ? 'WEG HIER' : k === 'eilig' ? 'YOGA' : k === 'kevin' ? 'LIVE!' : k === 'hilde' ? 'ZÜGIG BITTE' : wahl(['MITNEHMEN', 'BITTE', 'RICHTUNG DA'])); }
+    if (typ === 'mit') { var f = MIT[k]; B.f = f; B.q = E.gast(f.fig, p, -Math.PI / 2); if (!B.q) { B = null; return false; } B.q.ruhe = true; schildAn(p.x + (rnd() < 0.5 ? 1.05 : -1.05), p.z + 0.15, k === 'stumm' ? '\u2026' : k === 'braut' ? 'WEG HIER' : k === 'eilig' ? 'YOGA' : k === 'kevin' ? 'LIVE!' : k === 'hilde' ? 'ZÜGIG BITTE' : wahl(['MITNEHMEN', 'BITTE', 'RICHTUNG DA'])); }
     else if (typ === 'dieb') { B.o = E.gast('b_klimper', p, -Math.PI / 2); var w = rnd() * 6.283, f2 = freiBei(p.x + Math.cos(w) * 3.4, p.z + Math.sin(w) * 3.4) || p; B.q = E.gast('b_flink', f2, 0, { heilig: false }); if (!B.o || !B.q) { ende(); return false; } B.q.ruhe = true; }
     else if (typ === 'panne') { B.c = GQ.wagen(wahl(['kombi', 'klein', 'limo']), p.x, p.z, p.h, { steht: true }); B.c.story = true; B.c.dreck = 0.5; var np = { x: p.x + p.nx * (p.halb * 0.5 + 1.5), z: p.z + p.nz * (p.halb * 0.5 + 1.5) }; B.q = E.gast('b_kolben', np, -Math.PI / 2); if (!B.q) { ende(); return false; } B.q.ruhe = true; B.sx = p.x; B.sz = p.z; }
     else if (typ === 'wette') { B.w = WETTE[k]; B.q = E.gast('b_willi', p, -Math.PI / 2); if (!B.q) { B = null; return false; } B.q.ruhe = true; schildAn(p.x + 0.95, p.z + 0.15, 'WETTEN?'); }
@@ -12818,7 +12838,7 @@ S.baueBegegnungen = function (E) {
     if (!B) return; var b = B; B = null; zeigWeg(); schildWeg(); if (b.wp && E.wegpunkt === b.wp) E.wegpunkt = b.wpAlt || null; [b.q, b.o].forEach(function (q) { heim(q); }); if (b.c && b.c !== G.auto) { b.c.story = false; } uhr = pause == null ? 80 + rnd() * 70 : pause;
   }
 
-  // ── Dieb ──
+  // \u2500\u2500 Dieb \u2500\u2500
   function rennt(q, dt, v) {
     B.ru = (B.ru || 0) - dt; if (q.zustand !== 'amt') return; if (q.gehZu && B.ru > 0) return; B.ru = 1.6 + rnd() * 1.2; var best = null, bw = -1e9, wg = Math.atan2(q.z - SP.z, q.x - SP.x);
     for (var i = 0; i < 14; i++) { var a = wg + (i / 13 - 0.5) * 4.6 * (i % 2 ? 1 : 0.6), l = 0, x = q.x, z = q.z; for (; l < 22; l += 2) { var nx = q.x + Math.cos(a) * (l + 2), nz = q.z + Math.sin(a) * (l + 2); if (W.schieb(nx, nz, 0.35) || Math.abs(nx) > 940 || Math.abs(nz) > 940) break; x = nx; z = nz; } if (l < 4) continue; var w = Math.hypot(x - SP.x, z - SP.z) + l * 0.5 + rnd() * 5; if (w > bw) { bw = w; best = { x: x, z: z }; } }
@@ -12838,7 +12858,7 @@ S.baueBegegnungen = function (E) {
     if (B.typ === 'mit') {
       if (B.ph === 'wartet') {
         E.marke(q.x, q.z, 1.1, 'freund', 3); E.punkt(q.x, q.z, 'freund', true);
-        if (d < 26) zeig(S.FIGUREN[B.f.fig].name, c ? 'Will mitfahren – halt daneben an' : 'Will mitfahren – du brauchst ein Auto', S.FIGUREN[B.f.fig].rolle); else if (tafel.classList.contains('sa-zeig')) zeigWeg();
+        if (d < 26) zeig(S.FIGUREN[B.f.fig].name, c ? 'Will mitfahren \u2013 halt daneben an' : 'Will mitfahren \u2013 du brauchst ein Auto', S.FIGUREN[B.f.fig].rolle); else if (tafel.classList.contains('sa-zeig')) zeigWeg();
         if (c && d < 7.5 && v < 2) { B.ph = 'ein'; B.t2 = 0; q.gehZu = { x: c.x, z: c.z, v: 2.8, halt: 1.9 }; }
       } else if (B.ph === 'ein') {
         B.t2 += dt; if (E.raus(q)) { ende(); return; } if (!c || v > 4) { B.ph = 'wartet'; q.gehZu = null; if (c && !B.he) { B.he = 1; sag(B.f.fig, 'He! Warte doch!'); } return; } if (q.gehZu) { q.gehZu.x = c.x; q.gehZu.z = c.z; }
@@ -12849,15 +12869,15 @@ S.baueBegegnungen = function (E) {
       } else if (B.ph === 'fahrt') {
         var f = B.f, dz = Math.hypot(B.z.x - SP.x, B.z.z - SP.z), n = S.FIGUREN[f.fig].name; B.ru0 = (B.ru0 || 0) - dt; E.wegpunkt = B.wp;
         if (B.auto.wrack || B.auto.weg) { sag(f.fig, 'Ich nehm dann doch den Bus.'); meld(n + ' steigt aus. Aus dem, was noch da ist.'); ende(); return; }
-        if (c && c !== B.auto) { B.auto = c; B.schad = c.schaden; sag(f.fig, 'Ach, wir wechseln. Auch schön.'); } if (!c) { B.ohne += dt; zeig(n, 'Steig wieder ein – dein Fahrgast wartet', ''); if (B.ohne > 25) { sag(f.fig, 'So. Mir reicht es. Ich laufe.'); ende(); } return; } B.ohne = 0;
+        if (c && c !== B.auto) { B.auto = c; B.schad = c.schaden; sag(f.fig, 'Ach, wir wechseln. Auch schön.'); } if (!c) { B.ohne += dt; zeig(n, 'Steig wieder ein \u2013 dein Fahrgast wartet', ''); if (B.ohne > 25) { sag(f.fig, 'So. Mir reicht es. Ich laufe.'); ende(); } return; } B.ohne = 0;
         var sch = c.schaden - B.schad; if (sch > 0) c.schaden -= sch * 0.65;   // mit Fahrgast hält der Wagen mehr aus
         var dreh = Math.abs(wrap(c.h - B.h0)) / Math.max(dt, 0.001); B.schad = c.schaden; B.h0 = c.h; B.dreh = (B.dreh || 0) + (dreh - (B.dreh || 0)) * Math.min(1, dt * 5); kn.bums = sch > 0.12; kn.luft = c.luft > 0.35; kn.dreh = B.dreh; kn.ruf = function (l) { if (B.ru0 > 0) return; B.ru0 = 7; sag(f.fig, l[B.rn = ((B.rn == null ? -1 : B.rn) + 1) % l.length]); B.mu = Math.max(B.mu, 6); };
         f.regel(B, dt, v, kn); B.laune = klemm(B.laune, 0, 1); if (v > 3 && (B.mu -= dt) < 0 && B.nr < f.mit.length) { B.mu = 11 + rnd() * 5; sag(f.fig, f.mit[B.nr++]); }
         zeig(n, dz < 60 ? 'Halt beim gelben Ring an' : B.wunsch, 'Ziel: ' + B.z.n, B.laune); E.marke(B.z.x, B.z.z, 5.5, 'ziel', 5); E.punkt(B.z.x, B.z.z, 'ziel', true);
         if (dz < 12 && v < 2.5) {
           var gut = B.laune > 0.4, lohn = Math.round((90 + B.weit * 0.65) * (0.35 + B.laune * 0.9) * (f.mal || 1) / 10) * 10, a = c.h + Math.PI / 2, pl = freiBei(c.x - Math.sin(c.h) * 2.2, c.z - Math.cos(c.h) * 2.2) || { x: c.x, z: c.z + 2.4 }; void a; if (Tn.tuer) Tn.tuer(); sag(f.fig, gut ? f.gut : f.mies); B.q = E.gast(f.fig, pl, 0, B.k === 'toni' ? { heilig: false } : null);
-          if (B.k === 'toni' && B.q) { B.raub = Math.min(E.ST.geld, 200); geld(-B.raub); if (E.wegpunkt === B.wp) E.wegpunkt = B.wpAlt || null; B.wp = null; B.ph = 'jagd'; B.jt = 0; B.ru = 0; meld('Moment … deine Brieftasche ist weg! −' + B.raub + ' €. Hinterher!', 5); return; }
-          geld(lohn); if (Tn.nimm) Tn.nimm(); meld((f.ende || (gut ? 'Sehr zufriedener Fahrgast: ' : 'Eher unzufriedener Fahrgast: ')) + '+' + lohn + ' €' + zaehle(), 5); ende();
+          if (B.k === 'toni' && B.q) { B.raub = Math.min(E.ST.geld, 200); geld(-B.raub); if (E.wegpunkt === B.wp) E.wegpunkt = B.wpAlt || null; B.wp = null; B.ph = 'jagd'; B.jt = 0; B.ru = 0; meld('Moment \u2026 deine Brieftasche ist weg! \u2212' + B.raub + ' \u20ac. Hinterher!', 5); return; }
+          geld(lohn); if (Tn.nimm) Tn.nimm(); meld((f.ende || (gut ? 'Sehr zufriedener Fahrgast: ' : 'Eher unzufriedener Fahrgast: ')) + '+' + lohn + ' \u20ac' + zaehle(), 5); ende();
         }
       }
     } else if (B.typ === 'dieb' && B.ph === 'wartet') {
@@ -12868,35 +12888,35 @@ S.baueBegegnungen = function (E) {
         E.marke(w.x, w.z, 2.6, 'freund', 3); E.punkt(w.x, w.z, 'freund', true); if ((B.rau = (B.rau || 0) - dt) < 0 && d < 90 && FX.rauch) { B.rau = 0.16; FX.rauch(w.x + Math.cos(w.h) * w.typ.L * 0.36, 1, w.z - Math.sin(w.h) * w.typ.L * 0.36, 1, false, 0.55); }
         if (w.wrack || w.weg || w === G.auto) { sag('b_kolben', w === G.auto ? 'Nimm ihn! Nimm ihn mit! Viel Spaß!' : 'Das war mein Auto. War.'); zaehle(); ende(); return; }
         var ms = Math.hypot(w.x - B.sx, w.z - B.sz); B.sx = w.x; B.sz = w.z; if (ms < 2) B.m = (B.m || 0) + ms; if (c && U.ein && U.ein.m > 0.5 && Math.hypot(w.x - c.x, w.z - c.z) < (w.typ.L + c.typ.L) / 2 + 0.3) B.m = (B.m || 0) + dt * 0.7; if (d < 24 && !B.hallo) { B.hallo = 1; sag('b_kolben', 'Er springt nicht an! Schieb mich mal, mit der Stoßstange. Aber zärtlich!'); } if (d < 45) zeig('Liegengeblieben', 'Schieb den Wagen mit deinem Auto an', 'noch ' + Math.max(0, Math.ceil(8 - (B.m || 0))) + ' m', Math.max(0.04, (B.m || 0) / 8)); else zeigWeg();
-        if (B.m >= 8) { { var ok = w.schaden < 4; geld(ok ? 350 : 80); if (Tn.nimm) Tn.nimm(); sag('b_kolben', 'Er läuft! Er LÄUFT! Moment … ich bin noch draußen!'); meld((ok ? 'Angeschoben: +350 €' : 'Angeschoben, aber der Kofferraum ist jetzt vorn: +80 €') + zaehle(), 5); B.ph = 'fort'; B.t2 = 0; zeigWeg(); w.zustand = 'jagd'; w.modus = 'pfad'; w.vx = Math.cos(w.h) * 3; w.vz = -Math.sin(w.h) * 3; w.fahrer = true; w.durch = true; var zi = reiseziel() || { x: 0, z: 0 }; w.pfad = GQ.pfad(w.x, w.z, zi.x, zi.z); w.pi = 0; w.tempo0 = 11; } }
+        if (B.m >= 8) { { var ok = w.schaden < 4; geld(ok ? 350 : 80); if (Tn.nimm) Tn.nimm(); sag('b_kolben', 'Er läuft! Er LÄUFT! Moment \u2026 ich bin noch draußen!'); meld((ok ? 'Angeschoben: +350 \u20ac' : 'Angeschoben, aber der Kofferraum ist jetzt vorn: +80 \u20ac') + zaehle(), 5); B.ph = 'fort'; B.t2 = 0; zeigWeg(); w.zustand = 'jagd'; w.modus = 'pfad'; w.vx = Math.cos(w.h) * 3; w.vz = -Math.sin(w.h) * 3; w.fahrer = true; w.durch = true; var zi = reiseziel() || { x: 0, z: 0 }; w.pfad = GQ.pfad(w.x, w.z, zi.x, zi.z); w.pi = 0; w.tempo0 = 11; } }
       } else { B.t2 += dt; if (!E.raus(q)) q.gehZu = { x: w.x, z: w.z, v: 4.4, halt: 3.4 }; if (B.t2 > 14 || w.wrack || w.weg || w === G.auto) { GQ.weg(w); if (w !== G.auto && !w.wrack && !w.weg && !imBild(w.x, w.z)) { w.weg = true; A.freigeben(w); } B.c = null; ende(); } }
     } else if (B.typ === 'koffer') {
-      if (B.ph === 'wartet') { E.kiste(B.x, B.z, 1.15); E.marke(B.x, B.z, 0.9, 'ziel', 2.4); E.punkt(B.x, B.z, 'ziel', true); if (d < (c ? 3 : 1.7) && v < 9) { r = KOFFER[B.k]; if (B.k === 'tick') { B.ph = 'tick'; B.t2 = 3.4; meld(r.t + ' Lauf!', 3); return; } if (r.g) geld(r.g); if (r.w) V.geben(r.w, r.n); if (Tn.nimm) Tn.nimm(); meld(r.t + (r.g ? ' +' + r.g + ' €' : '') + zaehle(), 6); ende(); } }
-      else { E.kiste(B.x, B.z, 1.15); E.marke(B.x, B.z, 6, 'feind', 2); B.pi = (B.pi || 0) - dt; if (B.pi < 0) { B.pi = 0.12 + B.t2 * 0.16; if (Tn.klick) Tn.klick(2); } if ((B.t2 -= dt) < 0) { U.knall(B.x, W.bodenHoehe(B.x, B.z) + 0.6, B.z, 6, 0.8, null, true); var z1 = zaehle(); geld(150); meld('Der Wecker war kaputt. Der Rest offenbar nicht. In der Asche: 150 €' + z1, 5); ende(); } }
+      if (B.ph === 'wartet') { E.kiste(B.x, B.z, 1.15); E.marke(B.x, B.z, 0.9, 'ziel', 2.4); E.punkt(B.x, B.z, 'ziel', true); if (d < (c ? 3 : 1.7) && v < 9) { r = KOFFER[B.k]; if (B.k === 'tick') { B.ph = 'tick'; B.t2 = 3.4; meld(r.t + ' Lauf!', 3); return; } if (r.g) geld(r.g); if (r.w) V.geben(r.w, r.n); if (Tn.nimm) Tn.nimm(); meld(r.t + (r.g ? ' +' + r.g + ' \u20ac' : '') + zaehle(), 6); ende(); } }
+      else { E.kiste(B.x, B.z, 1.15); E.marke(B.x, B.z, 6, 'feind', 2); B.pi = (B.pi || 0) - dt; if (B.pi < 0) { B.pi = 0.12 + B.t2 * 0.16; if (Tn.klick) Tn.klick(2); } if ((B.t2 -= dt) < 0) { U.knall(B.x, W.bodenHoehe(B.x, B.z) + 0.6, B.z, 6, 0.8, null, true); var z1 = zaehle(); geld(150); meld('Der Wecker war kaputt. Der Rest offenbar nicht. In der Asche: 150 \u20ac' + z1, 5); ende(); } }
     } else if (B.typ === 'wette') {
-      if (B.ph === 'wartet') { E.marke(q.x, q.z, 1.1, 'freund', 3); E.punkt(q.x, q.z, 'freund', true); if (d < 26) zeig('Wett-Willi', c ? 'Will wetten – halt daneben an' : 'Will wetten – komm mit einem Auto wieder', 'Gewinn 500 € · Einsatz 200 €'); else zeigWeg();
-        if (c && d < 7.5 && v < 2) { B.ph = 'frage'; B.soll = Math.max(75, Math.round(c.typ.vmax * 3.6 * 0.82 / 5) * 5); zeigWeg(); E.wahl('b_willi', 'Wetten, dass nicht?', B.w.frage(B), 'Wette gilt!', 'Heute nicht', function (x) { if (!B || B.typ !== 'wette') return; if (x !== 'a') { sag('b_willi', 'Feigling! 10 € wett ich, dass du mir nachtrauerst.'); ende(); return; } B.ph = 'los'; B.t2 = B.w.zeit; B.wert = 0; B.h0 = G.auto ? G.auto.h : 0; B.lx = SP.x; B.lz = SP.z; sag('b_willi', 'Und … los!'); }); } }
+      if (B.ph === 'wartet') { E.marke(q.x, q.z, 1.1, 'freund', 3); E.punkt(q.x, q.z, 'freund', true); if (d < 26) zeig('Wett-Willi', c ? 'Will wetten \u2013 halt daneben an' : 'Will wetten \u2013 komm mit einem Auto wieder', 'Gewinn 500 \u20ac · Einsatz 200 \u20ac'); else zeigWeg();
+        if (c && d < 7.5 && v < 2) { B.ph = 'frage'; B.soll = Math.max(75, Math.round(c.typ.vmax * 3.6 * 0.82 / 5) * 5); zeigWeg(); E.wahl('b_willi', 'Wetten, dass nicht?', B.w.frage(B), 'Wette gilt!', 'Heute nicht', function (x) { if (!B || B.typ !== 'wette') return; if (x !== 'a') { sag('b_willi', 'Feigling! 10 \u20ac wett ich, dass du mir nachtrauerst.'); ende(); return; } B.ph = 'los'; B.t2 = B.w.zeit; B.wert = 0; B.h0 = G.auto ? G.auto.h : 0; B.lx = SP.x; B.lz = SP.z; sag('b_willi', 'Und \u2026 los!'); }); } }
       else if (B.ph === 'frage') { if (B.t > 400) ende(); B.fr = (B.fr || 0) + dt; if (B.fr > 1.5 && !E.offen()) ende(20); }
       else { B.t2 -= dt; var vor = c ? c.vx * Math.cos(c.h) - c.vz * Math.sin(c.h) : 0; if (B.k === 'tempo') B.wert = kmh(v) / B.soll; else if (B.k === 'zurueck') { if (vor < -0.5) B.wert += -vor * dt; } else if (c) { if (v > 2) B.wert += wrap(c.h - B.h0); B.h0 = c.h; }
         var wa = Math.abs(B.wert), anteil = B.k === 'tempo' ? wa : B.k === 'zurueck' ? wa / 70 : wa / 18.85; if (B.k === 'kreisel') { var mer = B.wert; B.wert = wa; zeig('Wette', B.w.ziel(B), E.uhrT(B.t2), anteil); B.wert = mer; } else zeig('Wette', B.w.ziel(B), E.uhrT(B.t2) + (B.k === 'tempo' ? ' · ' + kmh(v) + ' km/h' : ''), anteil);
-        if (anteil >= 1) { geld(500); if (Tn.nimm) Tn.nimm(); sag('b_willi', wahl(['Das war Rückenwind!', 'Ich verlange eine Zeitlupe!', 'Gut. Dann wette ich, dass du das NICHT nochmal schaffst.'])); meld('Wette gewonnen: +500 €' + zaehle(), 5); ende(); }
-        else if (B.t2 < 0) { var wg = Math.min(200, E.ST.geld); geld(-wg); sag('b_willi', wahl(['Danke! Das geht direkt in die nächste Wette.', 'Kopf hoch. Ich hab schon ein Haus verloren. Es war nicht meins.'])); meld('Wette verloren: −' + wg + ' €' + zaehle(), 5); ende(); } }
+        if (anteil >= 1) { geld(500); if (Tn.nimm) Tn.nimm(); sag('b_willi', wahl(['Das war Rückenwind!', 'Ich verlange eine Zeitlupe!', 'Gut. Dann wette ich, dass du das NICHT nochmal schaffst.'])); meld('Wette gewonnen: +500 \u20ac' + zaehle(), 5); ende(); }
+        else if (B.t2 < 0) { var wg = Math.min(200, E.ST.geld); geld(-wg); sag('b_willi', wahl(['Danke! Das geht direkt in die nächste Wette.', 'Kopf hoch. Ich hab schon ein Haus verloren. Es war nicht meins.'])); meld('Wette verloren: \u2212' + wg + ' \u20ac' + zaehle(), 5); ende(); } }
     }
     if (B && B.ph === 'jagd') {
       q = B.q; if (B.typ === 'dieb') zeig('Haltet den Dieb!', G.auto ? 'Fahr ihm nach oder steig aus und schnapp ihn' : 'Schnapp ihn dir', Math.round(Math.hypot(q.x - SP.x, q.z - SP.z)) + ' m'); else zeig('Taschen-Toni', 'Hol dir deine Brieftasche zurück', Math.round(Math.hypot(q.x - SP.x, q.z - SP.z)) + ' m');
       r = jagd(q, dt); if (!r) return; q.gehZu = null; var gibt = B.typ === 'dieb' ? 300 : (B.raub || 0) + 500;
       if (r === 'weg') { meld(B.typ === 'dieb' ? 'Er ist weg. Die Handtasche auch.' : 'Weg ist er. Mit deinem Geld und deiner Würde.', 4); if (B.typ === 'dieb') sag('b_klimper', 'Na toll. Früher waren die Gangster schneller.'); zaehle(); ende(); return; }
       geld(gibt); if (Tn.nimm) Tn.nimm(); if (r === 'da') sag(B.typ === 'dieb' ? 'b_flink' : 'b_toni', B.typ === 'dieb' ? wahl(['Ist ja gut! Ich wollte sie zurückgeben. Nächstes Jahr.', 'Ich hab die nur gehalten! Sehr schnell gehalten!']) : 'Respekt. Hier, deine. Und die von drei anderen.');
-      meld((B.typ === 'dieb' ? BEUTE[beutenr++ % BEUTE.length] + ' +' : 'Brieftasche zurück, plus Fundsachen: +') + gibt + ' €' + zaehle(), 6); ende();
+      meld((B.typ === 'dieb' ? BEUTE[beutenr++ % BEUTE.length] + ' +' : 'Brieftasche zurück, plus Fundsachen: +') + gibt + ' \u20ac' + zaehle(), 6); ende();
     }
   }
   function imBildLaut() { return imBild(B.o.x, B.o.z); }
   E.extra.push(tick);
-  E.sammel.push(function () { return { k: 'begeg', n: 'Begegnungen', zahl: anzahl(), von: alleK.length, d: 'Einfach herumfahren – sie finden dich', immer: true, ziele: B && B.ph === 'wartet' ? [{ x: B.x, z: B.z, n: 'Begegnung' }] : [], hinText: 'Da wartet gerade jemand' }; });
+  E.sammel.push(function () { return { k: 'begeg', n: 'Begegnungen', zahl: anzahl(), von: alleK.length, d: 'Einfach herumfahren \u2013 sie finden dich', immer: true, ziele: B && B.ph === 'wartet' ? [{ x: B.x, z: B.z, n: 'Begegnung' }] : [], hinText: 'Da wartet gerade jemand' }; });
   E.begegnung = { stand: function () { return B ? { id: B.id, ph: B.ph, x: Math.round(B.q ? B.q.x : B.x), z: Math.round(B.q ? B.q.z : B.z), laune: B.laune, ziel: B.z ? [Math.round(B.z.x), Math.round(B.z.z), B.z.n] : null } : { uhr: Math.round(uhr) }; }, leg: function (id, wo) { if (B) ende(0); return leg(id, wo); }, alle: alleK, ende: ende, uhr: function (s) { uhr = s; } };
 };
 })();
-;/* Neon-City, Holzzäune: Wer mit Tempo dagegenfährt, bricht durch – Latten fliegen, der Zaun kippt um.
+;/* Neon-City, Holzzäune: Wer mit Tempo dagegenfährt, bricht durch \u2013 Latten fliegen, der Zaun kippt um.
    Die Zäune stecken im großen Holz-Netz der Orte (stadt-land-orte.js, W.zaeune = Pfosten mit Richtung). Hier werden nur deren Ecken verschoben.
    S.baueZaeune(E) wird am Ende von S.baueAuftraege aufgerufen. Weit weg vom Spieler stehen die Zäune nach einer Weile wieder. */
 (function () {
@@ -12911,7 +12931,7 @@ S.baueZaeune = function (E) {
   W.szene.traverse(function (m) { if (!m.isMesh || m.isInstancedMesh || !m.geometry.attributes.position || !(MAT && m.material === MAT.holzL)) return; var p = m.geometry.attributes.position, a = p.array, n = netze.length; netze.push(p); for (var v = 0; v < p.count; v++) { if (a[v * 3 + 1] > 2.2) continue; var k = key(a[v * 3], a[v * 3 + 2]); if (!felder.has(k)) continue; var l = felder.get(k); if (!l) felder.set(k, l = []); l.push(n, v); } });
   if (!netze.length) return;
 
-  // ── fliegende Latten ──
+  // \u2500\u2500 fliegende Latten \u2500\u2500
   var LN = 18, latten = [], lm = new T.InstancedMesh(new T.BoxGeometry(0.85, 0.035, 0.1), new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), LN), mx = new T.Matrix4(), qu = new T.Quaternion(), eu = new T.Euler(), po = new T.Vector3(), eins = new T.Vector3(1, 1, 1), fa = new T.Color(), ln = 0; lm.castShadow = true; lm.frustumCulled = false; lm.count = LN; lm.visible = false; W.szene.add(lm);
   for (i = 0; i < LN; i++) { latten.push({ t: 0 }); mx.makeScale(0, 0, 0); lm.setMatrixAt(i, mx); lm.setColorAt(i, fa.setRGB(0.6, 0.45, 0.3)); }
   function latte(x, z, vx, vz, hell) { var o = latten[ln], n = ln; ln = (ln + 1) % LN; o.t = 5; o.x = x; o.z = z; o.y = 0.5 + Math.random() * 0.4; o.vx = vx * (0.5 + Math.random() * 0.6) + (Math.random() - 0.5) * 5; o.vz = vz * (0.5 + Math.random() * 0.6) + (Math.random() - 0.5) * 5; o.vy = 2.5 + Math.random() * 4; o.a = Math.random() * 6; o.b = Math.random() * 6; o.da = (Math.random() - 0.5) * 18; o.db = (Math.random() - 0.5) * 14; var h = hell ? 0.78 + Math.random() * 0.12 : 0.36 + Math.random() * 0.2; lm.setColorAt(n, fa.setRGB(h, h * (hell ? 0.98 : 0.74), h * (hell ? 0.92 : 0.5))); lm.instanceColor.needsUpdate = true; }
@@ -12945,8 +12965,8 @@ S.baueZaeune = function (E) {
   E.zaeune = { zahl: Z.length, kaputt: KAPUTT };
 };
 })();
-;/* Neon-City, Autoknacker: Jedes Auto lässt sich klauen – und jede Sorte zählt für die Sammlung.
-   Was sonst nur selten vorbeifährt (Bus, Müllwagen, Bierlaster, Leichenwagen, SEK …), steht an festen Plätzen in der Welt
+;/* Neon-City, Autoknacker: Jedes Auto lässt sich klauen \u2013 und jede Sorte zählt für die Sammlung.
+   Was sonst nur selten vorbeifährt (Bus, Müllwagen, Bierlaster, Leichenwagen, SEK \u2026), steht an festen Plätzen in der Welt
    und kommt dort wieder, solange es noch fehlt. S.baueKlau(E) wird am Ende von S.baueAuftraege aufgerufen. */
 (function () {
 'use strict';
@@ -12958,7 +12978,7 @@ S.baueKlau = function (E) {
   function st() { return E.ST.autos || (E.ST.autos = {}); }
   function zahl() { var s = st(), n = 0; ALLE.forEach(function (k) { if (s[k]) n++; }); return n; }
 
-  // ── feste Plätze für die seltenen Stücke: Schlüssel, Name, Anker, Mindestabstand vom Anker ──
+  // \u2500\u2500 feste Plätze für die seltenen Stücke: Schlüssel, Name, Anker, Mindestabstand vom Anker \u2500\u2500
   var FEST = [['doett', 'Plörringer-Bierlaster', 'wirt', 28], ['hosch', 'Hosch-Edelbierlaster', 'rummel', 12], ['muell', 'Müllwagen', 'schrott', 9], ['bus', 'Stadtbus', 'haltestelle', 7], ['bestatter', 'Leichenwagen', 'friedhof', 8], ['pol_zivil', 'Zivilstreife', 'motel', 8], ['pol_bus', 'Polizei-Mannschaftswagen', 'docks', 9], ['pol_sek', 'SEK-Panzerwagen', 'flug', 10], ['taxi', 'Taxi', 'strand', 8], ['rettung', 'Rettungswagen', 'rettung', 8]];
   function typ(k) { return A.typen.filter(function (t) { return t.key === k || t.marke === k; })[0]; }
   function frei(x, z, h, L, B) {
@@ -12978,15 +12998,15 @@ S.baueKlau = function (E) {
   }
   FEST.forEach(function (f) { stelle(f, true); });
 
-  // ── zählen ──
+  // \u2500\u2500 zählen \u2500\u2500
   function neu(c) {
     var n = c.typ.name, s = st(); if (ALLE.indexOf(n) < 0) return; if (s[n]) { s[n]++; return; }
-    s[n] = 1; var z = zahl(), lohn = GELD, extra = ''; if (z === 10) { lohn += 1000; extra = ' · Abzeichen „Langfinger“'; } else if (z === 20) { lohn += 2500; extra = ' · Abzeichen „Autoschieber“'; } else if (z === ALLE.length) { lohn += 10000; extra = ' · Abzeichen „Hat sie alle“'; }
-    E.ST.geld += lohn; E.merken(); E.sp.meldung('🚗 ' + n + ' geknackt – ' + z + ' von ' + ALLE.length + extra + ' · +' + lohn.toLocaleString('de-DE') + '\u00a0€', extra ? 6 : 4);
+    s[n] = 1; var z = zahl(), lohn = GELD, extra = ''; if (z === 10) { lohn += 1000; extra = ' · Abzeichen \u201eLangfinger\u201c'; } else if (z === 20) { lohn += 2500; extra = ' · Abzeichen \u201eAutoschieber\u201c'; } else if (z === ALLE.length) { lohn += 10000; extra = ' · Abzeichen \u201eHat sie alle\u201c'; }
+    E.ST.geld += lohn; E.merken(); E.sp.meldung('\ud83d\ude97 ' + n + ' geknackt \u2013 ' + z + ' von ' + ALLE.length + extra + ' · +' + lohn.toLocaleString('de-DE') + '\u00a0\u20ac', extra ? 6 : 4);
   }
-  // ── was die Leute sagen, wenn sie plötzlich auf der Straße sitzen ──
-  var S1 = ['Der Tank ist leer! Ha!', 'Die Handbremse klemmt. Nur so als Tipp.', 'Da liegt noch mein Döner auf dem Rücksitz!', 'Nehmen Sie bitte auch gleich die Raten mit?', 'Mein Navi lügt. Sie werden schon sehen.', 'Das Auto gehört meiner Schwiegermutter. Viel Glück.', 'Ich hatte gerade gesaugt!', 'Und wer holt jetzt die Kinder ab? … Na gut, danke.', 'Der zieht nach links! Immer nach links!', 'Kann ich wenigstens meine CD haben? Track sieben!', 'Zweiter Diebstahl diese Woche. Man gewöhnt sich dran.', 'Bitte blinken Sie. Einer muss es ja tun.'],
-    S2 = { polizei: ['Halt! Das ist … das ist mein Dienstwagen!', 'Zentrale? Ich laufe. Fragt nicht.', 'Das gibt Papierkram bis Ostern!'], taxi: ['Das Taxameter läuft weiter!', 'Zwölf achtzig wären das dann!'], bus: ['Nächster Halt: Körperverletzung!', 'Die Fahrgäste müssen bis zur Endstation!'], lkw: ['Vorsicht mit der Ladung! Das ist Bier!', 'Ich hab Lieferfrist bis zwölf!'], muell: ['Den wollen Sie? Riechen Sie mal!'], bestatter: ['Hinten bitte leise. Der Herr ruht.'], rettung: ['Ich brauch einen Krankenwagen! … Oh.'], feuer: ['Wehe, Sie spielen mit dem Blaulicht!'] };
+  // \u2500\u2500 was die Leute sagen, wenn sie plötzlich auf der Straße sitzen \u2500\u2500
+  var S1 = ['Der Tank ist leer! Ha!', 'Die Handbremse klemmt. Nur so als Tipp.', 'Da liegt noch mein Döner auf dem Rücksitz!', 'Nehmen Sie bitte auch gleich die Raten mit?', 'Mein Navi lügt. Sie werden schon sehen.', 'Das Auto gehört meiner Schwiegermutter. Viel Glück.', 'Ich hatte gerade gesaugt!', 'Und wer holt jetzt die Kinder ab? \u2026 Na gut, danke.', 'Der zieht nach links! Immer nach links!', 'Kann ich wenigstens meine CD haben? Track sieben!', 'Zweiter Diebstahl diese Woche. Man gewöhnt sich dran.', 'Bitte blinken Sie. Einer muss es ja tun.'],
+    S2 = { polizei: ['Halt! Das ist \u2026 das ist mein Dienstwagen!', 'Zentrale? Ich laufe. Fragt nicht.', 'Das gibt Papierkram bis Ostern!'], taxi: ['Das Taxameter läuft weiter!', 'Zwölf achtzig wären das dann!'], bus: ['Nächster Halt: Körperverletzung!', 'Die Fahrgäste müssen bis zur Endstation!'], lkw: ['Vorsicht mit der Ladung! Das ist Bier!', 'Ich hab Lieferfrist bis zwölf!'], muell: ['Den wollen Sie? Riechen Sie mal!'], bestatter: ['Hinten bitte leise. Der Herr ruht.'], rettung: ['Ich brauch einen Krankenwagen! \u2026 Oh.'], feuer: ['Wehe, Sie spielen mit dem Blaulicht!'] };
   S.klauSpruch = function (c) { if (!S.sag) return; var l = c.typ.polizei ? S2.polizei : S2[c.typ.key] || S1; S.sag(c.typ.polizei ? 'Polizist' : 'Fahrer', l[Math.random() * l.length | 0]); };
   E.extra.push(function (dt) {
     if (G.auto !== alt) { alt = G.auto; if (alt) neu(alt); }
@@ -12999,7 +13019,7 @@ S.baueKlau = function (E) {
   E.klau = { alle: ALLE, fest: FEST.map(function (f) { return [f[1], f.p && Math.round(f.p.x), f.p && Math.round(f.p.z)]; }), zahl: zahl };
 };
 })();
-;/* Neon-City – Lackierer „Klecks“: neue Farbe, Beulen raus, und die Polizei sucht das falsche Auto.
+;/* Neon-City \u2013 Lackierer \u201eKlecks\u201c: neue Farbe, Beulen raus, und die Polizei sucht das falsche Auto.
    Feste Plätze in der Stadt und im Umland, bunter Punkt auf der Karte. S.baueLackierer(E) wird am Ende von S.baueAuftraege aufgerufen. */
 (function () {
 'use strict';
@@ -13007,16 +13027,16 @@ var S = window.Stadt = window.Stadt || {};
 S.baueLackierer = function (E) {
   var T = window.THREE, U = E.U, W = U.W, G = U.G, SP = U.SP, A = U.A, P = U.P, Tn = U.Tn, LD = W.land, ST = LD && LD.stelle, PREIS = 100, tx = E.sp.meldung;
   var FARBEN = ['#b3201c', '#1d4a96', '#2e6b3a', '#d8a400', '#c6500c', '#3b3f46', '#7a2f6b', '#e8e4da', '#0e7c86'], orte = [], zu = false, warten = 0, drin = false, gesagt = 0, seit = 0;
-  // ── Plätze: in der Stadt am Straßenrand, draußen auf einer freien Fläche neben der Straße ──
+  // \u2500\u2500 Plätze: in der Stadt am Straßenrand, draußen auf einer freien Fläche neben der Straße \u2500\u2500
   [[0, 2, 'N'], [4, 1, 'N'], [2, 3, 'S'], [5, 3, 'S'], [1, 5, 'S']].forEach(function (a) { var p = E.str(a[0], a[1], a[2], 0); orte.push({ x: p.x, z: p.z, stadt: true, seite: a[2] }); });
   function frei(x, z) { for (var a = -3; a <= 3; a += 1.5) for (var b = -4; b <= 2; b += 2) if (W.schieb(x + a, z + b, 0.5) || LD.strasse(x + a, z + b)) return false; return !E.klau || !E.klau.fest.some(function (f) { return f[1] != null && Math.hypot(f[1] - x, f[2] - z) < 11; }); }
   if (ST) ['tanke', 'haltestelle', 'saege', 'flug', 'schrott', 'hafen', 'kaptor', 'markt', 'funkmast', 'kiefernau', 'ostufer'].forEach(function (k) {
     var a = ST[k]; if (!a) return; var ax = a[0] != null ? a[0] : a.x, az = a[1] != null ? a[1] : a.z, b = null; for (var weit = 8; weit < 18 && !b; weit += 4) for (var r = 7; r < 90 && !b; r += 3) for (var i = 0; i < 24 && !b; i++) { var w = i / 24 * 6.283, x = ax + Math.cos(w) * r, z = az + Math.sin(w) * r, d = LD.abstand(x, z); if (d > 1.2 && d < weit && frei(x, z)) b = { x: x, z: z }; } if (b) orte.push(b); });
-  // ── Schild: steht hinter dem Ring, Schrift nach Süden (dort ist die Kamera) ──
+  // \u2500\u2500 Schild: steht hinter dem Ring, Schrift nach Süden (dort ist die Kamera) \u2500\u2500
   var c = document.createElement('canvas'); c.width = 512; c.height = 256; (function () {
     var x = c.getContext('2d'); x.fillStyle = '#1d2229'; x.fillRect(0, 0, 512, 256); var v = x.createLinearGradient(0, 0, 0, 200); v.addColorStop(0, '#2b323c'); v.addColorStop(1, '#1a1e25'); x.fillStyle = v; x.fillRect(10, 10, 492, 190);
     ['#d43a2f', '#e8a21c', '#3f9b4c', '#2f7fd4', '#8f3fb0'].forEach(function (f, i) { x.fillStyle = f; x.fillRect(10 + i * 98.4, 176, 98.6, 24); for (var n = 0; n < 2; n++) { var px = 30 + i * 98 + n * 40, l = 14 + (i * 37 + n * 23) % 26; x.fillRect(px, 198, 11, l); x.beginPath(); x.arc(px + 5.5, 198 + l, 5.5, 0, 7); x.fill(); } });
-    x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#f6f1e6'; x.font = '900 66px "Arial Black", Arial, sans-serif'; x.fillText('LACKIERER', 256, 62, 470); x.fillStyle = '#ffc83e'; x.font = '700 40px "Segoe UI", Arial, sans-serif'; x.fillText('Klecks & Sohn · 100 €', 256, 132, 460);
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#f6f1e6'; x.font = '900 66px "Arial Black", Arial, sans-serif'; x.fillText('LACKIERER', 256, 62, 470); x.fillStyle = '#ffc83e'; x.font = '700 40px "Segoe UI", Arial, sans-serif'; x.fillText('Klecks & Sohn · 100 \u20ac', 256, 132, 460);
   })();
   var tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 4;
   var brett = new T.InstancedMesh(new T.PlaneGeometry(3.4, 1.7).rotateX(-0.22).translate(0, 2.35, 0), new T.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.34, roughness: 0.6, alphaTest: 0.5 }), orte.length), pf = new T.InstancedMesh(new T.CylinderGeometry(0.055, 0.07, 3.1, 8).translate(0, 1.55, 0), new T.MeshStandardMaterial({ color: 0x3a3f47, roughness: 0.45, metalness: 0.7 }), orte.length * 2), FE = [0xd43a2f, 0xe8a21c, 0x2f7fd4], ei = new T.InstancedMesh(new T.CylinderGeometry(0.19, 0.16, 0.34, 14).translate(0, 0.17, 0), new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0.2 }), orte.length * 3), mx = new T.Matrix4(), co = new T.Color();
@@ -13029,15 +13049,15 @@ S.baueLackierer = function (E) {
   function streichen(a) {
     zu = true; E.blende(function () {
       var hatte = P.stern, l = FARBEN.filter(function (f) { return f !== a.lack; }), pr = Math.min(PREIS, E.ST.geld || 0); a.lack = l[Math.random() * l.length | 0]; if (a.rgb) { co.set(a.lack); a.rgb = [co.r, co.g, co.b]; } a.dreck = 0; a.schaden = 0; a.brennt = 0; E.ST.geld = Math.max(0, (E.ST.geld || 0) - pr); E.merken(); P.weg(); if (Tn.nimm) Tn.nimm();
-      tx(hatte ? '🎨 Neue Farbe! Sie suchen das falsche Auto. −' + pr + '\u00a0€' : '🎨 Frisch lackiert und ausgebeult. −' + pr + '\u00a0€', 3.4); zu = false; drin = true; });
+      tx(hatte ? '\ud83c\udfa8 Neue Farbe! Sie suchen das falsche Auto. \u2212' + pr + '\u00a0\u20ac' : '\ud83c\udfa8 Frisch lackiert und ausgebeult. \u2212' + pr + '\u00a0\u20ac', 3.4); zu = false; drin = true; });
   }
   E.extra.push(function (dt) {
-    seit = P.stern ? seit + dt : 0; var n = naechster(); if (!n) return; var a = G.auto, v = a ? Math.hypot(a.vx, a.vz) : SP.tempo || 0, mission = E.Q && E.Q.schritt && E.Q.schritt.zu !== undefined;   // im Auftrag „Abhängen“ gibt es einen eigenen Ring
+    seit = P.stern ? seit + dt : 0; var n = naechster(); if (!n) return; var a = G.auto, v = a ? Math.hypot(a.vx, a.vz) : SP.tempo || 0, mission = E.Q && E.Q.schritt && E.Q.schritt.zu !== undefined;   // im Auftrag \u201eAbhängen\u201c gibt es einen eigenen Ring
     if (mission && E.Q.schritt.p && Math.hypot(E.Q.schritt.p.x - n.o.x, E.Q.schritt.p.z - n.o.z) < 8) return;
     if (P.stern && !mission) E.punkt(n.o.x, n.o.z, 'farbe', true);
     if (n.d < 60) { E.marke(n.o.x, n.o.z, P.stern ? 4 : 2.6, 'farbe', P.stern ? 4 : 0); if (!P.stern) E.punkt(n.o.x, n.o.z, 'farbe'); }
     if (n.d > 5.5) { drin = false; warten = 0; return; } if (zu || drin || G.tot > 0) return;
-    if (!a) { if (P.stern && n.d < 4 && gesagt <= 0) { gesagt = 12; tx('🎨 Komm mit einem Auto wieder, dann bist du sie los.', 3); } gesagt -= dt; return; }
+    if (!a) { if (P.stern && n.d < 4 && gesagt <= 0) { gesagt = 12; tx('\ud83c\udfa8 Komm mit einem Auto wieder, dann bist du sie los.', 3); } gesagt -= dt; return; }
     if (a.typ.kette || a.wrack || a.brennt > 0) return; if (P.stern) { if (v < 8 && seit > 5) streichen(a); return; }
     if (v < 1.5) { warten += dt; if (warten > 1.3) streichen(a); } else warten = 0;   // ohne Fahndung erst, wenn man wirklich stehen bleibt
   });

@@ -5,8 +5,14 @@
    "n" = neues Spiel (der Knopf leuchtet) · "b" = verbessert (Knopf dezent hervorgehoben; der erste Text steht auch im Register „Spiele“)
    "f" = Kleinigkeit (Knopf bleibt ruhig; ohne Text steht da „Kleine Fehler behoben“)
    Fehlt eine Fassung hier, zeigt die Seite von selbst „Kleine Fehler behoben“. Übersetzungen: quelle\sprachen\neuigkeiten.en.js\texte.json */
-window.SPIELE_NEUES_STAND = '110 (26.12.2026)';
+window.SPIELE_NEUES_STAND = '111 (26.12.2026)';
 window.SPIELE_NEUES = [
+  [111, "2026-12-26", [['strichliste', 'b', '“Gerda’s Bet” and the final fight on the yacht no longer get stuck'],
+    ['strichliste', 'b', 'Uses less memory on phones (downloads once more for this)'],
+    ['vollserie', 'b', 'Uses less memory on phones (downloads once more for this)'],
+    ['neon-city', 'b', 'Uses less memory on phones (downloads once more for this)'], ["kette", "b", "The island map is much easier to read, in landscape too"],
+    ["kette", "b", "Uses less memory on phones (downloads once more for this)"],
+    ["gewitter", "b", "Uses less memory on phones (downloads once more for this)"]]],
   [110, "2026-12-26", [['vollserie', 'n', 'One night, one rocket launcher, hundreds of undead: a whole story with drives right through the horde, a machine gun on the roof and a workshop'], ["*", "b", "Steadier on phones: switching to another game now frees up memory"],
     ["", "b", "The top now shows when games still need to load. One tap and they all work offline"]]],
 
