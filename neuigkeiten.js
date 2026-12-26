@@ -5,8 +5,10 @@
    "n" = neues Spiel (der Knopf leuchtet) · "b" = verbessert (Knopf dezent hervorgehoben; der erste Text steht auch im Register „Spiele“)
    "f" = Kleinigkeit (Knopf bleibt ruhig; ohne Text steht da „Kleine Fehler behoben“)
    Fehlt eine Fassung hier, zeigt die Seite von selbst „Kleine Fehler behoben“. Übersetzungen: quelle\sprachen\neuigkeiten.js\texte.json */
-window.SPIELE_NEUES_STAND = '109 (26.12.2026)';
+window.SPIELE_NEUES_STAND = '110 (26.12.2026)';
 window.SPIELE_NEUES = [
+  [110, "2026-12-26", [['vollserie', 'n', 'Eine Nacht, ein Raketenwerfer, Hunderte Untote: eine ganze Geschichte mit Fahrten mitten durch die Horde, MG auf dem Dach und Werkstatt'], ["*", "b", "Stabiler am Handy: Beim Wechsel zu einem anderen Spiel wird der Speicher wieder frei"],
+    ["", "b", "Oben steht jetzt, wenn noch Spiele zu laden sind. Ein Tipp, und alle gehen auch ohne Internet"]]],
 
   [109, "2026-12-26", [['strichliste', 'b', 'Gibt es jetzt auch ganz auf Englisch und Spanisch']]],
 

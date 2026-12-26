@@ -10,12 +10,13 @@
    alles andere wird hier beim Zurückkommen neu gemalt. */
 (function () {
 'use strict';
-if (window.SpielBilder) return;
-var SB = window.SpielBilder = {};
+var SB = window.SpielBilder = window.SpielBilder || {}, OFFEN = [];
+if (SB.fassung >= 2) return;   /* in einer App liegen mehrere Spiele auf derselben Seite: Es gilt die neueste Fassung */
+SB.fassung = 2;
 /* ruft fn(), sobald das Spiel (el) wieder zu sehen ist oder ein Bild darin verloren war. Ist das Spiel gerade ausgehängt (in einer
    App ein anderer Bereich gewählt), wird es nachgeholt, sobald es wieder da ist. weg() beendet das. */
 SB.wieder = function (el, fn) {
-  var tot = false, offen = false, uhren = [], ro = null;
+  var tot = false, offen = false, uhren = [], ro = null, ich = { el: el, weg: weg };
   function los() {
     if (tot) return;
     if (!el.isConnected) { offen = true; return; }
@@ -28,15 +29,17 @@ SB.wieder = function (el, fn) {
   function seite(e) { if (e.persisted) plan(); }
   function zurueck() { if (offen && el.isConnected) { offen = false; plan(); } }
   function weg() {
-    tot = true; uhren.forEach(clearTimeout);
+    tot = true; uhren.forEach(clearTimeout); var i = OFFEN.indexOf(ich); if (i >= 0) OFFEN.splice(i, 1);
     document.removeEventListener('visibilitychange', sicht); window.removeEventListener('pageshow', seite); window.removeEventListener('resize', zurueck); if (ro) ro.disconnect();
     el.removeEventListener('contextrestored', plan, true); el.removeEventListener('webglcontextrestored', plan, true);
   }
   document.addEventListener('visibilitychange', sicht); window.addEventListener('pageshow', seite); window.addEventListener('resize', zurueck);
   if (window.ResizeObserver) { ro = new ResizeObserver(zurueck); ro.observe(el); }   // meldet sich auch, wenn el wieder eingehängt wird
   el.addEventListener('contextrestored', plan, true); el.addEventListener('webglcontextrestored', plan, true);
-  return weg;
+  OFFEN.push(ich); return weg;
 };
+/* Das Spiel auf diesem Platz wird ganz abgebaut (App: ein anderes Spiel wird geöffnet): nichts mehr nachmalen, nichts mehr festhalten */
+SB.wegVon = function (platz) { OFFEN.slice().forEach(function (e) { if (platz.contains(e.el)) e.weg(); }); };
 /* Ist das gemalte Bild ganz leer (durchsichtig)? */
 SB.leer = function (cv) {
   try {
@@ -47,9 +50,8 @@ SB.leer = function (cv) {
     return true;
   } catch (e) { return false; }
 };
-/* 3D: merkt sich, woraus das Licht (Spiegelungen) eines Renderers gemacht wurde, und macht es nach einem Ausfall neu –
-   gleich nach „new WebGLRenderer“ aufrufen; malen() zeichnet danach ein frisches Bild */
-SB.drei = function (T, r, malen) {
+/* Der Eingriff in three.js steht für sich: Er bleibt, solange die Seite offen ist, und darf deshalb nichts von einem Spiel festhalten */
+function lichtMerken(T) {
   var P = T.PMREMGenerator && T.PMREMGenerator.prototype;
   if (P && P.fromScene && !P.seAlt) {
     P.seAlt = P.fromScene;
@@ -62,6 +64,11 @@ SB.drei = function (T, r, malen) {
       return ziel;
     };
   }
+}
+/* 3D: merkt sich, woraus das Licht (Spiegelungen) eines Renderers gemacht wurde, und macht es nach einem Ausfall neu –
+   gleich nach „new WebGLRenderer“ aufrufen; malen() zeichnet danach ein frisches Bild */
+SB.drei = function (T, r, malen) {
+  lichtMerken(T);
   r.seLicht = [];
   r.domElement.addEventListener('webglcontextrestored', function () {
     r.seLicht.slice().forEach(function (e) {
@@ -73,6 +80,44 @@ SB.drei = function (T, r, malen) {
     if (r.shadowMap) r.shadowMap.needsUpdate = true;
     if (malen) [0, 300, 1200].forEach(function (ms) { setTimeout(function () { if (r.shadowMap) r.shadowMap.needsUpdate = true; try { malen(); } catch (x) { /* Spiel ist schon zu */ } }, ms); });
   });
+};
+/* 3D: fertig gemalte Bilder schlank machen (26.12.2026). Liegt ein gemaltes Bild auf der Grafikkarte, braucht seine Malfläche niemand
+   mehr – sie belegt aber weiter Speicher (2048 × 2048 Punkte = 16 MB). Kettenkrach hatte 19 davon, rund 300 MB: So hungrige Spiele
+   macht das Handy einfach zu. schlank(t) hebt statt der Malfläche ein gepacktes Bild auf (1 bis 3 MB) und gibt die Malfläche frei.
+   Was schon auf der Grafikkarte liegt, bleibt, wie es ist; nach einem Ausfall kommt es aus dem gepackten Bild zurück.
+   Nur für Bilder, an denen danach niemand mehr malt. Klappt etwas nicht, bleibt einfach alles beim Alten. art: 'image/jpeg' für Bilder
+   ohne Durchsichtiges (schneller), sonst WebP. Meldet true, wenn es geklappt hat. */
+SB.schlank = function (t, art, guete) {
+  var c = t && t.image;
+  if (!c || !c.getContext || !c.toBlob || c.width * c.height < 65536) return Promise.resolve(false);
+  return new Promise(function (ok) {
+    try {
+      c.toBlob(function (b) {
+        if (!b) return ok(false);
+        var im = new Image(), u = URL.createObjectURL(b);
+        im.onerror = function () { URL.revokeObjectURL(u); ok(false); };
+        im.onload = function () {
+          if (t.image !== c) { URL.revokeObjectURL(u); return ok(false); }
+          t.image = im; c.width = c.height = 1; ok(true);
+        };
+        im.src = u;
+      }, art || 'image/webp', guete || 0.92);
+    } catch (e) { ok(false); }
+  });
+};
+/* dasselbe nebenbei für viele Bilder: liefert eine Liste, in die das Spiel seine fertig gemalten Bilder legt. Gepackt wird jedes erst,
+   wenn es auf der Grafikkarte liegt – dort bleibt das Original, das gepackte ist nur die Reserve für einen Ausfall. Eins nach dem
+   anderen mit Pausen, damit nichts ruckelt. liste.aus = true beendet es (Spiel verlassen). */
+SB.schlankAlle = function (r) {
+  var liste = [], ruhe = 0;
+  function da(t) { try { return r.properties.get(t).__version === t.version; } catch (e) { return false; } }
+  function weiter() {
+    if (liste.aus || ruhe > 90) return;
+    for (var i = 0; i < liste.length; i++) if (da(liste[i])) { ruhe = 0; SB.schlank(liste.splice(i, 1)[0]).then(function () { setTimeout(weiter, 150); }); return; }
+    ruhe++; setTimeout(weiter, 4000);
+  }
+  setTimeout(weiter, 2500);
+  return liste;
 };
 })();
 (function () {
@@ -890,7 +935,7 @@ var T = null;
 
 function leinwand(w, h) { var c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
 function stift(c) { return c.getContext('2d', { willReadFrequently: true }); }
-function bild(c, wS, wT) { var t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = S.aniso || 4; if (wS) t.wrapS = T.RepeatWrapping; if (wT) t.wrapT = T.RepeatWrapping; return t; }
+function bild(c, wS, wT) { var t = S.fertig(new T.CanvasTexture(c)); t.colorSpace = T.SRGBColorSpace; t.anisotropy = S.aniso || 4; if (wS) t.wrapS = T.RepeatWrapping; if (wT) t.wrapT = T.RepeatWrapping; return t; }
 function rgba(h, a) { var n = parseInt(h.slice(1), 16); return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')'; }
 function zz(a, b) { return a + Math.random() * (b - a); }          // nur fürs Malen
 function wm(l) { return l[(Math.random() * l.length) | 0]; }
@@ -1144,7 +1189,7 @@ function neonBilder() {
 }
 
 // ── Sammler: viele kleine Teile zu einem Netz ──
-function Sammler() { this.p = []; this.n = []; this.u = []; this.c = []; }
+function Sammler() { this.p = new S.Reihe(); this.n = new S.Reihe(); this.u = new S.Reihe(); this.c = new S.Reihe(); }   // S.Reihe: sparsame Zahlenliste aus stadt-welt.js
 Sammler.prototype.geom = function (g, f) {
   g = g.index ? g.toNonIndexed() : g; var p = g.attributes.position, n = g.attributes.normal, u = g.attributes.uv;
   for (var i = 0; i < p.count; i++) { this.p.push(p.getX(i), p.getY(i), p.getZ(i)); this.n.push(n.getX(i), n.getY(i), n.getZ(i)); this.u.push(u ? u.getX(i) : 0, u ? u.getY(i) : 0); this.c.push(f[0], f[1], f[2], 1); }
@@ -1156,8 +1201,8 @@ Sammler.prototype.quad = function (cx, cy, cz, rx, ry, rz, ux, uy, uz, nx, ny, n
 Sammler.prototype.netz = function (mat, schatten) {
   if (!this.p.length) return null;
   var g = new T.BufferGeometry();
-  g.setAttribute('position', new T.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(this.n, 3));
-  g.setAttribute('uv', new T.Float32BufferAttribute(this.u, 2)); g.setAttribute('color', new T.Float32BufferAttribute(this.c, 4));
+  g.setAttribute('position', this.p.fertig(3)); g.setAttribute('normal', this.n.fertig(3));
+  g.setAttribute('uv', this.u.fertig(2)); g.setAttribute('color', this.c.fertig(4));
   g.computeBoundingSphere();
   var m = new T.Mesh(g, mat); m.receiveShadow = true; m.castShadow = !!schatten; return m;
 };
@@ -1383,7 +1428,7 @@ S.baueDreck = function (W, rnd, handy) {
   }
 
   // Neon-Schein: farbiger Fleck auf Gehweg und Straße, Spiegelstreifen im feuchten Asphalt, Hof um das Schild
-  function farbQuad(F, cx, cy, cz, rx, rz, ux, uy, uz, nx, ny, nz, u0, v0, u1, v1, f, a) { F.quad(cx, cy, cz, rx, 0, rz, ux, uy, uz, nx, ny, nz, u0, v0, u1, v1, 1, a); for (var i = F.c.length - 24; i < F.c.length; i += 4) { F.c[i] = f[0]; F.c[i + 1] = f[1]; F.c[i + 2] = f[2]; } }
+  function farbQuad(F, cx, cy, cz, rx, rz, ux, uy, uz, nx, ny, nz, u0, v0, u1, v1, f, a) { F.quad(cx, cy, cz, rx, 0, rz, ux, uy, uz, nx, ny, nz, u0, v0, u1, v1, 1, a); for (var i = F.c.length - 24; i < F.c.length; i += 4) { F.c.setz(i, f[0]); F.c.setz(i + 1, f[1]); F.c.setz(i + 2, f[2]); } }
   W.neon = [];
   function schein(w, t, y, breit, f, stark) {
     var lu = f[0] * 0.3 + f[1] * 0.59 + f[2] * 0.11, kl = Math.min(1, 0.26 / Math.max(0.05, lu)); f = [f[0] * kl, f[1] * kl, f[2] * kl];   // helle Farben (Grün, Türkis) nicht überstrahlen lassen
@@ -2368,7 +2413,7 @@ S.baueRodeln = function (E) {
   // ── Kasten während der Fahrt (gleiches Aussehen wie beim Angeln und auf dem Rummel) ──
   var box = document.createElement('div'); box.className = 'sl-angel sf'; box.innerHTML = '<div class="sl-text"></div><button type="button" class="st-knopf st-glas sl-zu">✕ Absteigen</button>'; root.appendChild(box); var kT = box.children[0], kZ = box.children[1], txt = '';
   kZ.addEventListener('pointerdown', function (e) { e.stopPropagation(); e.preventDefault(); ende('ab'); });
-  window.addEventListener('keydown', function (e) { if (!R || !root.isConnected || G.pause || G.start) return; var k = e.key.toLowerCase(); if (k === 'e' || k === 'g' || k === 'escape') { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat && performance.now() - R.seit > 400) ende('ab'); } }, true);
+  window.addEventListener('keydown', function (e) { if (!R || !root.isConnected || G.pause || G.start) return; var k = e.key.toLowerCase(); if (k === 'e' || k === 'g' || k === 'escape') { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat && performance.now() - R.seit > 400) ende('ab'); } }, S.bisEnde(true));
 
   function los() {
     var q = suche(3.2); if (!q || R || G.auto || G.heli) return; var o = q.o;
@@ -2777,7 +2822,7 @@ S.baueLandDinge = function (W, H, K) {
     }
     function malen() {
       x.drawImage(im, 0, 0, 512, 512); bahn(0, 107, 307, 200, 4, 1, true); bahn(0, 307, 307, 205, 4, 0.98, true); x.fillStyle = rgb(0.8); x.fillRect(62, 416, 36, 28); x.fillStyle = rgb(1.06); x.fillRect(64, 418, 32, 24);
-      bahn(307, 198, 140, 200, 1, 0.94, false); bahn(307, 398, 166, 114, 1, 0.9, false); bahn(351, 17, 65, 47, 1, 0.86, false); bahn(416, 26, 57, 38, 1, 0.86, false); bahn(287, 55, 64, 48, 1, 0.86, false); bahn(407, 64, 71, 46, 1, 0.86, false); bahn(212, 6, 101, 22, 1, 1, false); t.needsUpdate = true;
+      bahn(307, 198, 140, 200, 1, 0.94, false); bahn(307, 398, 166, 114, 1, 0.9, false); bahn(351, 17, 65, 47, 1, 0.86, false); bahn(416, 26, 57, 38, 1, 0.86, false); bahn(287, 55, 64, 48, 1, 0.86, false); bahn(407, 64, 71, 46, 1, 0.86, false); bahn(212, 6, 101, 22, 1, 1, false); t.needsUpdate = true; S.fertig(t);
     }
     im.onload = malen; im.src = S.LANDDATEN.bilder[S.LANDDATEN.teile.zelt.bild]; return m;
   }
@@ -2830,7 +2875,7 @@ S.baueOrte = function (W, H) {
   var WEISS = [0.86, 0.85, 0.81], CREME = [0.84, 0.77, 0.62], GRAU = [0.5, 0.5, 0.5], DUNKEL = [0.09, 0.09, 0.1], ROT = [0.46, 0.09, 0.06], HOLZ = [0.62, 0.45, 0.29], HOLZ2 = [0.42, 0.29, 0.18], HELL = [0.86, 0.7, 0.47], STAHL = [0.55, 0.57, 0.6], GELB = [0.84, 0.58, 0.05], GRUEN = [0.14, 0.27, 0.13], BLAU = [0.1, 0.22, 0.42], ROST = [0.4, 0.2, 0.1], BETON = [0.62, 0.61, 0.58];
 
   // ── Stoffe ──
-  function tex(w, h, f) { var c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d', { willReadFrequently: true }), w, h); var t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.colorSpace = T.SRGBColorSpace; t.anisotropy = S.aniso || 4; return t; }
+  function tex(w, h, f) { var c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d', { willReadFrequently: true }), w, h); var t = S.fertig(new T.CanvasTexture(c)); t.wrapS = t.wrapT = T.RepeatWrapping; t.colorSpace = T.SRGBColorSpace; t.anisotropy = S.aniso || 4; return t; }
   var bretter = tex(256, 256, function (x) { for (var i = 0; i < 8; i++) { var g = 168 + r() * 60; x.fillStyle = 'rgb(' + g + ',' + g + ',' + g + ')'; x.fillRect(i * 32, 0, 32, 256); for (var k = 0; k < 46; k++) { x.fillStyle = 'rgba(' + (r() < 0.5 ? '40,30,20' : '255,245,230') + ',' + (0.04 + r() * 0.13) + ')'; x.fillRect(i * 32 + r() * 30, r() * 256, 1 + r() * 1.5, 30 + r() * 130); } x.fillStyle = 'rgba(20,14,8,.75)'; x.fillRect(i * 32, 0, 2, 256); x.fillStyle = 'rgba(255,255,255,.18)'; x.fillRect(i * 32 + 2, 0, 1, 256); for (k = 0; k < 2; k++) { var y = r() * 240; x.fillStyle = 'rgba(40,26,14,.5)'; x.beginPath(); x.ellipse(i * 32 + 8 + r() * 16, y, 2.5, 4, 0, 0, 7); x.fill(); } } });
   var welle = tex(128, 128, function (x) { for (var i = 0; i < 128; i++) { var g = 176 + 62 * Math.sin(i / 128 * 6.283 * 8); x.fillStyle = 'rgb(' + g + ',' + g + ',' + g + ')'; x.fillRect(i, 0, 1, 128); } for (i = 0; i < 30; i++) { x.fillStyle = 'rgba(96,52,22,' + (0.05 + r() * 0.16) + ')'; x.fillRect(r() * 128, r() * 128, 3 + r() * 9, 10 + r() * 60); } });
   var stroh = tex(128, 128, function (x) { x.fillStyle = '#b8975a'; x.fillRect(0, 0, 128, 128); for (var i = 0; i < 900; i++) { var g = r(); x.strokeStyle = 'rgba(' + (150 + g * 90 | 0) + ',' + (116 + g * 80 | 0) + ',' + (56 + g * 56 | 0) + ',.8)'; x.lineWidth = 1.2; var a = r() * 128, b = r() * 128, w = r() * 6.28; x.beginPath(); x.moveTo(a, b); x.lineTo(a + Math.cos(w) * 12, b + Math.sin(w) * 12); x.stroke(); } });
@@ -3109,7 +3154,7 @@ S.baueOrte = function (W, H) {
   W.kisten.forEach(function (k) { var b = k.x1 - k.x0, t = k.z1 - k.z0; if (k.h < 3.3 || b < 1.4 || t < 1.4 || b > 40 || t > 40 || Math.max(Math.abs(k.x0), Math.abs(k.z0)) < 256) return; for (var i = 0; i < W.haeuser.length; i++) { var h = W.haeuser[i]; if (h.x0 < k.x1 && h.x1 > k.x0 && h.z0 < k.z1 && h.z1 > k.z0) return; } W.haeuser.push({ x0: k.x0, z0: k.z0, x1: k.x1, z1: k.z1, y0: 0, h: k.h, still: true }); });
   LD.dreher = (LD.dreher || []).concat(DREHER);
   // ── Stoffe anmelden ──
-  function st(o) { return new T.MeshStandardMaterial(Object.assign({ vertexColors: true, roughness: 0.85 }, o)); } var at = new T.CanvasTexture(ac); at.colorSpace = T.SRGBColorSpace; at.anisotropy = S.aniso || 4; var fe = st({ roughness: 0.12, metalness: 0.35, color: 0x27343f, emissive: 0xffc67a, emissiveIntensity: 0, envMapIntensity: 1.4 }), si = st({ map: at, emissive: 0xffffff, emissiveMap: at, emissiveIntensity: 0, roughness: 0.6 }), le = new T.MeshBasicMaterial({ vertexColors: true });
+  function st(o) { return new T.MeshStandardMaterial(Object.assign({ vertexColors: true, roughness: 0.85 }, o)); } var at = S.fertig(new T.CanvasTexture(ac)); at.colorSpace = T.SRGBColorSpace; at.anisotropy = S.aniso || 4; var fe = st({ roughness: 0.12, metalness: 0.35, color: 0x27343f, emissive: 0xffc67a, emissiveIntensity: 0, envMapIntensity: 1.4 }), si = st({ map: at, emissive: 0xffffff, emissiveMap: at, emissiveIntensity: 0, roughness: 0.6 }), le = new T.MeshBasicMaterial({ vertexColors: true });
   for (var hi = nH0; hi < W.haeuser.length; hi++) { var hh = W.haeuser[hi]; if (hh.y0 > 0 || hh.still) continue; hh.land = true; var hm = Math.max(Math.abs(hh.x0), Math.abs(hh.z0)); hh.innen = hm < 440 && LD.insel(hh.x0, hh.z0) > -5 ? (hh.stadtHalle ? 'halle' : null) : 'haus'; }
   function innen(x, z, art) { W.haeuser.forEach(function (h) { if (h.land && x >= h.x0 && x <= h.x1 && z >= h.z0 && z <= h.z1) h.innen = art; }); }
   innen(-362, 744, 'stall'); innen(362, 748, 'stall'); innen(101, 716, 'halle'); innen(788, -168, 'halle'); innen(788, -142, 'halle'); innen(785, -112, 'halle'); W.haeuser.forEach(function (h) { if (h.land && h.h > 11.9 && h.z0 > 560 && Math.abs(h.x0) < 130) h.innen = 'kirche'; if (h.land && Math.abs(h.x1 - h.x0 - 24) < 0.1 && Math.abs(h.z1 - h.z0 - 13) < 0.1) h.innen = 'halle'; });
@@ -3118,7 +3163,7 @@ S.baueOrte = function (W, H) {
     var g = x.createLinearGradient(0, 0, 512, 0); g.addColorStop(0, '#4fc3cf'); g.addColorStop(0.45, '#2fa3b8'); g.addColorStop(1, '#17728f'); x.fillStyle = g; x.fillRect(0, 0, 512, 320); x.strokeStyle = 'rgba(225,250,250,0.2)'; x.lineWidth = 1; for (var i = 0; i < 512; i += 16) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, 320); x.stroke(); } for (i = 0; i < 320; i += 16) { x.beginPath(); x.moveTo(0, i); x.lineTo(512, i); x.stroke(); }
     x.fillStyle = 'rgba(12,48,72,0.55)'; [106, 214].forEach(function (y) { x.fillRect(40, y - 5, 432, 10); }); var z = saat(4); x.lineCap = 'round'; for (i = 0; i < 260; i++) { var a = z() * 512, b = z() * 320, w = 10 + z() * 20; x.strokeStyle = 'rgba(235,255,255,' + (0.1 + z() * 0.2).toFixed(2) + ')'; x.lineWidth = 1 + z() * 1.8; x.beginPath(); x.moveTo(a, b); x.quadraticCurveTo(a + w * (z() - 0.2), b + w * (z() - 0.5), a + w * (0.6 + z()), b + w * (z() - 0.5) * 1.6); x.stroke(); }
     x.strokeStyle = 'rgba(8,40,60,0.4)'; x.lineWidth = 10; x.strokeRect(0, 0, 512, 320);
-  })(pb.getContext('2d')); var pt = new T.CanvasTexture(pb); pt.colorSpace = T.SRGBColorSpace; pt.anisotropy = 4;
+  })(pb.getContext('2d')); var pt = S.fertig(new T.CanvasTexture(pb)); pt.colorSpace = T.SRGBColorSpace; pt.anisotropy = 4;
   W.stoffeDazu = { poolL: st({ map: pt, roughness: 0.12, metalness: 0, envMapIntensity: 0.9, emissive: 0xffffff, emissiveMap: pt, emissiveIntensity: 0.16 }), holzL: H.durchsichtig(st({ map: bretter })), wellL: H.durchsichtig(st({ map: welle, roughness: 0.55, metalness: 0.35 })), strohL: H.durchsichtig(st({ map: stroh, roughness: 1 })), steinL: H.durchsichtig(st({ map: bruchstein, roughness: 0.95 })), stoffL: st({ side: T.DoubleSide, roughness: 0.95 }), fensterL: H.durchsichtig(fe), schildL: H.durchsichtig(si), wasserL: st({ color: 0x1c4a50, roughness: 0.06, metalness: 0.2, envMapIntensity: 1.5 }), flascheL: st({ roughness: 0.15, metalness: 0.1 }), kuppelL: H.durchsichtig(st({ roughness: 0.25, metalness: 0.75 })), ufoL: st({ roughness: 0.16, metalness: 0.95, envMapIntensity: 1.7 }), leuchtL: le };
 };
 })();
@@ -3486,8 +3531,8 @@ S.baueLandleben = function (E) {
   window.addEventListener('keydown', function (e) {
     if (!root.isConnected || G.pause || G.start) return; var k = e.key.toLowerCase(); if (!AN) { if (k === 'g' && !e.repeat) { var q = angelNah(); if (q) angelStart(q); } return; }
     if (k === ' ' || k === 'enter' || k === 'g') { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) druck(true); } else if (k === 'escape' || k === 'e' || /^(w|a|s|d|arrow.*)$/.test(k)) { if (AN.z !== 'drill' || k === 'escape' || k === 'e') angelEnde(); if (k === 'escape' || k === 'e') { e.preventDefault(); e.stopImmediatePropagation(); } }
-  }, true);
-  window.addEventListener('keyup', function (e) { if (AN && (e.key === ' ' || e.key === 'Enter' || e.key.toLowerCase() === 'g')) AN.halt = false; }, true);
+  }, S.bisEnde(true));
+  window.addEventListener('keyup', function (e) { if (AN && (e.key === ' ' || e.key === 'Enter' || e.key.toLowerCase() === 'g')) AN.halt = false; }, S.bisEnde(true));
   function angelNah() { if (G.auto || G.heli || G.tot > 0 || (E.Q && !E.Q.d.angel)) return null; for (var i = 0; i < angelN.length; i++) { var q = angelN[i]; if (Math.hypot(q.x - SP.x, q.z - SP.z) < 3.4) return q; } return null; }
   function angelTick(dt) {
     var q = angelNah(); if (!AN) { angelE.classList.toggle('sl-an', !!q); if (q) { setT(aText, '<b>Angelplatz</b> · Arten ' + artenZahl() + ' von ' + FISCHE.length + (E.ST.fang._r ? '<br>Rekord: ' + E.ST.fang._r : '')); setT(aLos, U.pad && U.pad.an ? '🎣 Angeln (A)' : handy ? '🎣 Angeln' : '🎣 Angeln (G)'); aZu.style.display = 'none'; } for (var i = 0; i < angelN.length; i++) { var p = angelN[i], d = Math.hypot(p.x - SP.x, p.z - SP.z); if (d < 60) { E.marke(p.x, p.z, 1.3, 'neben'); E.punkt(p.x, p.z, 'neben'); } } return; }
@@ -3766,7 +3811,7 @@ S.baueFreizeit = function (E) {
   window.addEventListener('keydown', function (e) {
     if (!root.isConnected || G.pause || G.start) return; var k = e.key.toLowerCase(); if (!an) { if (k === 'g' && !e.repeat && nahe()) knopf(); return; }
     if (k === ' ' || k === 'enter' || k === 'g') { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) knopf(); } else if (k === 'escape' || k === 'e' || (/^(w|a|s|d|arrow.*)$/.test(k) && an.tu !== 'rad' && an.ph !== 'flug')) { schluss(); if (k === 'escape' || k === 'e') { e.preventDefault(); e.stopImmediatePropagation(); } }
-  }, true);
+  }, S.bisEnde(true));
 
   function tick(dt) {
     uhr += dt; if (dF.length && dF[0]) dosenTakt(dt); if (turm) turm.visible = Math.hypot(turm.x - SP.x, turm.z - SP.z) < 190; if (dosen) dosen.visible = Math.hypot(dosen.q.x - SP.x, dosen.q.z - SP.z) < 120;
@@ -4023,6 +4068,7 @@ S.baueHalle = function (E) {
     window.addEventListener('keydown', taste, true); window.addEventListener('keyup', tasteWeg, true); titel(); letzt = performance.now(); lauf = requestAnimationFrame(bild); ton(440, 0.12, 'square', 0.4, 880);
   }
   function zu() { if (!wand) return; cancelAnimationFrame(lauf); window.removeEventListener('keydown', taste, true); window.removeEventListener('keyup', tasteWeg, true); wand.remove(); wand = null; SP[nr].spielt = false; G.halle = null; G.pause = false; Tn.pause(false); }
+  S.ENDE.signal.addEventListener('abort', function () { zu(); if (ac) { try { ac.close(); } catch (e) { /* war schon zu */ } ac = null; } });
   function taste(e) {
     var k = e.key.toLowerCase(), r = { arrowleft: 'l', a: 'l', arrowright: 'r', d: 'r', arrowup: 'o', w: 'o', arrowdown: 'u', s: 'u' }[k]; e.stopImmediatePropagation(); if (r || k === ' ' || k === 'enter' || k === 'g' || k === 'escape' || k === 'e' || k === 'tab') e.preventDefault();
     if (k === 'escape' || k === 'e') { zu(); return; } if (ph !== 'spiel') { if (e.repeat || seit < 0.4) return; if (r === 'l') wechsel(-1); else if (r === 'r') wechsel(1); else if (k === ' ' || k === 'enter' || k === 'g') los(); return; }
@@ -4075,7 +4121,7 @@ S.baueHalle = function (E) {
     function netz(p, n, k, u) { var g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(n, 3)); if (k) g.setAttribute('color', new T.Float32BufferAttribute(k, 3)); if (u) g.setAttribute('uv', new T.Float32BufferAttribute(u, 2)); return g; }
     var leib = new T.Mesh(netz(pos, nor, col), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.2 })); leib.castShadow = leib.receiveShadow = true; W.szene.add(leib);
     var cv = document.createElement('canvas'); cv.width = 1024; cv.height = 512; var g = cv.getContext('2d'); SP.forEach(function (p, k) { g.save(); g.beginPath(); g.rect(k * 256, 0, 256, 384); g.clip(); g.translate(k * 256, 0); g.scale(256 / B, 384 / H); g.fillStyle = '#05060d'; g.fillRect(0, 0, B, H); p.spielt = true; for (i = 0; i < 90 && !p.tot; i++) p.tick(0.033, { druck: i % 14 < 7, frisch: p.id === 'turm' ? i === 40 : i % 24 === 5, links: 0, rechts: 0, x: 60 + (i * 3) % 130 }); if (p.tot) { p.neu(); for (i = 0; i < 8; i++) p.tick(0.03, { druck: false, frisch: false, links: 0, rechts: 0, x: null }); } p.mal(g); p.spielt = false; g.restore(); g.fillStyle = '#07080d'; g.fillRect(k * 256, 388, 256, 124); g.font = '800 ' + (p.name.length > 11 ? 26 : 37) + 'px "Segoe UI",Arial,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.shadowColor = p.farbe; g.shadowBlur = 18; g.fillStyle = '#fff'; g.fillText(p.name, k * 256 + 128, 452); g.fillText(p.name, k * 256 + 128, 452); g.shadowBlur = 0; g.strokeStyle = p.farbe; g.lineWidth = 6; g.strokeRect(k * 256 + 5, 394, 246, 112); p.neu(); });
-    var tb = new T.CanvasTexture(cv); tb.colorSpace = T.SRGBColorSpace; tb.anisotropy = S.aniso || 4; var schirm = new T.Mesh(netz(bp, bn, null, bu), new T.MeshBasicMaterial({ map: tb, toneMapped: false })); schirm.material.color.setScalar(1.8); W.szene.add(schirm);
+    var tb = S.fertig(new T.CanvasTexture(cv)); tb.colorSpace = T.SRGBColorSpace; tb.anisotropy = S.aniso || 4; var schirm = new T.Mesh(netz(bp, bn, null, bu), new T.MeshBasicMaterial({ map: tb, toneMapped: false })); schirm.material.color.setScalar(1.8); W.szene.add(schirm);
   }
   E.halle = { auf: auf, zu: zu, orte: orte, spiele: SP, stand: function () { return { ph: ph, nr: nr, offen: !!wand }; } };
 };
@@ -4104,13 +4150,15 @@ function zufall(s) { return function () { s = (s + 0x6D2B79F5) | 0; var t = Math
 S.zufall = zufall;
 
 // ───────────────────────── Malen ─────────────────────────
+// Speicher (26.12.): Ein fertig gemaltes Bild, an dem niemand mehr malt, hier melden. Sobald es auf der Grafikkarte liegt, wird seine Malfläche gepackt (SpielBilder.schlankAlle in startbild.js) – das waren rund 150 MB
+S.fertig = function (t) { if (S.FERTIG) S.FERTIG.push(t); return t; };
 function leinwand(w, h) { var c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
 function stift(c) { return c.getContext('2d', { willReadFrequently: true }); }   // bleibt im normalen Speicher (Handy wirft sonst Bilder weg)
 function tex(c, farbig, rx, ry) {
   var t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = S.aniso || 4;
   if (farbig !== false) t.colorSpace = T.SRGBColorSpace;
   if (rx) t.repeat.set(rx, ry || rx);
-  return t;
+  S.fertig(t); return t;
 }
 function rgba(h, a) { var n = parseInt(h.slice(1), 16); return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')'; }
 // Punkte/Flecken nahtlos (am Rand auch auf der anderen Seite), damit Kacheln ohne Kante aneinander passen
@@ -4540,7 +4588,20 @@ function fLobby(handy) {
 }
 
 // ───────────────────────── Bauen ─────────────────────────
-function Bauer() { this.p = []; this.n = []; this.u = []; this.c = []; }
+// Zahlenreihe zum Bauen: wächst in festen Stücken (4 statt 8 Byte je Zahl) und gibt ihren Platz beim Fertigwerden sofort zurück.
+// 26.12.2026: Vorher blieben nach dem Laden rund 500 MB Bau-Listen liegen, auf vielen Handys warf der Browser das Spiel deshalb hinaus.
+function Reihe() { this.length = 0; this.st = []; this.d = null; this.o = 65536; }
+Reihe.prototype.push = function () {
+  var n = arguments.length; for (var i = 0; i < n; i++) { if (this.o === 65536) { this.st.push(this.d = new Float32Array(65536)); this.o = 0; } this.d[this.o++] = arguments[i]; }
+  return this.length += n;
+};
+Reihe.prototype.setz = function (i, v) { this.st[i >> 16][i & 65535] = v; };
+Reihe.prototype.fertig = function (je) {   // genau passendes Feld für die Grafikkarte, danach ist die Reihe leer
+  var a = new Float32Array(this.length), o = 0, i; for (i = 0; i < this.st.length; i++) { var t = this.st[i], r = Math.min(65536, a.length - o); a.set(r < 65536 ? t.subarray(0, r) : t, o); o += r; this.st[i] = null; }
+  this.length = 0; this.st = []; this.d = null; this.o = 65536; return new T.BufferAttribute(a, je);
+};
+S.Reihe = Reihe;
+function Bauer() { this.p = new Reihe(); this.n = new Reihe(); this.u = new Reihe(); this.c = new Reihe(); }
 Bauer.prototype.drei = function (a, b, c, n, ua, ub, uc, ca, cb, cc) {
   this.p.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
   this.n.push(n[0], n[1], n[2], n[0], n[1], n[2], n[0], n[1], n[2]);
@@ -4570,10 +4631,10 @@ Bauer.prototype.geom = function (g, col) {
 };
 Bauer.prototype.geo = function () {
   var g = new T.BufferGeometry();
-  g.setAttribute('position', new T.Float32BufferAttribute(this.p, 3));
-  g.setAttribute('normal', new T.Float32BufferAttribute(this.n, 3));
-  g.setAttribute('uv', new T.Float32BufferAttribute(this.u, 2));
-  g.setAttribute('color', new T.Float32BufferAttribute(this.c, 3));
+  g.setAttribute('position', this.p.fertig(3));
+  g.setAttribute('normal', this.n.fertig(3));
+  g.setAttribute('uv', this.u.fertig(2));
+  g.setAttribute('color', this.c.fertig(3));
   g.computeBoundingSphere();
   return g;
 };
@@ -4642,7 +4703,7 @@ S.baueWelt = function (canvas, o) {
   T = window.THREE; o = o || {}; if (S.landVorab) S.landVorab(T);
   var handy = !!o.handy;
   var R = new T.WebGLRenderer({ canvas: canvas, antialias: !handy || window.devicePixelRatio < 2, powerPreference: 'high-performance' });
-  if (window.SpielBilder) window.SpielBilder.drei(T, R, null);
+  if (window.SpielBilder) window.SpielBilder.drei(T, R, null); S.FERTIG = window.SpielBilder && window.SpielBilder.schlankAlle ? window.SpielBilder.schlankAlle(R) : null;
   R.shadowMap.enabled = true; R.shadowMap.type = T.PCFShadowMap;
   R.toneMapping = T.ACESFilmicToneMapping;
   S.aniso = Math.min(handy ? 4 : 8, R.capabilities.getMaxAnisotropy());
@@ -5275,7 +5336,7 @@ S.baueWelt = function (canvas, o) {
   if (BAU.asphaltL) { var asL = STATT.asphaltL = MAT.asphalt.clone(); ['map', 'roughnessMap', 'normalMap'].forEach(function (k) { if (asL[k]) { asL[k] = asL[k].clone(); asL[k].repeat.set(1, 1); asL[k].needsUpdate = true; } }); asL.vertexColors = true; }
   if (W.stoffeDazu) for (var sd9 in W.stoffeDazu) STATT[sd9] = W.stoffeDazu[sd9];
   Object.keys(BAU).forEach(function (k) {
-    var mat = FAS[k] || STATT[k]; if (!mat) return;
+    var mat = FAS[k] || STATT[k]; if (!mat) { BAU[k] = new Bauer(); return; }
     var m = new T.Mesh(BAU[k].geo(), mat); m.userData.bau = k;
     m.receiveShadow = true; m.castShadow = k !== 'markierung' && k !== 'rasen' && k !== 'kies' && k !== 'geh' && k !== 'platten' && k !== 'beton';
     szene.add(m);
@@ -5760,7 +5821,7 @@ S.baueWagen = function (W, o) {
   }
   function textur(b, farbig, halb) {
     var t = new T.Texture(), im = new Image(); t.colorSpace = farbig ? T.SRGBColorSpace : T.NoColorSpace; t.anisotropy = o.handy ? 2 : 8; t.flipY = true;
-    im.onload = function () { if (halb) { var c = document.createElement('canvas'); c.width = im.width >> 1; c.height = im.height >> 1; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); t.image = c; } else t.image = im; t.needsUpdate = true; }; im.src = 'data:image/webp;base64,' + b; return t;
+    im.onload = function () { if (halb) { var c = document.createElement('canvas'); c.width = im.width >> 1; c.height = im.height >> 1; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); t.image = c; S.fertig(t); } else t.image = im; t.needsUpdate = true; }; im.src = 'data:image/webp;base64,' + b; return t;
   }
   var KOPF = 'attribute vec4 aZu; attribute vec2 aZu2; varying vec4 vZu; varying vec2 vZu2; varying vec3 vLok; varying vec3 vWp;\nfloat wh(vec3 p){ return fract(sin(dot(p, vec3(12.99, 78.23, 37.72))) * 43758.55); }\nfloat wr(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(mix(wh(i), wh(i+vec3(1,0,0)), f.x), mix(wh(i+vec3(0,1,0)), wh(i+vec3(1,1,0)), f.x), f.y), mix(mix(wh(i+vec3(0,0,1)), wh(i+vec3(1,0,1)), f.x), mix(wh(i+vec3(0,1,1)), wh(i+vec3(1,1,1)), f.x), f.y), f.z); }\n';
   // Dellen: nur dort, wo es gekracht hat (aBe = vorn, hinten, rechts, links, je 0 bis 1). Unter der Gürtellinie, damit die Scheiben sitzen bleiben; die Normalen gehen mit.
@@ -6544,7 +6605,7 @@ S.baueBlut = function (W, L, o) {
   kachel(5, function () { for (var a = 0; a < 90; a++) { x.fillStyle = 'rgba(' + (74 + Math.random() * 34 | 0) + ',4,7,' + r2(0.15, 0.6).toFixed(2) + ')'; var l = r2(30, 170); x.fillRect(r2(-126, 126 - l * 0.4), r2(-86, 86) * (0.6 + 0.4 * Math.random()), l, r2(1.5, 9)); } });
   kachel(6, function () { x.scale(1.15, 1.15); fleck(34, 0, 27, 1.55, 0, 'rgba(92,5,8,0.85)'); fleck(-62, 0, 21, 1.15, 0, 'rgba(92,5,8,0.85)'); x.globalCompositeOperation = 'destination-out'; for (var a = 0; a < 11; a++) { x.fillStyle = 'rgba(0,0,0,' + (a % 2 ? 0.75 : 0.35) + ')'; x.fillRect(-90 + a * 17, -34, 5, 68); } });
   kachel(7, function () { rund(52, 34, 62); for (var a = 0; a < 40; a++) { var w = Math.random() * 6.28, d = r2(50, 122); fleck(Math.cos(w) * d, Math.sin(w) * d, r2(1.5, 7), 1.5, w); } });
-  var tex = new T.CanvasTexture(cv); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = handy ? 2 : 8;
+  var tex = S.fertig(new T.CanvasTexture(cv)); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = handy ? 2 : 8;
 
   function tafel(max, wand) {
     var g = new T.PlaneGeometry(1, 1); if (!wand) g.rotateX(-Math.PI / 2); var ka = new T.InstancedBufferAttribute(new Float32Array(max * 3), 3); g.setAttribute('aKa', ka); var kh = wand ? new T.InstancedBufferAttribute(new Float32Array(max), 1) : null; if (kh) g.setAttribute('aHaus', kh);
@@ -8014,7 +8075,7 @@ S.baueTon = function (o) {
     return b;
   }
   Tn.wecken = function () {   // erst nach einem Tippen/Klick (Browser-Regel)
-    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    if (Tn.zuEnde) return; if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
     var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     ctx = new AC(); master = ctx.createGain(); master.gain.value = Tn.lautGer;
     // Am Ende: weiche Kante statt Übersteuern (bis 0,7 unverändert)
@@ -8031,6 +8092,7 @@ S.baueTon = function (o) {
     hall.buffer = hb; var hg = ctx.createGain(); hg.gain.value = 0.22; hall.connect(hg); hg.connect(master);
     if (S.baueKlang) KL = S.baueKlang({ ctx: ctx, master: master, hall: hall, rausch: rausch, braun: braun, Tn: Tn, handy: !!o.handy });   // Sirene, Motoren, Umgebung, Musik aus Lautsprechern
   };
+  Tn.ende = function () { Tn.zuEnde = true; if (ctx) { try { ctx.close(); } catch (e) { /* war schon zu */ } } };   // Spiel wird ganz abgebaut
   var gleit = null;   // Schlittenkufen: weiches Rauschen, das mit dem Tempo heller wird
   Tn.gleiten = function (v, art) {
     if (!ctx || (!gleit && v < 0.5)) return; if (!gleit) { gleit = { g: ctx.createGain(), f: ctx.createBiquadFilter(), s: ctx.createBufferSource() }; gleit.s.buffer = rausch; gleit.s.loop = true; gleit.f.type = 'bandpass'; gleit.f.Q.value = 0.7; gleit.g.gain.value = 0; gleit.s.connect(gleit.f); gleit.f.connect(gleit.g); gleit.g.connect(master); gleit.s.start(); }
@@ -8635,7 +8697,7 @@ S.baueHeli = function (u) {
   var SM = new T.MeshBasicMaterial({ map: new T.CanvasTexture(sc), transparent: true, depthWrite: false, side: T.DoubleSide }), SG = new T.PlaneGeometry(9, 9).rotateX(-Math.PI / 2);
   // Landeplätze am Boden
   var pc = document.createElement('canvas'); pc.width = pc.height = 512; (function () { var x = pc.getContext('2d'); x.fillStyle = '#4b4d50'; x.beginPath(); x.arc(256, 256, 254, 0, 7); x.fill(); for (var i = 0; i < 2600; i++) { x.fillStyle = 'rgba(' + (rnd() < 0.5 ? '20,20,22' : '150,150,148') + ',' + (rnd() * 0.12) + ')'; var w = rnd() * 6.28, r = Math.sqrt(rnd()) * 250; x.fillRect(256 + Math.cos(w) * r, 256 + Math.sin(w) * r, 2 + rnd() * 4, 2 + rnd() * 4); } x.strokeStyle = '#d8c26a'; x.lineWidth = 12; x.beginPath(); x.arc(256, 256, 226, 0, 7); x.stroke(); x.fillStyle = '#e6e2d6'; x.fillRect(168, 130, 42, 252); x.fillRect(302, 130, 42, 252); x.fillRect(200, 236, 112, 40); x.globalCompositeOperation = 'destination-out'; for (i = 0; i < 900; i++) { x.fillStyle = 'rgba(0,0,0,' + rnd() * 0.35 + ')'; x.fillRect(100 + rnd() * 312, 100 + rnd() * 312, 1 + rnd() * 5, 1 + rnd() * 3); } x.globalCompositeOperation = 'destination-over'; x.fillStyle = '#4b4d50'; x.beginPath(); x.arc(256, 256, 250, 0, 7); x.fill(); })();
-  var pt = new T.CanvasTexture(pc); pt.colorSpace = T.SRGBColorSpace; pt.anisotropy = 4; var padMat = new T.MeshStandardMaterial({ map: pt, roughness: 0.92, transparent: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), padGeo = new T.CircleGeometry(4.7, 48).rotateX(-Math.PI / 2);
+  var pt = S.fertig(new T.CanvasTexture(pc)); pt.colorSpace = T.SRGBColorSpace; pt.anisotropy = 4; var padMat = new T.MeshStandardMaterial({ map: pt, roughness: 0.92, transparent: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), padGeo = new T.CircleGeometry(4.7, 48).rotateX(-Math.PI / 2);
   var lampG = new T.SphereGeometry(0.07, 8, 6), lampM = new T.MeshBasicMaterial({ color: 0x8dffb0, toneMapped: false }), lampen = [];
   var WEIT = W.land ? W.land.gr - 24 : M.rand; function frei(x, z, r) { return Math.abs(x) < WEIT - r - 1 && Math.abs(z) < WEIT - r - 1 && !W.schieb(x, z, r); }
   function freiBei(x, z, r, weit, block) { for (var d = 0; d <= weit; d += 1.5) for (var n = Math.max(1, Math.round(d * 2.2)), i = 0; i < n; i++) { var w = i / n * 6.283 + d, px = x + Math.cos(w) * d, pz = z + Math.sin(w) * d; if (block) { var bx = Math.round((px - M.mitte(0)) / M.raster), bz = Math.round((pz - M.mitte(0)) / M.raster); if (Math.abs(px - M.mitte(bx)) > 27 - r * 0.6 || Math.abs(pz - M.mitte(bz)) > 27 - r * 0.6) continue; } if (frei(px, pz, r)) return [px, pz]; } return null; }
@@ -9278,7 +9340,7 @@ S.baueUnterwelt = function (root, U) {
   function malen(neu) { var k = fe.firstChild, o = k.scrollTop; akt = []; k.innerHTML = S.huebsch(bau0()); k.scrollTop = neu ? 0 : o; }
   function zu() { if (!fe) return; fe.remove(); fe = null; bau0 = null; U.pause(false); }
   B.offen = function () { return !!fe; }; B.zu = zu;
-  window.addEventListener('keydown', function (e) { if (!fe) return; if (e.key === 'Escape') zu(); e.stopPropagation(); }, true);
+  window.addEventListener('keydown', function (e) { if (!fe) return; if (e.key === 'Escape') zu(); e.stopPropagation(); }, S.bisEnde(true));
   function blende(text, danach) {   // Bild wird schwarz – mehr sieht man nicht
     zu(); U.pause(true); var s = el('div', 'uw-schwarz', text); root.appendChild(s); setTimeout(function () { s.classList.add('uw-zeig'); }, 30); setTimeout(function () { if (danach) danach(); }, 1500); setTimeout(function () { s.classList.remove('uw-zeig'); U.pause(false); setTimeout(function () { s.remove(); }, 950); }, 3300);
   }
@@ -9522,7 +9584,7 @@ S.baueBesuch = function (U) {
     [30, 92, 150, 214, 270, 318, 372, 430, 476].forEach(function (y0, r) { var n = [8, 16, 24, 32, 32, 32, 24, 16, 8][r], h = 56; for (i = 0; i < n; i++) { var a = 0.03 + rnd() * 0.10; x.fillStyle = 'rgba(' + (rnd() < 0.5 ? '20,26,30' : '235,245,250') + ',' + a + ')'; x.fillRect(i / n * 1024, y0, 1024 / n, h); x.fillStyle = 'rgba(18,22,25,.75)'; x.fillRect(i / n * 1024, y0, 2, h); } x.fillStyle = 'rgba(18,22,25,.8)'; x.fillRect(0, y0, 1024, 2.5); x.fillStyle = 'rgba(255,255,255,.20)'; x.fillRect(0, y0 + 2.5, 1024, 1.5); });
     for (i = 0; i < 46; i++) { var bx = rnd() * 1000, by = [60, 185, 295, 345, 455][rnd() * 5 | 0]; x.fillStyle = 'rgba(22,27,30,.8)'; for (y = 0; y < 4; y++) x.fillRect(bx, by + y * 5, 16 + rnd() * 4, 2.2); }
     for (i = 0; i < 60; i++) { var sx = rnd() * 1024, sy = rnd() * 460, gr = x.createLinearGradient(0, sy, 0, sy + 60); gr.addColorStop(0, 'rgba(20,18,14,.30)'); gr.addColorStop(1, 'rgba(20,18,14,0)'); x.fillStyle = gr; x.fillRect(sx, sy, 3 + rnd() * 9, 60); }
-    var t = new T.CanvasTexture(c); t.wrapS = T.RepeatWrapping; t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; return t;
+    var t = S.fertig(new T.CanvasTexture(c)); t.wrapS = T.RepeatWrapping; t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; return t;
   }
   var profil = [[0.01, -0.86], [1.75, -0.86], [1.86, -1.02], [2.10, -1.02], [2.22, -0.80], [3.1, -0.72], [4.6, -0.50], [5.7, -0.24], [6.25, -0.10], [6.32, 0.0], [6.50, 0.04], [6.50, 0.16], [6.30, 0.22], [6.22, 0.32], [5.2, 0.60], [4.0, 0.86], [3.0, 1.10], [2.86, 1.12], [2.80, 1.28], [2.52, 1.34], [2.44, 1.22], [0.01, 1.22]].map(function (q) { return new T.Vector2(q[0], q[1]); });
   var rumpf = new T.Mesh(new T.LatheGeometry(profil, handy ? 40 : 80), new T.MeshStandardMaterial({ map: blech(), roughness: 0.42, metalness: 0.55, envMapIntensity: 1.7, emissive: 0x10181a })); rumpf.castShadow = true; ufo.add(rumpf);
@@ -10200,6 +10262,7 @@ function Teilchen(szene, max, additiv) {
 
 S.start = function (wurzel, o) {
   T = window.THREE; o = o || {};
+  var lauscht = S.ENDE = new AbortController(); S.bisEnde = function (zuerst) { return { capture: !!zuerst, signal: lauscht.signal }; };   // Lauscher am Fenster verschwinden mit dem Spiel (beende)
   if (!document.getElementById('st-css')) { var st = el('style'); st.id = 'st-css'; st.textContent = CSS + S.symbolCSS; document.head.appendChild(st); }
   var handy = o.handy != null ? o.handy : !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
   var speicher = o.speicher || (function () { try { return window.localStorage; } catch (e) { return null; } })();
@@ -10385,13 +10448,13 @@ S.start = function (wurzel, o) {
     else if (!links && !touch.r && (!G.auto || G.auto.typ.kette)) { touch.r = t; stickR.style.display = 'block'; stickR.style.left = x + 'px'; stickR.style.top = y + 'px'; stickR.firstChild.style.transform = ''; }
     try { cv.setPointerCapture(e.pointerId); } catch (x2) { /* egal */ }
   });
-  window.addEventListener('pointerup', function (e) { if (e.pointerType === 'mouse') { if (e.button === 0) G.maus.druck = false; else if (e.button === 2) G.maus.rechts = false; } loslassen(e); });
+  window.addEventListener('pointerup', function (e) { if (e.pointerType === 'mouse') { if (e.button === 0) G.maus.druck = false; else if (e.button === 2) G.maus.rechts = false; } loslassen(e); }, S.bisEnde());
   cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   cv.addEventListener('wheel', function (e) { e.preventDefault(); var rad = e.deltaY || e.deltaX; if (G.start || G.pause || !rad) return; if (!e.shiftKey) { zoomen(Math.exp(klemm(rad * (e.deltaMode === 1 ? 33 : 1), -240, 240) * 0.0013)); return; }   // Mausrad: näher ran, weiter weg – mit Umschalt: Waffe wechseln
     if (zeit - (G.radZeit || -1) < 0.09) return; G.radZeit = zeit; if (G.heli) H.waffeWechseln(); else V.weiter(rad > 0 ? 1 : -1); }, { passive: false });
   var zoomUhr = 0; function zoomen(f) { EIN.zoom = klemm((EIN.zoom || 1) * f, 0.7, 2.6); if (Math.abs(EIN.zoom - 1) < 0.05) EIN.zoom = 1; clearTimeout(zoomUhr); zoomUhr = setTimeout(merken, 700); }
   function zoomStufe() { zoomen((EIN.zoom < 1.3 ? 1.6 : EIN.zoom < 2 ? 2.4 : 1) / EIN.zoom); }   // Controller: rechten Stick drücken
-  window.addEventListener('pointercancel', loslassen);
+  window.addEventListener('pointercancel', loslassen, S.bisEnde());
   function loslassen(e) {
     if (touch.l && touch.l.id === e.pointerId) { touch.l = null; touch.lm = 0; stickL.style.display = 'none'; }
     if (touch.r && touch.r.id === e.pointerId) { touch.r = null; touch.rm = 0; stickR.style.display = 'none'; }
@@ -10406,7 +10469,7 @@ S.start = function (wurzel, o) {
       s[1].firstChild.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
       var m = Math.min(1, d / R0); touch[s[0] + 'x'] = d ? dx / Math.max(d, 1e-3) * (d > R0 ? 1 : d / R0) : 0; touch[s[0] + 'z'] = d ? dy / Math.max(d, 1e-3) * (d > R0 ? 1 : d / R0) : 0; touch[s[0] + 'm'] = m;
     });
-  });
+  }, S.bisEnde());
   kEin.addEventListener('pointerdown', function (e) { e.stopPropagation(); e.preventDefault(); aktion(); });
   kBremse.addEventListener('pointerdown', function (e) { e.stopPropagation(); e.preventDefault(); ein.handBremse = true; });
   kBremse.addEventListener('pointerup', function () { ein.handBremse = false; }); kBremse.addEventListener('pointerleave', function () { ein.handBremse = false; });
@@ -10633,7 +10696,7 @@ S.start = function (wurzel, o) {
     W.groesse(b, h, dpr); funken.mat.uniforms.uS.value = wolken.mat.uniforms.uS.value = h * dpr / (2 * Math.tan(kamera.fov * Math.PI / 360));
     knoepfeLegen(); Z.legen();
   }
-  var ro = window.ResizeObserver ? new ResizeObserver(groesse) : null; if (ro) ro.observe(root); else window.addEventListener('resize', groesse);
+  var ro = window.ResizeObserver ? new ResizeObserver(groesse) : null; if (ro) ro.observe(root); else window.addEventListener('resize', groesse, S.bisEnde());
   groesse();
 
   // ── Freidrehen: Cheats an und aus, Fahrzeuge rufen ──
@@ -10959,7 +11022,7 @@ S.start = function (wurzel, o) {
 
   var api = {
     W: W, A: A, L: L, Tn: Tn, G: G, SP: SP, fps: function () { return fps; },
-    beende: function () { lauf = false; if (titelMusik()) titelMusik().weg(0.3); document.removeEventListener('visibilitychange', sicht); window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKeyUp); if (PAD.beenden) PAD.beenden(); RAD.ausschalten(); if (ro) ro.disconnect(); try { W.R.dispose(); } catch (e) { /* egal */ } if (S.landEnde) S.landEnde(); root.remove(); },
+    beende: function () { lauf = false; lauscht.abort(); Tn.ende(); if (window.__stadt === api) window.__stadt = null; if (S.FERTIG) S.FERTIG.aus = true; if (titelMusik()) titelMusik().weg(0.3); document.removeEventListener('visibilitychange', sicht); window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKeyUp); if (PAD.beenden) PAD.beenden(); RAD.ausschalten(); if (ro) ro.disconnect(); try { W.R.dispose(); } catch (e) { /* egal */ } if (S.landEnde) S.landEnde(); root.remove(); },
     // Prüfhilfen
     // Anbindung: Zurück-Taste am Handy und Rückkehr aus dem Hauptmenü
     zurueck: function () { if (G.halle) { G.halle(); return true; } if (G.start || schleier) return false; window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return true; },
@@ -11162,7 +11225,7 @@ S.baueKarte = function (root, U, E, Z) {
     if (!root.isConnected) return; var k = (e.key || '').toLowerCase();
     if (box) { if (k === 'escape' || k === 'k') { e.stopImmediatePropagation(); e.preventDefault(); K.zu(); } else if (/^(w|a|s|d|e|enter|tab|j|t|m| )$/.test(k)) e.stopImmediatePropagation(); return; }
     if (k === 'k' && !G.start && !G.pause && !E.offen()) K.auf();
-  }, true);
+  }, S.bisEnde(true));
   if (E.sammel) E.sammel.push(function () { var e = entdeckt(); return { k: 'ort', n: 'Orte im Umland', zahl: gefunden(), von: zaehl, hinText: 'Zum nächsten Ort', ziele: ORTE.filter(function (o) { return !o.gebiet && !o.stadt && !e[o.n]; }) }; });
   E.karte = K; return K;
 };
@@ -11464,7 +11527,7 @@ S.baueAuftraege = function (sp, o) {
     });
     schleier.addEventListener('click', function (e) { if (e.target === schleier) zu(); });
   };
-  window.addEventListener('keydown', function (e) { if (!root.isConnected) return; var k = e.key.toLowerCase(); if (schleier) { if (k === 'escape' || k === 'j') { var b = schleier.querySelector('[data-a=zu],[data-a=nein],[data-a=frei]'); if (b) { e.stopImmediatePropagation(); b.click(); } } else if (k === 'enter') { var g = schleier.querySelector('.st-gross'); if (g) { e.stopImmediatePropagation(); e.preventDefault(); g.click(); } } return; } if (k === 'j' && !G.start && !G.pause) E.buch(); }, true);
+  window.addEventListener('keydown', function (e) { if (!root.isConnected) return; var k = e.key.toLowerCase(); if (schleier) { if (k === 'escape' || k === 'j') { var b = schleier.querySelector('[data-a=zu],[data-a=nein],[data-a=frei]'); if (b) { e.stopImmediatePropagation(); b.click(); } } else if (k === 'enter') { var g = schleier.querySelector('.st-gross'); if (g) { e.stopImmediatePropagation(); e.preventDefault(); g.click(); } } return; } if (k === 'j' && !G.start && !G.pause) E.buch(); }, S.bisEnde(true));
 
   // ── Auftraggeber stehen in der Stadt; wer in ihren Ring tritt, bekommt den Auftrag ──
   var wartend = [], hintUhr = 0;

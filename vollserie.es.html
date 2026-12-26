@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="es" class="se-spielseite-html">
+<head>
+<script>(function(){try{var h='es',l=localStorage.getItem('spiele-ecke-sprache');if(!l&&h==='de'){var a=false,i,k;for(i=0;i<localStorage.length;i++)if((localStorage.key(i)||'').indexOf('spiele-ecke-')===0){a=true;break}if(!a){var g=navigator.languages&&navigator.languages.length?navigator.languages:[navigator.language||'de'];for(i=0;i<g.length;i++){k=String(g[i]).slice(0,2).toLowerCase();if(k==='de'||k==='en'||k==='es'){l=k;break}}if(!l)l='en'}}if(!l||l===h||!/^(de|en|es)$/.test(l))return;var p=location.pathname,o=p.slice(0,p.lastIndexOf('/')+1),f=p.slice(p.lastIndexOf('/')+1)||('index'+'.htm'+'l'),b=f.replace(/\.(en|es)(\.html?)$/,'$2');location.replace(o+(l==='de'?b:b.replace(/(\.html?)$/,'.'+l+'$1'))+location.search+location.hash)}catch(e){}})();</script>
+<meta charset="utf-8">
+<meta name="robots" content="noindex,nofollow">
+<meta name="rating" content="adult">
+<meta name="age-de-meta-label" content="age=18 hash: 3f9c1b7e5d2a48606b1c v=1.0 kind=sl protocol=all">
+<script src="ab18.es.js?v=110"></script>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Salva Total – +18</title>
+<meta name="description" content="Salva Total. Solo para adultos, +18.">
+<meta name="theme-color" content="#07090c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="ab18-192.png">
+<link rel="stylesheet" href="ab18.css?v=110">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #07090c; color: #e6ebf0; font-family: "Bahnschrift", "DIN Alternate", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  #spiel { position: fixed; inset: 0; touch-action: none; }
+  /* Sieht aus wie das Ladebild im Spiel (.vs-lade in vs-anzeige.js), damit man den Übergang nicht merkt */
+  #laden { position: fixed; inset: 0; z-index: 80; box-sizing: border-box; padding: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; background: radial-gradient(90% 70% at 50% 42%, #141b22, #07090c 72%); }
+  #laden .logo { width: min(520px, 82vw); }
+  #laden .b { width: min(300px, 64vw); height: 4px; background: #1a222b; overflow: hidden; }
+  #laden .b i { display: block; height: 100%; background: linear-gradient(90deg, #8f170c, #e8432f); transform-origin: 0 50%; transform: scaleX(.02); transition: transform .25s; }
+  #laden .t { font-size: 14.5px; line-height: 1.3; letter-spacing: .15em; text-transform: uppercase; color: #9fadbb; }
+  #laden small { max-width: 340px; text-wrap: balance; font-size: 15px; line-height: 1.35; color: #71808f; }
+  #laden .alt { position: absolute; left: 0; right: 0; bottom: calc(20px + env(safe-area-inset-bottom)); font-size: 14px; color: #71808f; }
+  #laden p { margin: 0; max-width: 460px; font-size: 19px; line-height: 1.38; color: #e6ebf0; }
+  #laden p small { display: block; max-width: none; text-wrap: balance; margin-top: 8px; font-size: 16px; color: #9fadbb; }
+  #laden .reihe { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 8px; }
+  #laden button { min-height: 48px; padding: 0 22px; border: 0; border-radius: 5px; font: inherit; font-size: 17px; letter-spacing: .03em; color: inherit; cursor: pointer; background: linear-gradient(180deg, #36424f, #222b35 55%, #1a212a); box-shadow: inset 0 1px 0 rgba(255,255,255,.17), inset 0 0 0 1px rgba(170,195,220,.16), 0 2px 10px rgba(0,0,0,.5); }
+  #laden button.rot { font-weight: 600; background: linear-gradient(180deg, #dc3a27, #a81d12 58%, #8a150c); }
+  .se-update { position: fixed; z-index: 90; left: 50%; top: calc(8px + env(safe-area-inset-top)); transform: translateX(-50%); padding: 10px 18px; border: 0; border-radius: 12px; font-size: 16px; font-weight: 750; color: #12161b; background: linear-gradient(180deg, #fbfcfd, #9aa6b1); box-shadow: 0 8px 22px rgba(0,0,0,.5); }
+</style>
+</head>
+<body class="se-spielseite">
+<div id="spiel"></div>
+<div id="laden"><div class="b"><i id="balken"></i></div><div class="t">Cargando el juego</div><small>Unos <span>14</span> MB la primera vez, después va mucho más rápido.</small><div class="alt">+18 – solo para adultos</div></div>
+<script src="schale.es.js?v=110"></script>
+<script>
+(function () {
+  'use strict';
+  var LISTE = [{"n": "gewitter-boden.js", "g": 3555062, "v": "f9667d00b1", "a": "start"}, {"n": "gewitter-stoffe.js", "g": 1464817, "v": "96cfc4e245", "a": "start"}, {"n": "gewitter-koepfe.js", "g": 407849, "v": "68c45996ae", "a": "start"}, {"n": "gewitter-bilder.js", "g": 3906100, "v": "330391e99f", "a": "start"}, {"n": "gewitter-modelle.js", "g": 3886231, "v": "ce4ab7c8ce", "a": "start"}, {"n": "gewitter-missionsbilder.js", "g": 3227684, "v": "9c49d8beb5", "a": "still"}, {"n": "gewitter-ost.js", "g": 2961530, "v": "aac6180c3e", "a": "nach"}, {"n": "gewitter-china.js", "g": 3353504, "v": "4aef998280", "a": "nach"}, {"n": "gewitter-wueste.js", "g": 3343116, "v": "564cb0790b", "a": "nach"}, {"n": "gewitter-kueste.js", "g": 427020, "v": "eae338be05", "a": "nach"}, {"n": "gewitter-taiga.js", "g": 313089, "v": "4cb6fe4d95", "a": "nach"}, {"n": "gewitter-flusstal.js", "g": 677429, "v": "4530d78eb2", "a": "nach"}, {"n": "gewitter-duenen.js", "g": 220135, "v": "dec7f0d268", "a": "nach"}, {"n": "gewitter-riese-hagel.js", "g": 239050, "v": "6dfa2fe2cc", "a": "nach"}, {"n": "gewitter-riese-donner.js", "g": 232531, "v": "2b03e90da3", "a": "nach"}, {"n": "gewitter-riese-blitz.js", "g": 204463, "v": "7d433df2c5", "a": "nach"}, {"n": "gewitter-riese-flut.js", "g": 377961, "v": "bf623fa3d5", "a": "nach"}, {"n": "gewitter-requisiten.js", "g": 795125, "v": "79ca96801d", "a": "nach"}, {"n": "gewitter-titel.js", "g": 435642, "v": "21449667ae", "a": "titel"}, {"n": "gewitter-klaenge.js", "g": 2572313, "v": "3cde93944c", "a": "nach"}, {"n": "gewitter-musik-west.js", "g": 2698372, "v": "bbd8c96f1d", "a": "nach"}, {"n": "gewitter-musik-ost.js", "g": 2309309, "v": "54415e539d", "a": "nach"}, {"n": "gewitter-musik-china.js", "g": 2335293, "v": "b163da61f9", "a": "nach"}, {"n": "gewitter-musik-wueste.js", "g": 2297343, "v": "6be64d24f9", "a": "nach"}, {"n": "neon-city-titel.js", "g": 956648, "v": "86d9ce4fb5", "a": "titel"}, {"n": "neon-city-autos.js", "g": 15033193, "v": "c2c2b7153e", "a": "start"}, {"n": "neon-city-leute.js", "g": 4425221, "v": "eedbab0181", "a": "start"}, {"n": "neon-city-land.js", "g": 5073996, "v": "e50d921523", "a": "start"}, {"n": "neon-city-bilder.js", "g": 275405, "v": "79c010e958", "a": "start"}, {"n": "neon-city-spiel.js", "g": 2008196, "v": "52090872fa", "a": "start"}, {"n": "strichliste-bild.js", "g": 1799271, "v": "0d0fbe18e5", "a": "start"}, {"n": "strichliste-musik-gangster1.js", "g": 1594439, "v": "920a8a65c7", "a": "spaeter"}, {"n": "strichliste-musik-gangster2.js", "g": 1748983, "v": "7205b4285a", "a": "spaeter"}, {"n": "strichliste-musik-gangster3.js", "g": 1574688, "v": "a245b0cf12", "a": "spaeter"}, {"n": "strichliste-musik-gangster4.js", "g": 1669463, "v": "682b0b54b2", "a": "spaeter"}, {"n": "strichliste-musik-gangster5.js", "g": 1705136, "v": "64ca1cb227", "a": "spaeter"}, {"n": "strichliste-musik-gangster6.js", "g": 1758438, "v": "3024fb3aaf", "a": "spaeter"}, {"n": "strichliste-musik-kammer.js", "g": 1818256, "v": "69168e8efb", "a": "spaeter"}, {"n": "strichliste-musik-pruegel.js", "g": 1687494, "v": "dcef93dd90", "a": "spaeter"}, {"n": "strichliste-musik-titel.js", "g": 1734319, "v": "046a071bf6", "a": "spaeter"}, {"n": "strichliste-musik-wut.js", "g": 455770, "v": "e931cea603", "a": "spaeter"}, {"n": "vollserie-bild.js", "g": 8812386, "v": "9af6f3d1f0", "a": "start"}, {"n": "vollserie-form.js", "g": 4852951, "v": "23a3031711", "a": "start"}, {"n": "vollserie-ton.js", "g": 4692359, "v": "dccafd01db", "a": "start"}, {"n": "vollserie-haus.js", "g": 571469, "v": "4759bb61c4", "a": "spaeter"}, {"n": "vollserie-klang.js", "g": 1234923, "v": "0b5258fc2e", "a": "spaeter"}, {"n": "vollserie-mais.js", "g": 425570, "v": "4324b5a1ed", "a": "spaeter"}, {"n": "vollserie-musik-geister.js", "g": 1101332, "v": "20406afb24", "a": "spaeter"}, {"n": "vollserie-musik-gleis.js", "g": 1107594, "v": "04d30c0bd3", "a": "spaeter"}, {"n": "vollserie-musik-jagd.js", "g": 931692, "v": "a66ab371c8", "a": "spaeter"}, {"n": "vollserie-musik-menue.js", "g": 1226861, "v": "64741280e1", "a": "spaeter"}, {"n": "vollserie-musik-sonne.js", "g": 1284191, "v": "e90d821690", "a": "spaeter"}, {"n": "vollserie-musik-standspur.js", "g": 1096797, "v": "468a0cc902", "a": "spaeter"}, {"n": "vollserie-musik-walze.js", "g": 1234722, "v": "f435951965", "a": "spaeter"}, {"n": "imbiss-musik-0.js", "g": 1274214, "v": "0a07f4436a", "a": "nach"}, {"n": "imbiss-musik-1.js", "g": 1250813, "v": "71a37819bb", "a": "nach"}, {"n": "imbiss-musik-2.js", "g": 1237784, "v": "5ee6d2c3b4", "a": "nach"}, {"n": "imbiss-musik-3.js", "g": 1192798, "v": "48843d20fb", "a": "nach"}, {"n": "imbiss-musik-4.js", "g": 1266878, "v": "656ea16b73", "a": "nach"}, {"n": "imbiss-musik-5.js", "g": 1276429, "v": "580553e22e", "a": "nach"}, {"n": "imbiss-musik-6.js", "g": 1222076, "v": "9d0f3bfe4e", "a": "nach"}].filter(function (b) { return b.n.indexOf('vollserie-') === 0; });
+  /* Jede Datei hat ihre Größe (g) und ihre Kennung (v): Neu geladen wird nur, was sich geändert hat. SPAETER kommt erst, wenn man es braucht. */
+  var SPAETER = {}; LISTE.forEach(function (b) { if (b.a === 'spaeter') SPAETER[b.n.slice(10, -3)] = b; });
+  var TEILE = [{"n": "loch-three.js", "g": 2153074}, {"n": "loch-rapier.js", "g": 4355629}].filter(function (b) { return b.n === 'loch-three.js'; }).map(function (b) { return { n: b.n, g: b.g, v: '0ac317f532' }; }).concat(LISTE.filter(function (b) { return b.a === 'start'; })).concat([{ n: 'vollserie-spiel.es.js', g: 2432388, v: '?v=110'.slice(3), u: 1 }]), ANTEIL = .62, VS = window.VS = window.VS || {}, spiel = null, da = {}, $ = function (id) { return document.getElementById(id); };
+  var gesamt = TEILE.reduce(function (s, t) { return s + t.g; }, 0);
+  VS.wuerfel = function (saat) { var s = (saat >>> 0) || 1; var f = function () { s = (s + 0x6D2B79F5) | 0; var t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; f.stand = function () { return s; }; f.setz = function (n) { s = n; }; f.von = function (a, b) { return a + (b - a) * f(); }; f.ganz = function (n) { return Math.floor(f() * n); }; f.aus = function (l) { return l[Math.floor(f() * l.length)]; }; return f; };
+  VS.logo = function (b) {
+    var c = document.createElement('canvas'), B = 1120, H = 250, x; c.width = B; c.height = H; c.className = 'logo'; c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'Salva Total'); x = c.getContext('2d', { willReadFrequently: true }); var F = '700 196px "Bahnschrift Condensed","Bahnschrift","DIN Condensed","Roboto Condensed","Arial Narrow",sans-serif', w = VS.wuerfel ? VS.wuerfel(5) : Math.random; x.font = F; x.textBaseline = 'alphabetic'; try { x.letterSpacing = '7px'; } catch (e) { } var br = x.measureText('SALVA TOTAL').width, sk = (B - 40) / br; x.save(); x.translate(16, 196); x.scale(sk, 1);
+    var g = x.createLinearGradient(0, -150, 0, 8); g.addColorStop(0, '#f2f6f9'); g.addColorStop(.46, '#aab6c1'); g.addColorStop(.5, '#7c8995'); g.addColorStop(1, '#c9d3dc'); x.shadowColor = 'rgba(0,0,0,.85)'; x.shadowBlur = 22; x.shadowOffsetY = 7; x.fillStyle = g; x.fillText('SALVA TOTAL', 0, 0); x.shadowColor = 'transparent'; x.restore();
+    x.globalCompositeOperation = 'destination-out'; x.fillStyle = '#000'; x.fillRect(0, 122, B, 7); for (var i = 0; i < 520; i++) { x.globalAlpha = .25 + .6 * w(); var X = w() * B, Y = 40 + w() * 165, r = w() * w() * 5; x.beginPath(); x.ellipse(X, Y, r * (1 + w() * 2), r * .6, w() * 3, 0, 7); x.fill(); } for (i = 0; i < 46; i++) { x.globalAlpha = .3 + .4 * w(); x.lineWidth = .6 + w() * 1.6; x.beginPath(); X = w() * B; Y = 40 + w() * 160; x.moveTo(X, Y); x.lineTo(X + 20 + w() * 120, Y - 8 + w() * 14); x.stroke(); } x.globalAlpha = 1;
+    x.globalCompositeOperation = 'source-atop'; for (i = 0; i < 90; i++) { var t = i / 90; x.globalAlpha = .10 + .30 * w(); x.fillStyle = w() < .5 ? '#7c0f08' : '#a81a0f'; x.beginPath(); x.ellipse(690 + t * 400 + w() * 30, 172 - t * 60 + (w() - .5) * 66, 10 + w() * 34, 2 + w() * 7, -.20, 0, 7); x.fill(); } x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; x.fillStyle = '#8a130b'; [[1012, 186, 3.4, 46], [936, 190, 2.6, 26], [1066, 188, 2.2, 32], [838, 192, 2, 18]].forEach(function (d) { x.globalAlpha = .85; x.beginPath(); x.moveTo(d[0] - d[2], d[1]); x.lineTo(d[0] + d[2], d[1]); x.lineTo(d[0] + d[2] * .6, d[1] + d[3]); x.arc(d[0], d[1] + d[3], d[2] * 1.25, 0, 3.15); x.lineTo(d[0] - d[2], d[1]); x.fill(); }); return c;
+  };
+  function heim() { location.href = window.VOLL_HEIM || 'index.es.html'; }
+  function pause(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
+  function gross() { var l = $('laden'), z = Math.max(1, Math.min(1.45, innerWidth / 1420, innerHeight / 790)); if (l) l.style.zoom = z > 1.02 ? z.toFixed(3) : ''; }
+  function fort(t, n) { da[t.n] = Math.min(n, t.g); var s = 0, k; for (k in da) s += da[k]; if ($('balken')) $('balken').style.transform = 'scaleX(' + (.02 + (ANTEIL - .02) * s / gesamt).toFixed(4) + ')'; }
+
+  /* Eine Datei holen. Kommt sie nicht vollständig an oder tut sich 20 Sekunden nichts, gilt sie als nicht geladen */
+  async function hole(t, melden) {
+    var ab = window.AbortController ? new AbortController() : null, uhr = 0, stuecke = [], n = 0, x;
+    function wach() { clearTimeout(uhr); uhr = setTimeout(function () { if (ab) ab.abort(); }, 20000); }
+    try {
+      wach(); var r = await fetch(t.n + '?v=' + t.v, ab ? { signal: ab.signal } : undefined); if (!r.ok) throw new Error(t.n + ' ' + r.status);
+      if (r.body && r.body.getReader) { var l = r.body.getReader(); for (;;) { x = await l.read(); if (x.done) break; wach(); stuecke.push(x.value); n += x.value.length; if (melden) melden(t, n); } } else { x = await r.arrayBuffer(); stuecke.push(x); n = x.byteLength; }
+    } finally { clearTimeout(uhr); }
+    if (t.u ? n < t.g * .9 : n !== t.g) throw new Error(t.n + ' kam nicht vollständig an'); if (melden) melden(t, n);
+    return new Blob(stuecke, { type: 'text/javascript' });
+  }
+  /* Wackelt das Netz, wird zweimal still neu versucht */
+  async function sicher(f) { for (var i = 0; ; i++) { try { return await f(); } catch (e) { if (i >= 2) throw e; await pause(500 + i * 1200); } } }
+  function starten(b, name) { return new Promise(function (ok, nein) { var s = document.createElement('script'), u = URL.createObjectURL(b); function fertig(f) { return function () { URL.revokeObjectURL(u); s.remove(); f(new Error(name)); }; } s.onload = fertig(ok); s.onerror = fertig(nein); s.src = u; document.head.appendChild(s); }); }
+  /* Musik, Maisfeld und Hausmeister holt sich das Spiel hierüber selbst */
+  var geholt = {}; VS.holen = function (name) { var t = SPAETER[name]; if (!t) return Promise.reject(new Error('Unbekannt: ' + name)); return geholt[name] || (geholt[name] = sicher(function () { return hole(t); }).then(function (b) { return starten(b, t.n); }).catch(function (e) { geholt[name] = null; throw e; })); };
+  /* Startmusik: kommt als Allererstes und läuft schon beim Ladebalken, im Hauptmenü geht sie ohne Lücke weiter */
+  function musik() { if (/[?&]stumm/.test(location.search)) return Promise.resolve(); return VS.holen('musik-menue').then(function () { if (spiel && spiel.ton.wach) return; if (VS.startmusik({ stand: 'ab18-vollserie-stand' }) && spiel) spiel.ton.musik('menue'); }).catch(function () { /* ohne Musik geht es auch */ }); }
+  /* Zurück-Taste am Handy: erst im Spiel einen Schritt zurück, ganz vorn geht es hinaus */
+  function zurueckTaste() { history.pushState({ spiel: 1 }, ''); addEventListener('popstate', function () { var z = false; try { z = !!(spiel && spiel.zurueck()); } catch (e) { /* dann eben raus */ } if (z) history.pushState({ spiel: 1 }, ''); else heim(); }); }
+
+  async function los() {
+    if (!window.WebGL2RenderingContext || !window.DecompressionStream) throw new Error('kein WebGL2');
+    await Promise.race([musik(), pause(1500)]);
+    var B = await Promise.all(TEILE.map(function (t) { return sicher(function () { return hole(t, fort); }); }));
+    for (var i = 0; i < TEILE.length; i++) { await starten(B[i], TEILE[i].n); B[i] = null; await pause(8); }
+    spiel = window.__spiel = new VS.Spiel($('spiel'), { ladeAb: ANTEIL, raus: heim, alles: /[?&]alles/.test(location.search), stumm: /[?&]stumm/.test(location.search) });
+    await pause(40); $('laden').remove(); window.focus(); zurueckTaste();
+    /* Ist der Ton ausgeschaltet, kommt das Titellied erst jetzt */
+    await spiel.fertigP; await pause(1200); VS.nach('musik-menue').catch(function () { /* kommt später */ });
+  }
+
+  $('laden').insertBefore(VS.logo(), $('laden').firstChild); gross(); addEventListener('resize', gross);
+  los().catch(function (e) {
+    if (window.console) console.error('Vollserie:', e); if (VS.VORTON) VS.VORTON.ende(); var l = $('laden'), w = !window.WebGL2RenderingContext || !window.DecompressionStream || /WebGL/.test(e && e.message); if (!l) return;
+    l.innerHTML = '<p>' + (w ? 'Este navegador no puede mostrar el juego.' : 'No se pudo cargar el juego.') + '<small>' + (w ? 'Prueba con un Chrome, Edge, Firefox o Safari actualizado.' : '¿Tienes conexión? Entonces inténtalo otra vez.') + '</small></p><div class="reihe"><button type="button" class="rot" data-n>Reintentar</button><button type="button" data-z>Atrás</button></div>';
+    l.insertBefore(VS.logo(), l.firstChild); l.querySelector('[data-n]').onclick = function () { location.reload(); }; l.querySelector('[data-z]').onclick = heim;
+  });
+})();
+</script>
+</body>
+</html>

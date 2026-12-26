@@ -4,7 +4,7 @@
      „🔄 Neue Version da – jetzt aktualisieren“; erst ein Tipp darauf holt sie. */
 (function () {
   'use strict';
-  var FASSUNG = '109 (26.12.2026)';
+  var FASSUNG = '110 (26.12.2026)';
   var reg = null, gewollt = false, knopf = null;
 
   function zeigeKnopf() {
@@ -165,6 +165,35 @@
   /* Speicher möglichst festhalten (Safari und installierte Apps fragen dabei nicht nach) */
   try { if ((APFEL || ALS_APP) && !/Firefox/.test(ua) && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {}); } catch (e) {}
 
+  /* ---------- Verlassene Spiele wirklich wegräumen (26.12.2026) ----------
+     Der Browser hebt eine verlassene Seite fertig aufgebaut auf, falls man „Zurück“ tippt. Bei der kleinen Startseite ist das
+     praktisch, bei einem großen Spiel bleiben so mehrere Hundert MB samt allen Bildern auf der Grafikkarte liegen: Nach vier Spielen
+     hintereinander waren es über 3 GB, und dann schließt das Handy die ganze App.
+     Darum ruft jede neue Seite kurz in die Runde (BroadcastChannel). Eine aufgehobene Seite, die auf diesen Ruf hört, kann nicht
+     antworten – der Browser wirft sie sofort weg. Spiele hören auf „se-spiel“, Startseiten auf „se-start“; so bleibt nur die letzte
+     Startseite liegen. In einem zweiten Fenster offene Spiele merken davon nichts.
+     Hebt ein Browser das Spiel trotzdem auf (iPhone), gibt es wenigstens seine Grafik frei und lädt sich beim Zurückkommen frisch.
+     Gespeichert haben die Spiele beim Verlassen schon selbst.
+     (Steht absichtlich hier unten: Der Bau der Ecke ab 18 schneidet den Vollbild-Teil bis „Speicher möglichst festhalten“ heraus.) */
+  var STARTSEITE = !!document.querySelector('.se-inhalt'), hoerer = null;
+  var rufe = function (name, hoeren) {
+    try { var k = new BroadcastChannel(name); k.postMessage('weg'); if (hoeren) { k.onmessage = function () {}; hoerer = k; } else k.close(); } catch (e) {}   /* wer nur ruft, legt gleich auf */
+  };
+  rufe('se-spiel', !STARTSEITE);
+  if (STARTSEITE) {
+    rufe('se-start', true);
+    window.addEventListener('pageshow', function (e) { if (e.persisted) rufe('se-spiel'); });
+  } else {
+    window.addEventListener('pagehide', function (e) {
+      if (!e.persisted) return;
+      [].forEach.call(document.querySelectorAll('canvas'), function (c) {
+        /* erst nach „2d“ fragen: eine noch unbenutzte Fläche bekäme sonst extra eine neue Grafik */
+        try { if (c.getContext('2d')) return; var g = c.getContext('webgl2') || c.getContext('webgl'), x = g && g.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); } catch (f) {}
+      });
+    });
+    window.addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });
+  }
+
   var ICON = {
     punkte: '<svg class="se-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5" fill="#eef1f6" stroke="#8e99ad" stroke-width="1.2"/><circle cx="7" cy="12" r="1.9" fill="#1c1c1e"/><circle cx="12" cy="12" r="1.9" fill="#1c1c1e"/><circle cx="17" cy="12" r="1.9" fill="#1c1c1e"/></svg>',
     teilen: '<svg class="se-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2v11.6M7.6 7.4 12 3l4.4 4.4" fill="none" stroke="#0a7cff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.3 10H6.6A1.6 1.6 0 0 0 5 11.6v7.8A1.6 1.6 0 0 0 6.6 21h10.8a1.6 1.6 0 0 0 1.6-1.6v-7.8A1.6 1.6 0 0 0 17.4 10h-1.7" fill="none" stroke="#0a7cff" stroke-width="2.2" stroke-linecap="round"/></svg>',
@@ -235,7 +264,7 @@
   var SPRACHE_KEY = 'spiele-ecke-sprache';
   var HIER_SPRACHE = String(document.documentElement.getAttribute('lang') || 'de').slice(0, 2);
   var SPRACHEN = [['de', 'Deutsch', 'Weiter auf Deutsch'], ['en', 'English', 'Continue in English'], ['es', 'Español', 'Continuar en español']];
-  var SP_DATEIEN = {"en": ["adler-spiel.en.js", "ameisen-spiel.en.js", "bingo-spiel.en.js", "boeller-spiel.en.js", "boxen-app.en.js", "fenster-spiel.en.js", "flipper-spiel.en.js", "flughafen-spiel.en.js", "gewitter-spiel.en.js", "imbiss-spiel.en.js", "kette-spiel.en.js", "knurps-spiel.en.js", "kristall-spiel.en.js", "kugel-spiel.en.js", "loch-spiel.en.js", "malen-spiel.en.js", "muenzen-spiel.en.js", "murmel-spiel.en.js", "naschwerk-spiel.en.js", "pixel-gemaelde.en.js", "pixel-spiel.en.js", "ringe-spiel.en.js", "schraube-spiel.en.js", "stapel-spiel.en.js", "sterne-spiel.en.js", "strichliste-spiel.en.js", "sudoku-spiel.en.js", "turm-spiel.en.js", "wort-daten.en.js", "wort-spiel.en.js", "wuerfel-spiel.en.js"], "es": ["adler-spiel.es.js", "ameisen-spiel.es.js", "bingo-spiel.es.js", "boeller-spiel.es.js", "boxen-app.es.js", "fenster-spiel.es.js", "flipper-spiel.es.js", "flughafen-spiel.es.js", "gewitter-spiel.es.js", "imbiss-spiel.es.js", "kette-spiel.es.js", "knurps-spiel.es.js", "kristall-spiel.es.js", "kugel-spiel.es.js", "loch-spiel.es.js", "malen-spiel.es.js", "muenzen-spiel.es.js", "murmel-spiel.es.js", "naschwerk-spiel.es.js", "pixel-gemaelde.es.js", "pixel-spiel.es.js", "ringe-spiel.es.js", "schraube-spiel.es.js", "stapel-spiel.es.js", "sterne-spiel.es.js", "strichliste-spiel.es.js", "sudoku-spiel.es.js", "turm-spiel.es.js", "wort-daten.es.js", "wort-spiel.es.js", "wuerfel-spiel.es.js"]};
+  var SP_DATEIEN = {"en": ["adler-spiel.en.js", "ameisen-spiel.en.js", "bingo-spiel.en.js", "boeller-spiel.en.js", "boxen-app.en.js", "fenster-spiel.en.js", "flipper-spiel.en.js", "flughafen-spiel.en.js", "gewitter-spiel.en.js", "imbiss-spiel.en.js", "kette-spiel.en.js", "knurps-spiel.en.js", "kristall-spiel.en.js", "kugel-spiel.en.js", "loch-spiel.en.js", "malen-spiel.en.js", "muenzen-spiel.en.js", "murmel-spiel.en.js", "naschwerk-spiel.en.js", "pixel-gemaelde.en.js", "pixel-spiel.en.js", "ringe-spiel.en.js", "schraube-spiel.en.js", "stapel-spiel.en.js", "sterne-spiel.en.js", "strichliste-spiel.en.js", "sudoku-spiel.en.js", "turm-spiel.en.js", "vollserie-spiel.en.js", "wort-daten.en.js", "wort-spiel.en.js", "wuerfel-spiel.en.js"], "es": ["adler-spiel.es.js", "ameisen-spiel.es.js", "bingo-spiel.es.js", "boeller-spiel.es.js", "boxen-app.es.js", "fenster-spiel.es.js", "flipper-spiel.es.js", "flughafen-spiel.es.js", "gewitter-spiel.es.js", "imbiss-spiel.es.js", "kette-spiel.es.js", "knurps-spiel.es.js", "kristall-spiel.es.js", "kugel-spiel.es.js", "loch-spiel.es.js", "malen-spiel.es.js", "muenzen-spiel.es.js", "murmel-spiel.es.js", "naschwerk-spiel.es.js", "pixel-gemaelde.es.js", "pixel-spiel.es.js", "ringe-spiel.es.js", "schraube-spiel.es.js", "stapel-spiel.es.js", "sterne-spiel.es.js", "strichliste-spiel.es.js", "sudoku-spiel.es.js", "turm-spiel.es.js", "vollserie-spiel.es.js", "wort-daten.es.js", "wort-spiel.es.js", "wuerfel-spiel.es.js"]};
   function seiteIn(l) {
     var p = location.pathname, ordner = p.slice(0, p.lastIndexOf('/') + 1), f = p.slice(p.lastIndexOf('/') + 1) || ('index' + '.htm' + 'l');
     var b = f.replace(/\.(en|es)(\.html?)$/, '$2'), z = l === 'de' ? b : b.replace(/(\.html?)$/, '.' + l + '$1');
