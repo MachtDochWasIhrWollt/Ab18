@@ -5,8 +5,10 @@
    "n" = neues Spiel (der Knopf leuchtet) · "b" = verbessert (Knopf dezent hervorgehoben; der erste Text steht auch im Register „Spiele“)
    "f" = Kleinigkeit (Knopf bleibt ruhig; ohne Text steht da „Kleine Fehler behoben“)
    Fehlt eine Fassung hier, zeigt die Seite von selbst „Kleine Fehler behoben“. Übersetzungen: quelle\sprachen\neuigkeiten.es.js\texte.json */
-window.SPIELE_NEUES_STAND = '112 (27.12.2026)';
+window.SPIELE_NEUES_STAND = '113 (27.12.2026)';
 window.SPIELE_NEUES = [
+
+  [113, "2026-12-27", [['blutacker', 'n', 'Tu propia aldea, del primer fuego a la pólvora: coloca casas donde quieras, pon a tu gente a cargar y rechaza asaltos. 24 valles y un mapa distinto en cada partida']]],
 
   [112, "2026-12-27", [['notschlachtung', 'n', 'Shooter en primera persona con ocho mundos y 41 misiones, además de helicóptero y biplano']]],
   [111, "2026-12-26", [['strichliste', 'b', '«La apuesta de Gerda» y la pelea final en el yate ya no se quedan colgadas'],
