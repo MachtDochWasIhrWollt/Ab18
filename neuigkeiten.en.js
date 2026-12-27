@@ -5,8 +5,12 @@
    "n" = neues Spiel (der Knopf leuchtet) · "b" = verbessert (Knopf dezent hervorgehoben; der erste Text steht auch im Register „Spiele“)
    "f" = Kleinigkeit (Knopf bleibt ruhig; ohne Text steht da „Kleine Fehler behoben“)
    Fehlt eine Fassung hier, zeigt die Seite von selbst „Kleine Fehler behoben“. Übersetzungen: quelle\sprachen\neuigkeiten.en.js\texte.json */
-window.SPIELE_NEUES_STAND = '113 (27.12.2026)';
+window.SPIELE_NEUES_STAND = '114 (27.12.2026)';
 window.SPIELE_NEUES = [
+
+  [114, "2026-12-27", [['blutacker', 'b', 'When you build, every house now shows what it is. Lines show who brings what and who needs what'],
+    ['blutacker', 'b', 'Now completely in English'],
+    ['notschlachtung', 'b', 'Now you aim freely: run, turn around, radar. New: four jobs on foot across the churchyard']]],
 
   [113, "2026-12-27", [['blutacker', 'n', 'Your own village from the first fire to gunpowder: place houses anywhere, let your people haul, fight off raids. 24 valleys, a different map every round']]],
 

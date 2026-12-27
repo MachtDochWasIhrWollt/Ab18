@@ -17,7 +17,9 @@
   };
   function roh(s) { var b = atob(s), n = b.length, a = new Uint8Array(n); for (var i = 0; i < n; i++) a[i] = b.charCodeAt(i); return a; }
   // Nachladen: die fertige Seite stellt BA.holen(name) bereit und legt damit BA.DATEN[name] an
-  var NACH = {}; BA.nach = function (name) { if (BA.DATEN[name] || !BA.holen) return Promise.resolve(); if (!NACH[name]) NACH[name] = BA.holen(name).catch(function (e) { NACH[name] = null; throw e; }); return NACH[name]; };
+  // Der Erzähler spricht die Sprache der Seite: Auf Englisch und Spanisch kommt ein anderes Paket, im Spiel heißt es trotzdem \u201estimmen_erz\u201c
+  var ERZ = { en: 'stimmen_erzen', es: 'stimmen_erzes' }[(window.document && document.documentElement.lang || '').slice(0, 2)];
+  var NACH = {}; BA.nach = function (name) { var q = name === 'stimmen_erz' && ERZ || name; if (BA.DATEN[name] || !BA.holen) return Promise.resolve(); if (!NACH[name]) NACH[name] = BA.holen(q).then(function () { if (q !== name) { BA.DATEN[name] = BA.DATEN[q]; delete BA.DATEN[q]; } }).catch(function (e) { NACH[name] = null; throw e; }); return NACH[name]; };
   // Lautstärke von musik, klang, stimme aus den Einstellungen. Am Regler steht 0\u2026100: 70 ist normal, 100 doppelt so laut. An/aus (e.musik) und Regler (e.l_musik) sind getrennt, damit \u201ewieder an\u201c genauso laut ist wie vorher
   BA.regler = function (e, k) { var l = e['l_' + k]; return l > 0 ? l : 70; };
   BA.pegel = function (e, k) { return e[k] === undefined || e[k] ? Math.pow(BA.regler(e, k) / 70, 2) : 0; };
